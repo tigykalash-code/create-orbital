@@ -6,156 +6,292 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
- * Compact VAB control desk. All mutations are sent to the server's existing
- * authoritative blueprint commands; this screen never edits world state locally.
+ * Interactive isometric VAB viewport. The server remains authoritative;
+ * this client-side viewport previews edits made in this session.
  */
 public final class VehicleAssemblyScreen extends Screen {
-    private static final int PANEL = 0xE91A2029;
-    private static final int PANEL_INNER = 0xFF252F3B;
-    private static final int ACCENT = 0xFF55B7D5;
-    private static final int MUTED = 0xFF9AA9B8;
+    private static final int BG = 0xF00D141C;
+    private static final int PANEL = 0xFF18232E;
+    private static final int PANEL_2 = 0xFF202D39;
+    private static final int ACCENT = 0xFF58C6E5;
+    private static final int MUTED = 0xFF9BAFBE;
+    private static final int GRID = 0xFF344653;
 
-    private EditBox blueprintId;
-    private EditBox blueprintName;
-    private EditBox component;
-    private EditBox x;
-    private EditBox y;
-    private EditBox z;
-    private EditBox facing;
-    private EditBox stage;
+    private final List<PreviewPart> preview = new ArrayList<>();
+    private EditBox blueprintId, blueprintName, component, px, py, pz, facing, stage;
+    private float cameraYaw = 0.65f;
+    private float cameraPitch = 0.28f;
+    private float zoom = 15f;
+    private boolean dragging;
+    private double lastMouseX, lastMouseY;
+    private int selected = -1;
+    private int viewLeft, viewTop, viewRight, viewBottom;
 
     public VehicleAssemblyScreen() {
-        super(Component.literal("Vehicle Assembly Building"));
+        super(Component.literal("Create: Orbital — Vehicle Assembly Building"));
     }
 
     @Override
     protected void init() {
-        final int left = Math.max(12, (width - 520) / 2);
-        final int top = Math.max(12, (height - 330) / 2);
-        final int w = Math.min(520, width - 24);
+        clearWidgets();
+        int left = Math.max(8, (width - 860) / 2);
+        int top = Math.max(8, (height - 500) / 2);
+        viewLeft = left + 190; viewTop = top + 58;
+        viewRight = left + 650; viewBottom = top + 430;
 
-        blueprintName = field(left + 16, top + 62, 220, "Название чертежа");
+        blueprintName = field(left + 12, top + 54, 160, "Имя ракеты");
         blueprintName.setValue("My first rocket");
-        blueprintId = field(left + 256, top + 62, 248, "UUID чертежа");
-
-        component = field(left + 16, top + 137, 220, "ID детали / alias");
+        blueprintId = field(left + 12, top + 98, 160, "UUID чертежа");
+        component = field(left + 666, top + 82, 180, "ID детали");
         component.setValue("command_module");
-        x = field(left + 256, top + 137, 72, "X");
-        y = field(left + 336, top + 137, 72, "Y");
-        z = field(left + 416, top + 137, 88, "Z");
-        x.setValue("0"); y.setValue("5"); z.setValue("0");
-
-        facing = field(left + 16, top + 211, 150, "Направление");
+        px = field(left + 666, top + 126, 54, "X");
+        py = field(left + 729, top + 126, 54, "Y");
+        pz = field(left + 792, top + 126, 54, "Z");
+        px.setValue("0"); py.setValue("5"); pz.setValue("0");
+        facing = field(left + 666, top + 182, 110, "Направление");
         facing.setValue("up");
-        stage = field(left + 176, top + 211, 90, "Ступень 0–7");
+        stage = field(left + 790, top + 182, 56, "Ступень");
         stage.setValue("0");
 
-        addRenderableWidget(Button.builder(Component.literal("Стартовый шаблон"), b ->
-                send("orbital blueprint template starter " + safeName()))
-                .bounds(left + 16, top + 94, 156, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Пустой чертёж"), b ->
-                send("orbital blueprint create " + safeName()))
-                .bounds(left + 180, top + 94, 124, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Мои чертежи"), b ->
-                send("orbital blueprint list"))
-                .bounds(left + 312, top + 94, 112, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Каталог деталей"), b ->
-                send("orbital parts"))
-                .bounds(left + 432, top + 94, 72, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Шаблон"), b -> {
+            preview.clear(); selected = -1;
+            send("orbital blueprint template starter " + safeName());
+        }).bounds(left + 12, top + 132, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Пустой"), b -> {
+            preview.clear(); selected = -1;
+            send("orbital blueprint create " + safeName());
+        }).bounds(left + 94, top + 132, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Список"), b -> send("orbital blueprint list"))
+                .bounds(left + 12, top + 160, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Каталог"), b -> send("orbital parts"))
+                .bounds(left + 94, top + 160, 78, 20).build());
 
-        addRenderableWidget(Button.builder(Component.literal("Добавить деталь"), b ->
-                send("orbital blueprint add " + id() + " " + value(component) + " "
-                        + number(x, "0") + " " + number(y, "0") + " " + number(z, "0") + " "
-                        + value(facing) + " " + number(stage, "0")))
-                .bounds(left + 16, top + 243, 156, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Показать состав"), b ->
-                send("orbital blueprint show " + id()))
-                .bounds(left + 180, top + 243, 132, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Проверить"), b ->
-                send("orbital blueprint validate " + id()))
-                .bounds(left + 320, top + 243, 92, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Сохранить / закрыть"), b -> onClose())
-                .bounds(left + 16, top + 280, 156, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Очистить чертёж"), b ->
-                send("orbital blueprint clear " + id()))
-                .bounds(left + 180, top + 280, 132, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Удалить деталь"), b ->
-                send("orbital blueprint remove " + id() + " " + number(x, "0") + " "
-                        + number(y, "0") + " " + number(z, "0")))
-                .bounds(left + 320, top + 280, 120, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Добавить"), b -> addPart())
+                .bounds(left + 666, top + 222, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Удалить выбранную"), b -> removeSelected())
+                .bounds(left + 758, top + 222, 88, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Повернуть"), b -> setFacing())
+                .bounds(left + 666, top + 254, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Ступень"), b -> setStage())
+                .bounds(left + 758, top + 254, 88, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Состав"), b -> send("orbital blueprint show " + id()))
+                .bounds(left + 666, top + 294, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Проверка"), b -> send("orbital blueprint validate " + id()))
+                .bounds(left + 758, top + 294, 88, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Очистить"), b -> {
+            preview.clear(); selected = -1; send("orbital blueprint clear " + id());
+        }).bounds(left + 666, top + 326, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Сброс камеры"), b -> {
+            cameraYaw = 0.65f; cameraPitch = 0.28f; zoom = 15f;
+        }).bounds(left + 758, top + 326, 88, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
+                .bounds(left + 666, top + 390, 180, 20).build());
     }
 
-    private EditBox field(int x, int y, int width, String hint) {
-        EditBox box = new EditBox(font, x, y, width, 20, Component.literal(hint));
+    private EditBox field(int x, int y, int w, String hint) {
+        EditBox box = new EditBox(font, x, y, w, 20, Component.literal(hint));
         box.setHint(Component.literal(hint));
         addRenderableWidget(box);
         return box;
     }
 
     private String safeName() {
-        String value = blueprintName.getValue().trim().replaceAll("[^a-zA-Z0-9 _-]", "");
-        return value.isBlank() ? "Rocket" : value;
+        String v = blueprintName.getValue().trim().replaceAll("[^a-zA-Z0-9 _-]", "");
+        return v.isBlank() ? "Rocket" : v;
     }
-
     private String id() {
-        String raw = blueprintId.getValue().trim();
-        try {
-            return UUID.fromString(raw).toString();
-        } catch (IllegalArgumentException ignored) {
-            return "00000000-0000-0000-0000-000000000000";
-        }
+        try { return UUID.fromString(blueprintId.getValue().trim()).toString(); }
+        catch (IllegalArgumentException ignored) { return "00000000-0000-0000-0000-000000000000"; }
     }
-
-    private static String value(EditBox box) {
-        return box.getValue().trim().replaceAll("[^a-zA-Z0-9:_-]", "");
+    private static String clean(EditBox b) { return b.getValue().trim().replaceAll("[^a-zA-Z0-9:_-]", ""); }
+    private static int integer(EditBox b) {
+        try { return Integer.parseInt(b.getValue().trim()); } catch (NumberFormatException ignored) { return 0; }
     }
-
-    private static String number(EditBox box, String fallback) {
-        try {
-            return Integer.toString(Integer.parseInt(box.getValue().trim()));
-        } catch (NumberFormatException ignored) {
-            return fallback;
-        }
-    }
-
     private void send(String command) {
-        final Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null) {
-            minecraft.player.connection.sendCommand(command);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) mc.player.connection.sendCommand(command);
+    }
+    private void addPart() {
+        int x = integer(px), y = integer(py), z = integer(pz), st = Math.max(0, Math.min(7, integer(stage)));
+        String part = clean(component), dir = clean(facing);
+        if (part.isBlank()) return;
+        preview.add(new PreviewPart(part, x, y, z, st));
+        selected = preview.size() - 1;
+        send("orbital blueprint add " + id() + " " + part + " " + x + " " + y + " " + z + " " + dir + " " + st);
+    }
+    private void removeSelected() {
+        if (selected < 0 || selected >= preview.size()) return;
+        PreviewPart p = preview.remove(selected);
+        selected = -1;
+        send("orbital blueprint remove " + id() + " " + p.x + " " + p.y + " " + p.z);
+    }
+    private void setFacing() {
+        if (selected < 0 || selected >= preview.size()) return;
+        PreviewPart p = preview.get(selected);
+        send("orbital blueprint facing " + id() + " " + p.x + " " + p.y + " " + p.z + " " + clean(facing));
+    }
+    private void setStage() {
+        if (selected < 0 || selected >= preview.size()) return;
+        PreviewPart p = preview.get(selected);
+        send("orbital blueprint stage " + id() + " " + p.x + " " + p.y + " " + p.z + " " + Math.max(0, Math.min(7, integer(stage))));
+        p.stage = Math.max(0, Math.min(7, integer(stage)));
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float partialTick) {
+        g.fill(0, 0, width, height, BG);
+        int left = Math.max(8, (width - 860) / 2), top = Math.max(8, (height - 500) / 2);
+        g.fill(left, top, left + 860, top + 500, PANEL);
+        g.fill(left, top, left + 860, top + 38, 0xFF101820);
+        g.fill(left, top + 38, left + 860, top + 40, ACCENT);
+        g.drawString(font, "CREATE: ORBITAL  //  VEHICLE ASSEMBLY BUILDING", left + 14, top + 14, 0xFFEAF4FA, false);
+
+        g.fill(left + 8, top + 46, left + 180, top + 440, PANEL_2);
+        g.drawString(font, "ЧЕРТЁЖ", left + 14, top + 48, ACCENT, false);
+        g.drawString(font, "Создать или выбрать", left + 14, top + 82, MUTED, false);
+        g.drawString(font, "3D СБОРКА", left + 200, top + 46, ACCENT, false);
+        g.fill(viewLeft, viewTop, viewRight, viewBottom, 0xFF101820);
+        drawGrid(g);
+        drawRocket(g);
+        g.drawString(font, "ЛКМ по детали — выбрать · зажать и вести — вращать · колесо — масштаб",
+                viewLeft + 8, viewBottom - 16, MUTED, false);
+
+        g.fill(left + 658, top + 46, left + 852, top + 440, PANEL_2);
+        g.drawString(font, "ДЕТАЛИ / СВОЙСТВА", left + 666, top + 50, ACCENT, false);
+        g.drawString(font, "Компонент", left + 666, top + 68, MUTED, false);
+        g.drawString(font, "Координаты", left + 666, top + 112, MUTED, false);
+        g.drawString(font, "Ориентация / ступень", left + 666, top + 168, MUTED, false);
+        g.drawString(font, "Выбрано: " + (selected >= 0 && selected < preview.size()
+                ? preview.get(selected).name : "ничего"), left + 666, top + 274, 0xFFEAF4FA, false);
+        g.drawString(font, "В предпросмотре: " + preview.size() + " деталей", left + 666, top + 354, MUTED, false);
+        g.drawString(font, "ЧЕРТЁЖ СЕРВЕРА", left + 14, top + 202, ACCENT, false);
+        g.drawString(font, "UUID вставляется вручную из чата", left + 14, top + 222, MUTED, false);
+        g.drawString(font, "Сервер сохраняет каждое изменение", left + 14, top + 244, MUTED, false);
+        g.drawString(font, "Важно: предпросмотр показывает детали,", left + 14, top + 282, MUTED, false);
+        g.drawString(font, "добавленные в текущем сеансе GUI.", left + 14, top + 298, MUTED, false);
+        g.drawString(font, "Не синхронизирует старые детали пока.", left + 14, top + 314, MUTED, false);
+        g.drawString(font, "Dev 11 · Isometric editor prototype", left + 14, top + 478, MUTED, false);
+        super.render(g, mx, my, partialTick);
+    }
+
+    private void drawGrid(GuiGraphics g) {
+        int cx = (viewLeft + viewRight) / 2, cy = (viewTop + viewBottom) / 2 + 55;
+        for (int i = -8; i <= 8; i++) {
+            line(g, cx - 170 + i * 20, cy + 100, cx + i * 20, cy - 100, GRID);
+            line(g, cx - 170 + i * 20, cy + 100, cx + 170 + i * 20, cy + 100, GRID);
+        }
+        g.drawString(font, "X", viewRight - 18, cy + 86, 0xFFE3A65A, false);
+        g.drawString(font, "Y", cx + 8, viewTop + 10, 0xFF7CCB8B, false);
+        g.drawString(font, "Z", viewLeft + 12, cy - 8, 0xFF6FAFE8, false);
+    }
+
+    private void drawRocket(GuiGraphics g) {
+        for (int i = 0; i < preview.size(); i++) {
+            PreviewPart p = preview.get(i);
+            double[] center = project(p.x, p.y, p.z);
+            int x = (int) center[0], y = (int) center[1];
+            int color = i == selected ? 0xFFFFD36A : stageColor(p.stage);
+            int half = p.name.contains("tank") ? 10 : p.name.contains("thruster") ? 8 : 9;
+            int height = p.name.contains("command") ? 17 : p.name.contains("fairing") ? 15 : 12;
+            drawBox(g, x, y, half, height, color);
+            if (p.name.contains("command")) {
+                line(g, x - half, y - height, x, y - height - 12, color);
+                line(g, x, y - height - 12, x + half, y - height, color);
+            }
+            if (i == selected) g.drawString(font, p.name, x + 12, y - height, 0xFFFFFFFF, false);
         }
     }
 
-    @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
-        final int left = Math.max(12, (width - 520) / 2);
-        final int top = Math.max(12, (height - 330) / 2);
-        graphics.fill(left, top, left + 520, top + 330, PANEL);
-        graphics.fill(left + 1, top + 1, left + 519, top + 34, 0xFF111820);
-        graphics.fill(left + 12, top + 42, left + 508, top + 120, PANEL_INNER);
-        graphics.fill(left + 12, top + 125, left + 508, top + 196, PANEL_INNER);
-        graphics.fill(left + 12, top + 200, left + 508, top + 270, PANEL_INNER);
-        graphics.fill(left + 12, top + 274, left + 508, top + 316, 0xFF202A34);
-        graphics.fill(left + 1, top + 34, left + 519, top + 36, ACCENT);
+    private double[] project(double x, double y, double z) {
+        double cy = Math.cos(cameraYaw), sy = Math.sin(cameraYaw);
+        double cp = Math.cos(cameraPitch), sp = Math.sin(cameraPitch);
+        double rx = x * cy - z * sy, rz = x * sy + z * cy;
+        double ry = y * cp - rz * sp;
+        double sx = (viewLeft + viewRight) / 2.0 + rx * zoom * 1.55;
+        double sy2 = (viewTop + viewBottom) / 2.0 + 55 - ry * zoom * 1.55;
+        return new double[]{sx, sy2};
+    }
 
-        graphics.drawString(font, "CREATE: ORBITAL  /  VEHICLE ASSEMBLY BUILDING",
-                left + 14, top + 12, 0xFFEAF4FA, false);
-        graphics.drawString(font, "DESIGN", left + 16, top + 47, ACCENT, false);
-        graphics.drawString(font, "COMPONENT PLACEMENT", left + 16, top + 126, ACCENT, false);
-        graphics.drawString(font, "ORIENTATION & STAGING", left + 16, top + 201, ACCENT, false);
-        graphics.drawString(font, "SERVER-AUTHORITATIVE BLUEPRINT CONTROLS",
-                left + 16, top + 319, MUTED, false);
-        graphics.drawString(font, "1) Создай шаблон  2) Скопируй UUID из чата в поле  3) Добавляй детали",
-                left + 16, top + 260, MUTED, false);
-        super.render(graphics, mouseX, mouseY, partialTick);
+    private void drawBox(GuiGraphics g, int x, int y, int w, int h, int color) {
+        int dx = Math.max(3, w / 2), dy = Math.max(2, w / 3);
+        int[][] p = {{x-w,y},{x-w+dx,y-dy},{x+dx,y-dy},{x+w,y},
+                {x+w,y+h},{x+dx,y+h+dy},{x-w+dx,y+h+dy},{x-w,y+h}};
+        int[][] edges = {{0,1},{1,2},{2,3},{3,0},{0,7},{1,6},{2,5},{3,4},{4,5},{5,6},{6,7},{7,4}};
+        for (int[] e : edges) line(g,p[e[0]][0],p[e[0]][1],p[e[1]][0],p[e[1]][1],color);
+    }
+
+    private static void line(GuiGraphics g, int x0, int y0, int x1, int y1, int color) {
+        int dx = Math.abs(x1-x0), sx = x0<x1?1:-1, dy = -Math.abs(y1-y0), sy = y0<y1?1:-1, err = dx+dy;
+        while (true) {
+            g.fill(x0, y0, x0+1, y0+1, color);
+            if (x0==x1 && y0==y1) break;
+            int e2=2*err;
+            if (e2>=dy) { err+=dy; x0+=sx; }
+            if (e2<=dx) { err+=dx; y0+=sy; }
+        }
+    }
+
+    private static int stageColor(int stage) {
+        int[] colors = {0xFF7FC5D9,0xFF91B7E8,0xFF9EC98C,0xFFE3B46B,
+                0xFFCA9BDA,0xFFD58C8C,0xFFB0B7C1,0xFFDBD5B4};
+        return colors[Math.max(0, Math.min(colors.length - 1, stage))];
     }
 
     @Override
-    public boolean isPauseScreen() {
-        return false;
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
+                && mouseY >= viewTop && mouseY <= viewBottom) {
+            int nearest = -1; double best = 22 * 22;
+            for (int i=0;i<preview.size();i++) {
+                double[] q=project(preview.get(i).x,preview.get(i).y,preview.get(i).z);
+                double dx=q[0]-mouseX, dy=q[1]-mouseY, d=dx*dx+dy*dy;
+                if(d<best){best=d;nearest=i;}
+            }
+            if(nearest>=0){selected=nearest; PreviewPart p=preview.get(nearest);
+                px.setValue(Integer.toString(p.x));py.setValue(Integer.toString(p.y));pz.setValue(Integer.toString(p.z));
+                component.setValue(p.name);stage.setValue(Integer.toString(p.stage));}
+            dragging=true;lastMouseX=mouseX;lastMouseY=mouseY;return true;
+        }
+        return super.mouseClicked(mouseX,mouseY,button);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if(button==GLFW.GLFW_MOUSE_BUTTON_LEFT) dragging=false;
+        return super.mouseReleased(mouseX,mouseY,button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY) {
+        if(dragging && button==GLFW.GLFW_MOUSE_BUTTON_LEFT){
+            cameraYaw+=(float)(mouseX-lastMouseX)*0.012f;
+            cameraPitch=Math.max(-1.1f,Math.min(1.1f,cameraPitch+(float)(mouseY-lastMouseY)*0.01f));
+            lastMouseX=mouseX;lastMouseY=mouseY;return true;
+        }
+        return super.mouseDragged(mouseX,mouseY,button,dragX,dragY);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX,double mouseY,double delta) {
+        if(mouseX>=viewLeft && mouseX<=viewRight && mouseY>=viewTop && mouseY<=viewBottom){
+            zoom=Math.max(5f,Math.min(30f,zoom+(float)delta));return true;
+        }
+        return super.mouseScrolled(mouseX,mouseY,delta);
+    }
+
+    @Override public boolean isPauseScreen(){return false;}
+
+    private static final class PreviewPart {
+        private final String name; private final int x,y,z; private int stage;
+        private PreviewPart(String name,int x,int y,int z,int stage){
+            this.name=name;this.x=x;this.y=y;this.z=z;this.stage=stage;
+        }
     }
 }
