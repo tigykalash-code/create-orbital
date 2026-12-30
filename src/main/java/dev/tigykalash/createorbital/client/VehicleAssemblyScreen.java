@@ -64,6 +64,8 @@ public final class VehicleAssemblyScreen extends Screen {
     private final java.util.Deque<List<PreviewPart>> redoHistory = new java.util.ArrayDeque<>();
     private boolean restoringHistory;
     private int newPartRollDegrees;
+    private int gridStepIndex;
+    private static final int[] GRID_STEPS = {1, 2, 5, 10};
     private final List<String> validationMessages = new ArrayList<>();
     private List<BlueprintSyncPayload.BlueprintEntry> savedBlueprints = List.of();
     private boolean showValidation;
@@ -177,6 +179,8 @@ public final class VehicleAssemblyScreen extends Screen {
             if (selected >= 0 && selected < preview.size() && visibleStage >= 0 && preview.get(selected).stage != visibleStage) selected = -1;
         }).bounds(left + 666, top + 474, 180, 20).build();
         addRenderableWidget(layerButton);
+        addRenderableWidget(Button.builder(Component.literal("Шаг сетки: 1"), b -> cycleGridStep())
+                .bounds(left + 758, top + 474, 88, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Отменить"), b -> undoEdit())
                 .bounds(left + 666, top + 390, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Повторить"), b -> redoEdit())
@@ -358,6 +362,16 @@ public final class VehicleAssemblyScreen extends Screen {
         showValidation = false;
     }
 
+    private void cycleGridStep() {
+        gridStepIndex = (gridStepIndex + 1) % GRID_STEPS.length;
+        syncMessage = "Шаг перемещения: " + GRID_STEPS[gridStepIndex] + " блок.";
+        for (var widget : renderables) {
+            if (widget instanceof Button button && button.getMessage().getString().startsWith("Шаг сетки:")) {
+                button.setMessage(Component.literal("Шаг сетки: " + GRID_STEPS[gridStepIndex]));
+            }
+        }
+    }
+
     private void moveSelectedBy(int dx, int dy, int dz) {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
             syncMessage = "Выбери деталь, чтобы переместить её.";
@@ -454,7 +468,7 @@ public final class VehicleAssemblyScreen extends Screen {
             if (keyCode == GLFW.GLFW_KEY_Z) { undoEdit(); return true; }
             if (keyCode == GLFW.GLFW_KEY_Y) { redoEdit(); return true; }
         }
-        int step = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? 5 : 1;
+        int step = GRID_STEPS[gridStepIndex] * ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? 5 : 1);
         switch (keyCode) {
             case GLFW.GLFW_KEY_LEFT -> moveSelectedBy(-step, 0, 0);
             case GLFW.GLFW_KEY_RIGHT -> moveSelectedBy(step, 0, 0);
@@ -561,7 +575,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
-        g.drawString(font, "Dev 34 · persistent 3-axis roll rotation", left + 14, top + 490, MUTED, false);
+        g.drawString(font, "Dev 35 · configurable movement grid snapping", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -686,7 +700,9 @@ public final class VehicleAssemblyScreen extends Screen {
         if (lengthSquared < 4.0) return;
         double delta = ((mouseX - gizmoPointerStartX) * gizmoAxisScreenX
                 + (mouseY - gizmoPointerStartY) * gizmoAxisScreenY) / lengthSquared;
-        int offset = (int) Math.round(delta);
+        int rawOffset = (int) Math.round(delta);
+        int step = GRID_STEPS[gridStepIndex];
+        int offset = (int) Math.round((double) rawOffset / step) * step;
         PreviewPart part = preview.get(selected);
         part.x = gizmoStartX;
         part.y = gizmoStartY;
