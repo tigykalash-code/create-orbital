@@ -28,8 +28,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build
-        run: ./gradlew --no-daemon clean build
+      - name: Verify Stage 2 compatibility artifacts and build
+        run: ./gradlew --no-daemon clean verifyCompatibilityArtifacts build
 
       - name: Upload development JAR
         uses: actions/upload-artifact@v4
