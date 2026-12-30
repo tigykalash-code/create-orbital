@@ -3,6 +3,7 @@ package dev.tigykalash.createorbital;
 import com.mojang.logging.LogUtils;
 import dev.tigykalash.createorbital.compat.IntegrationStatus;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintCommands;
+import dev.tigykalash.createorbital.vehicle.VehicleBlueprintEditCommands;
 import net.neoforged.fml.common.Mod;
 import org.slf4j.Logger;
 
@@ -22,5 +23,6 @@ public final class CreateOrbital {
         LOGGER.info("Create: Orbital bootstrap initialized.");
         IntegrationStatus.logDetectedMods(LOGGER);
         VehicleBlueprintCommands.register();
+        VehicleBlueprintEditCommands.register();
     }
 }
