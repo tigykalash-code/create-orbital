@@ -51,6 +51,10 @@ public final class VehicleBlueprintCommands {
                         .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::info)))
                 .then(Commands.literal("delete")
                         .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::delete)))
+                .then(Commands.literal("copy")
+                        .then(Commands.argument("id", word())
+                                .then(Commands.argument("name", greedyString())
+                                        .executes(VehicleBlueprintCommands::copy))))
                 .then(Commands.literal("add").then(addArguments))
                 .then(Commands.literal("validate")
                         .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::validate)))
@@ -390,6 +394,39 @@ public final class VehicleBlueprintCommands {
         final VehicleBlueprintRegistry.BlueprintRecord record =
                 VehicleBlueprintSavedData.get(player.serverLevel()).find(blueprintId).orElse(null);
         return record != null && record.ownerId().equals(player.getUUID()) ? record : null;
+    }
+
+    private static int copy(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final ServerPlayer player = context.getSource().getPlayerOrException();
+        final UUID sourceId = parseId(context);
+        if (sourceId == null) {
+            context.getSource().sendFailure(Component.literal("Неверный UUID исходного чертежа."));
+            return 0;
+        }
+        String rawCopyName = getString(context, "name").trim()
+                .replaceAll("[^\\p{L}\\p{N} _-]", "");
+        if (rawCopyName.length() > 64) rawCopyName = rawCopyName.substring(0, 64).trim();
+        if (rawCopyName.isBlank()) {
+            context.getSource().sendFailure(Component.literal("Укажи имя копии чертежа."));
+            return 0;
+        }
+        final String copyName = rawCopyName;
+        final VehicleBlueprintRegistry.SaveResult result =
+                VehicleBlueprintSavedData.get(player.serverLevel())
+                        .duplicateBlueprint(sourceId, player.getUUID(), copyName);
+        if (result != VehicleBlueprintRegistry.SaveResult.CREATED) {
+            final String message = switch (result) {
+                case NOT_OWNER -> "Исходный чертёж не найден или принадлежит другому игроку.";
+                case WORLD_LIMIT_REACHED -> "В мире достигнут лимит сохранённых чертежей.";
+                case TOO_MANY_PARTS -> "В исходном чертеже слишком много деталей.";
+                default -> "Не удалось создать копию чертежа: " + result.name();
+            };
+            context.getSource().sendFailure(Component.literal(message));
+            return 0;
+        }
+        context.getSource().sendSuccess(
+                () -> Component.literal("Создана независимая копия чертежа: " + copyName), false);
+        return 1;
     }
 
     private static int delete(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

@@ -54,6 +54,16 @@ public final class VehicleBlueprintSavedData extends SavedData {
         return result;
     }
 
+    public VehicleBlueprintRegistry.SaveResult duplicateBlueprint(
+            final UUID sourceId, final UUID requesterId, final String copyName) {
+        final VehicleBlueprintRegistry.SaveResult result =
+                registry.duplicateBlueprint(sourceId, requesterId, copyName);
+        if (result == VehicleBlueprintRegistry.SaveResult.CREATED) {
+            setDirty();
+        }
+        return result;
+    }
+
     public boolean deleteBlueprint(final UUID blueprintId, final UUID requesterId) {
         final boolean deleted = registry.deleteBlueprint(blueprintId, requesterId);
         if (deleted) {

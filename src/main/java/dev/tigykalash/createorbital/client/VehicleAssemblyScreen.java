@@ -1653,7 +1653,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.fill(x, y, x + panelWidth, y + 24, 0xFF101820);
         g.drawString(font, "СОХРАНЁННЫЕ ЧЕРТЕЖИ", x + 8, y + 8, ACCENT, false);
         g.drawString(font, savedBlueprints.isEmpty()
-                ? "Список пуст" : "Нажми на ракету, чтобы загрузить её", x + 8, y + 29, MUTED, false);
+                ? "Список пуст" : "ЛКМ загрузить · ПКМ создать копию чертежа", x + 8, y + 29, MUTED, false);
         if (savedBlueprints.isEmpty()) {
             g.drawString(font, "Создай шаблон или пустой чертёж слева.", x + 8, y + 84, 0xFFEAF4FA, false);
             return;
@@ -1700,7 +1700,7 @@ public final class VehicleAssemblyScreen extends Screen {
         PacketDistributor.sendToServer(new BlueprintSyncPayload.ListRequest());
     }
 
-    private void selectSavedBlueprint(double mouseX, double mouseY) {
+    private void selectSavedBlueprint(double mouseX, double mouseY, boolean duplicate) {
         int x = viewLeft + 12;
         int y = viewTop + 12;
         int panelWidth = viewRight - viewLeft - 24;
@@ -1709,7 +1709,7 @@ public final class VehicleAssemblyScreen extends Screen {
             return;
         }
         int navY = y + 216;
-        if (mouseY >= navY && mouseY <= navY + 20) {
+        if (!duplicate && mouseY >= navY && mouseY <= navY + 20) {
             int pages = Math.max(1, (savedBlueprints.size() + SAVED_BLUEPRINT_PAGE_SIZE - 1)
                     / SAVED_BLUEPRINT_PAGE_SIZE);
             if (mouseX >= x + 8 && mouseX <= x + 112) {
@@ -1735,9 +1735,19 @@ public final class VehicleAssemblyScreen extends Screen {
                 && mouseX >= itemX && mouseX < itemX + columnWidth - 8
                 && mouseY >= itemY - 3 && mouseY < itemY + rowHeight - 3;
         if (insideEntry && index >= 0 && index < savedBlueprints.size()) {
-            blueprintId.setValue(savedBlueprints.get(index).id());
-            listOpen = false;
-            requestBlueprint();
+            BlueprintSyncPayload.BlueprintEntry entry = savedBlueprints.get(index);
+            if (duplicate) {
+                String copyName = (entry.name() + " копия").trim();
+                if (copyName.length() > 64) copyName = copyName.substring(0, 64).trim();
+                send("orbital blueprint copy " + entry.id() + " " + copyName);
+                savedBlueprintPage = 0;
+                PacketDistributor.sendToServer(new BlueprintSyncPayload.ListRequest());
+                syncMessage = "Создаю копию «" + entry.name() + "»…";
+            } else {
+                blueprintId.setValue(entry.id());
+                listOpen = false;
+                requestBlueprint();
+            }
         } else if (savedBlueprints.isEmpty()) {
             listOpen = false;
         }
@@ -1952,10 +1962,10 @@ public final class VehicleAssemblyScreen extends Screen {
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && componentListOpen) {
             componentListOpen = false;
         }
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && listOpen
+        if ((button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) && listOpen
                 && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
-            selectSavedBlueprint(mouseX, mouseY);
+            selectSavedBlueprint(mouseX, mouseY, button == GLFW.GLFW_MOUSE_BUTTON_RIGHT);
             return true;
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && listOpen) {

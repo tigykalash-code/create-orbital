@@ -41,6 +41,37 @@ class VehicleBlueprintRegistryTest {
     }
 
     @Test
+    void ownerCanDuplicateBlueprintWithNewIdAndSameParts() {
+        final UUID owner = UUID.randomUUID();
+        final VehicleBlueprint source = sampleBlueprint("Original");
+        final VehicleBlueprintRegistry registry = new VehicleBlueprintRegistry();
+        registry.saveBlueprint(source, owner);
+
+        assertEquals(SaveResult.CREATED, registry.duplicateBlueprint(source.id(), owner, "Original copy"));
+        final List<VehicleBlueprintRegistry.BlueprintRecord> owned = registry.listOwnedBy(owner);
+        assertEquals(2, owned.size());
+        final VehicleBlueprint copy = owned.stream()
+                .map(VehicleBlueprintRegistry.BlueprintRecord::blueprint)
+                .filter(blueprint -> !blueprint.id().equals(source.id()))
+                .findFirst().orElseThrow();
+        assertEquals("Original copy", copy.name());
+        assertEquals(source.parts(), copy.parts());
+        assertNotEquals(source.id(), copy.id());
+    }
+
+    @Test
+    void anotherPlayerCannotDuplicateSomeoneElsesBlueprint() {
+        final UUID owner = UUID.randomUUID();
+        final VehicleBlueprint source = sampleBlueprint("Private original");
+        final VehicleBlueprintRegistry registry = new VehicleBlueprintRegistry();
+        registry.saveBlueprint(source, owner);
+
+        assertEquals(SaveResult.NOT_OWNER,
+                registry.duplicateBlueprint(source.id(), UUID.randomUUID(), "Unauthorized copy"));
+        assertEquals(1, registry.listOwnedBy(owner).size());
+    }
+
+    @Test
     void ownerCanUpdateAndDeleteTheirBlueprint() {
         final UUID owner = UUID.randomUUID();
         final VehicleBlueprint original = sampleBlueprint("Initial design");

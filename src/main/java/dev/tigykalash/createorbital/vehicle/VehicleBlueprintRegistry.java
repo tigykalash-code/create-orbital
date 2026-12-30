@@ -56,6 +56,19 @@ public final class VehicleBlueprintRegistry {
         return previous == null ? SaveResult.CREATED : SaveResult.UPDATED;
     }
 
+    public SaveResult duplicateBlueprint(final UUID sourceId, final UUID requesterId, final String copyName) {
+        Objects.requireNonNull(sourceId, "sourceId");
+        Objects.requireNonNull(requesterId, "requesterId");
+        Objects.requireNonNull(copyName, "copyName");
+        final BlueprintRecord source = blueprints.get(sourceId);
+        if (source == null || !source.ownerId().equals(requesterId)) {
+            return SaveResult.NOT_OWNER;
+        }
+        final VehicleBlueprint copy = new VehicleBlueprint(
+                UUID.randomUUID(), copyName, source.blueprint().parts());
+        return saveBlueprint(copy, requesterId);
+    }
+
     public boolean deleteBlueprint(final UUID blueprintId, final UUID requesterId) {
         Objects.requireNonNull(blueprintId, "blueprintId");
         Objects.requireNonNull(requesterId, "requesterId");
