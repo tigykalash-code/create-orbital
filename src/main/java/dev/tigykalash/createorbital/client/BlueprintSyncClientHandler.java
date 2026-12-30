@@ -15,11 +15,12 @@ public final class BlueprintSyncClientHandler {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(
+        var registrar = event.registrar("1");
+        registrar.playToClient(
                 BlueprintSyncPayload.Snapshot.TYPE,
                 BlueprintSyncPayload.Snapshot.STREAM_CODEC,
                 (payload, context) -> VehicleAssemblyScreen.acceptSnapshot(payload));
-        event.registrar("1").playToClient(
+        registrar.playToClient(
                 BlueprintSyncPayload.ListSnapshot.TYPE,
                 BlueprintSyncPayload.ListSnapshot.STREAM_CODEC,
                 (payload, context) -> VehicleAssemblyScreen.acceptListSnapshot(payload));
