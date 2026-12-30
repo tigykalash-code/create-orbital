@@ -55,6 +55,14 @@ public final class VehicleBlueprintEditCommands {
                                                                 .then(Commands.argument("toZ", integer(-64, 64))
                                                                         .executes(VehicleBlueprintEditCommands::move))))))));
 
+        final var translate = Commands.literal("translate")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("dx", integer(-128, 128))
+                                .then(Commands.argument("dy", integer(-128, 128))
+                                        .then(Commands.argument("dz", integer(-128, 128))
+                                                .then(Commands.argument("positions", greedyString())
+                                                        .executes(VehicleBlueprintEditCommands::translate))))));
+
         final var facing = Commands.literal("facing")
                 .then(Commands.argument("id", word())
                         .then(Commands.argument("x", integer(-64, 64))
@@ -97,6 +105,7 @@ public final class VehicleBlueprintEditCommands {
                 .then(show)
                 .then(remove)
                 .then(move)
+                .then(translate)
                 .then(facing)
                 .then(roll)
                 .then(stage)
@@ -146,6 +155,22 @@ public final class VehicleBlueprintEditCommands {
         return edit(context, blueprint -> VehicleBlueprintEditor.move(blueprint, from, to), "Компонент перемещён.");
     }
 
+    private static int translate(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final List<BlueprintPosition> positions = new java.util.ArrayList<>();
+        try {
+            for (String entry : getString(context, "positions").split(";")) {
+                String[] xyz = entry.trim().split(",");
+                if (xyz.length != 3) throw new IllegalArgumentException("Positions must use x,y,z;x,y,z format.");
+                positions.add(new BlueprintPosition(Integer.parseInt(xyz[0].trim()),
+                        Integer.parseInt(xyz[1].trim()), Integer.parseInt(xyz[2].trim())));
+            }
+            if (positions.size() > VehicleBlueprintEditor.MAX_PARTS) throw new IllegalArgumentException("Too many selected components.");
+        } catch (NumberFormatException exception) { return fail(context, "Invalid group position coordinates."); }
+        catch (IllegalArgumentException exception) { return fail(context, exception.getMessage()); }
+        final int dx = getInteger(context, "dx"), dy = getInteger(context, "dy"), dz = getInteger(context, "dz");
+        return edit(context, blueprint -> VehicleBlueprintEditor.translateGroup(blueprint, positions, dx, dy, dz),
+                "Группа деталей перемещена атомарно.");
+    }
     private static int facing(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         final VehicleFacing direction;
         try {
