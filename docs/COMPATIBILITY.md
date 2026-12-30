@@ -84,3 +84,27 @@ Stage 2 is not complete until these runtime checks have been performed.
 - [Create Propulsion: Simulated 2.1 release](https://modrinth.com/mod/create-propulsion-simulated/version/wejNGLcX)
 - [Create Aeronautics / Simulated source](https://github.com/Creators-of-Aeronautics/Simulated-Project)
 - [Create Propulsion: Simulated source](https://github.com/Propulsion-Team/create-propulsion-simulated)
+
+
+## Дополнительные интеграции из тестового профиля
+
+- **Create Fluid Tank:** стандартный block ID `create:fluid_tank`. Его block entity предоставляет NeoForge `Capabilities.FluidHandler.BLOCK` и поддерживает многоблочную ёмкость. Используем capability для чтения жидкости/объёма и Create pipes/pumps для заправки. Create также регистрирует tank movement/mounted-storage поведение, но совместимость именно с Aeronautics/Sable Physical Assembler остаётся отдельным обязательным тестом.
+- **Create Propulsion: Simulated:** существующие block IDs включают `createpropulsion:thruster`, `createpropulsion:vector_thruster`, `createpropulsion:liquid_vector_thruster`, `createpropulsion:ion_thruster`, `createpropulsion:rcs_thruster`, `createpropulsion:single_rcs_thruster` и `createpropulsion:solid_fuel_thruster`. Они интегрируются с Sable; Orbital не добавляет вторую физику тяги. Registry IDs и сигнатуры ещё сверяются с pinned JAR 2.1 до прямого кодового подключения.
+- **Create Propulsion fuel data:** жидкости должны быть явно объявлены записями `data/<namespace>/thruster_fuels/<path>.json`; неизвестная жидкость не становится топливом автоматически. Для записи можно указать `required_mod`. В source Propulsion уже присутствуют профили `createdieselgenerators:diesel` и `createdieselgenerators:biodiesel`.
+- **Create Crafts & Additions:** имеет Electric Motor, Alternator, соединители/провода, Accumulator и Portable Energy Interface. Эту FE-инфраструктуру используем для питания Ion Thruster и будущих космических систем.
+- **Create Diesel Generators:** используем существующую переработку и генерацию топлива; отдельный дубликат нефтепереработки в Orbital не нужен.
+
+### Проверка на физической конструкции
+
+Наличие capability в блоке в обычном мире не доказывает, что она сохранится после сборки в Aeronautics/Sable. Отдельно проверяем:
+1. Create Tank остаётся доступен после сборки и перемещения.
+2. Create pipes/pumps могут заправить Propulsion thruster на физической конструкции.
+3. Топливо и содержимое баков переживают save/reload.
+4. Ion Thruster получает FE от C&A на физической конструкции.
+5. Без необязательного аддона соответствующая функция отключается, а мод продолжает загружаться.
+
+Source references:
+- [Create FluidTankBlockEntity](https://github.com/Creators-of-Create/Create/blob/mc1.21.1/dev/src/main/java/com/simibubi/create/content/fluids/tank/FluidTankBlockEntity.java)
+- [Create block registrations](https://github.com/Creators-of-Create/Create/blob/mc1.21.1/dev/src/main/java/com/simibubi/create/AllBlocks.java)
+- [Propulsion source and fuel datapack schema](https://github.com/Propulsion-Team/create-propulsion-simulated)
+- [C&A content](https://modrinth.com/mod/createaddition)
