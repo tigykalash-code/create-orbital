@@ -76,7 +76,8 @@ public final class VehicleAssemblyScreen extends Screen {
     private boolean listOpen;
     private boolean componentListOpen;
     private int componentListPage;
-    private static final int COMPONENT_LIST_PAGE_SIZE = 14;
+    private String componentSearchQuery = "";
+    private static final int COMPONENT_LIST_PAGE_SIZE = 12;
     private EditBox blueprintId, blueprintName, component, px, py, pz, facing, stage;
     private float cameraYaw = 0.65f;
     private float cameraPitch = 0.28f;
@@ -813,7 +814,32 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (getFocused() instanceof EditBox || catalogOpen || listOpen || componentListOpen) {
+        if (componentListOpen) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                componentListOpen = false;
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+                if (!componentSearchQuery.isEmpty()) {
+                    componentSearchQuery = componentSearchQuery.substring(0, componentSearchQuery.length() - 1);
+                    componentListPage = 0;
+                }
+                return true;
+            }
+            if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && keyCode == GLFW.GLFW_KEY_A) {
+                componentSearchQuery = "";
+                componentListPage = 0;
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_PAGE_UP || keyCode == GLFW.GLFW_KEY_PAGE_DOWN) {
+                int pages = componentListPageCount();
+                componentListPage = Math.max(0, Math.min(pages - 1,
+                        componentListPage + (keyCode == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1)));
+                return true;
+            }
+            return true;
+        }
+        if (getFocused() instanceof EditBox || catalogOpen || listOpen) {
             return super.keyPressed(keyCode, scanCode, modifiers);
         }
         if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
@@ -847,6 +873,20 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         return true;
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        if (componentListOpen) {
+            if (!Character.isISOControl(codePoint) && componentSearchQuery.length() < 40
+                    && (Character.isLetterOrDigit(codePoint) || Character.isWhitespace(codePoint)
+                    || codePoint == '_' || codePoint == '-' || codePoint == ':' || codePoint == ',' || codePoint == '.')) {
+                componentSearchQuery += Character.toLowerCase(codePoint);
+                componentListPage = 0;
+            }
+            return true;
+        }
+        return super.charTyped(codePoint, modifiers);
     }
 
     @Override
@@ -1555,8 +1595,16 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private List<Integer> componentListIndices() {
         List<Integer> indices = new ArrayList<>();
+        String query = componentSearchQuery.trim().toLowerCase(java.util.Locale.ROOT);
         for (int i = 0; i < preview.size(); i++) {
-            if (visibleStage < 0 || preview.get(i).stage == visibleStage) indices.add(i);
+            PreviewPart part = preview.get(i);
+            if (visibleStage >= 0 && part.stage != visibleStage) continue;
+            if (!query.isEmpty()) {
+                String searchable = (i + 1) + " " + part.name + " " + part.x + " " + part.y + " " + part.z
+                        + " " + part.stage + " s" + part.stage + " " + part.facing;
+                if (!searchable.toLowerCase(java.util.Locale.ROOT).contains(query)) continue;
+            }
+            indices.add(i);
         }
         return indices;
     }
@@ -1571,6 +1619,7 @@ public final class VehicleAssemblyScreen extends Screen {
         catalogOpen = false;
         listOpen = false;
         componentListPage = 0;
+        componentSearchQuery = "";
         if (!requireBlueprint()) {
             componentListOpen = false;
             return;
@@ -1591,12 +1640,20 @@ public final class VehicleAssemblyScreen extends Screen {
         g.fill(x, y, x + panelWidth, y + 24, 0xFF101820);
         g.drawString(font, "СПИСОК КОМПОНЕНТОВ", x + 8, y + 8, ACCENT, false);
         String filter = visibleStage < 0 ? "все ступени" : "ступень " + visibleStage;
-        g.drawString(font, "Деталей: " + indices.size() + " · фильтр: " + filter,
+        g.drawString(font, "Найдено: " + indices.size() + " · " + filter,
                 x + 8, y + 30, MUTED, false);
+        g.fill(x + 8, y + 48, x + panelWidth - 8, y + 68, 0xFF101820);
+        g.drawString(font, componentSearchQuery.isBlank()
+                ? "Поиск: введи название, координаты или S0–S7"
+                : "Поиск: " + componentSearchQuery,
+                x + 14, y + 54, componentSearchQuery.isBlank() ? MUTED : 0xFFEAF4FA, false);
         if (indices.isEmpty()) {
-            g.drawString(font, "В этом чертеже пока нет компонентов.", x + 8, y + 92, 0xFFEAF4FA, false);
+            g.drawString(font, componentSearchQuery.isBlank()
+                    ? "В этом чертеже пока нет компонентов."
+                    : "По запросу ничего не найдено. Backspace — исправить.",
+                    x + 8, y + 112, 0xFFEAF4FA, false);
         } else {
-            int listTop = y + 50;
+            int listTop = y + 74;
             int start = componentListPage * COMPONENT_LIST_PAGE_SIZE;
             int end = Math.min(indices.size(), start + COMPONENT_LIST_PAGE_SIZE);
             for (int row = 0; row < end - start; row++) {
@@ -1624,7 +1681,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Вперёд ›", x + panelWidth - 84, navY + 6, 0xFFEAF4FA, false);
         g.drawString(font, "Страница " + (componentListPage + 1) + "/" + pages + " · колесо листает",
                 x + 122, navY + 6, MUTED, false);
-        g.drawString(font, "Клик по строке выделяет деталь · клик вне окна закрывает список",
+        g.drawString(font, "Печатай для поиска · Backspace удалить · Ctrl+A очистить · ЛКМ по строке выбрать",
                 x + 8, y + 329, MUTED, false);
     }
 
@@ -1649,7 +1706,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         List<Integer> indices = componentListIndices();
-        int listTop = y + 50;
+        int listTop = y + 74;
         int rowHeight = 18;
         boolean insideRowArea = mouseX >= x + 6 && mouseX <= x + panelWidth - 6
                 && mouseY >= listTop && mouseY < listTop + COMPONENT_LIST_PAGE_SIZE * rowHeight;
@@ -1662,8 +1719,6 @@ public final class VehicleAssemblyScreen extends Screen {
             refreshSelectedFields();
             componentListOpen = false;
             syncMessage = "Выбрана деталь #" + (selected + 1) + ": " + preview.get(selected).name + ".";
-        } else if (mouseY >= y && mouseY <= y + 342 && mouseX >= x && mouseX <= x + panelWidth) {
-            componentListOpen = false;
         }
     }
 
