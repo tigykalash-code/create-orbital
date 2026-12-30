@@ -36,6 +36,8 @@ public final class VehicleAssemblyScreen extends Screen {
     private boolean draggingPart;
     private Button moveModeButton;
     private double lastMouseX, lastMouseY;
+    private double dragAccumX, dragAccumZ;
+    private int dragStartX, dragStartZ;
     private int selected = -1;
     private int viewLeft, viewTop, viewRight, viewBottom;
     private String syncMessage = "Чертёж ещё не загружен";
@@ -325,6 +327,11 @@ public final class VehicleAssemblyScreen extends Screen {
                 component.setValue(p.name);stage.setValue(Integer.toString(p.stage));facing.setValue(p.facing);}
             draggingPart = moveMode && nearest >= 0;
             dragging = !draggingPart;
+            if (draggingPart) {
+                PreviewPart p = preview.get(selected);
+                dragStartX = p.x; dragStartZ = p.z;
+                dragAccumX = 0; dragAccumZ = 0;
+            }
             lastMouseX=mouseX;lastMouseY=mouseY;return true;
         }
         return super.mouseClicked(mouseX,mouseY,button);
@@ -353,10 +360,10 @@ public final class VehicleAssemblyScreen extends Screen {
             double a = (mouseX - lastMouseX) / scale;
             double pitchScale = Math.copySign(Math.max(0.25, Math.abs(Math.sin(cameraPitch))), cameraPitch == 0 ? 1 : cameraPitch);
             double b = (mouseY - lastMouseY) / (scale * pitchScale);
-            int dx = (int) Math.round(Math.cos(cameraYaw) * a + Math.sin(cameraYaw) * b);
-            int dz = (int) Math.round(-Math.sin(cameraYaw) * a + Math.cos(cameraYaw) * b);
-            p.x = Math.max(-64, Math.min(64, p.x + dx));
-            p.z = Math.max(-64, Math.min(64, p.z + dz));
+            dragAccumX += Math.cos(cameraYaw) * a + Math.sin(cameraYaw) * b;
+            dragAccumZ += -Math.sin(cameraYaw) * a + Math.cos(cameraYaw) * b;
+            p.x = Math.max(-64, Math.min(64, dragStartX + (int) Math.round(dragAccumX)));
+            p.z = Math.max(-64, Math.min(64, dragStartZ + (int) Math.round(dragAccumZ)));
             px.setValue(Integer.toString(p.x)); pz.setValue(Integer.toString(p.z));
             lastMouseX = mouseX; lastMouseY = mouseY;
             return true;
