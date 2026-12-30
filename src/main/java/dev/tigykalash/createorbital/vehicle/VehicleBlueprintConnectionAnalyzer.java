@@ -81,11 +81,12 @@ public final class VehicleBlueprintConnectionAnalyzer {
                     if (structural || propellant) {
                         connections.add(new Connection(firstIndex, secondIndex, offset.direction(),
                                 structural, propellant));
-                        if (structural) {
-                            structuralGraph.get(firstIndex).add(secondIndex);
-                            structuralGraph.get(secondIndex).add(firstIndex);
-                        }
+                    }
+                    if (structural) {
+                        structuralGraph.get(firstIndex).add(secondIndex);
+                        structuralGraph.get(secondIndex).add(firstIndex);
                     } else {
+                        // A fuel-only contact does not physically retain the two components.
                         unmatchedContacts.add(new UnmatchedContact(
                                 firstIndex, secondIndex, offset.direction(),
                                 firstStructural, secondStructural));

@@ -80,11 +80,15 @@ public final class VehiclePartConnectionCatalog {
         final LocalPort structuralLeft = port(LocalDirection.LEFT, ConnectorType.STRUCTURAL);
 
         return switch (category) {
-            case COMMAND_MODULE, ENGINE, ATTITUDE_CONTROL, LANDING_GEAR ->
-                    List.of(structuralBack,
-                            category == VehiclePartCategory.ENGINE || category == VehiclePartCategory.ATTITUDE_CONTROL
-                                    ? port(LocalDirection.BACKWARD, ConnectorType.PROPELLANT)
-                                    : null).stream().filter(Objects::nonNull).toList();
+            case COMMAND_MODULE, ENGINE, ATTITUDE_CONTROL, LANDING_GEAR -> {
+                final List<LocalPort> ports = new ArrayList<>();
+                ports.add(structuralBack);
+                if (category == VehiclePartCategory.ENGINE
+                        || category == VehiclePartCategory.ATTITUDE_CONTROL) {
+                    ports.add(port(LocalDirection.BACKWARD, ConnectorType.PROPELLANT));
+                }
+                yield List.copyOf(ports);
+            }
             case STRUCTURE -> List.of(structuralForward, structuralBack, structuralUp,
                     structuralDown, structuralRight, structuralLeft);
             case FUEL_TANK -> List.of(

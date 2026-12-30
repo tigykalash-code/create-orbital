@@ -3,6 +3,7 @@ package dev.tigykalash.createorbital.client;
 import net.minecraft.client.Minecraft;
 import dev.tigykalash.createorbital.network.BlueprintSyncPayload;
 import dev.tigykalash.createorbital.vehicle.BlueprintJsonCodec;
+import dev.tigykalash.createorbital.vehicle.VehicleBlueprintConnectionAnalyzer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
