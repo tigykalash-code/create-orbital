@@ -7,7 +7,6 @@ import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import org.lwjgl.glfw.GLFW;
 
@@ -28,19 +27,7 @@ public final class VehicleAssemblyClient {
         event.register(OPEN_VAB);
     }
 
-    @EventBusSubscriber(modid = CreateOrbital.MOD_ID, value = Dist.CLIENT)
-    public static final class GameEvents {
-        private GameEvents() {
-        }
-
-        @SubscribeEvent
-        public static void onClientTick(ClientTickEvent.Post event) {
-            while (OPEN_VAB.consumeClick()) {
-                Minecraft minecraft = Minecraft.getInstance();
-                if (minecraft.player != null && minecraft.screen == null) {
-                    minecraft.setScreen(new VehicleAssemblyScreen());
-                }
-            }
-        }
+    static boolean consumeOpenRequest() {
+        return OPEN_VAB.consumeClick();
     }
 }
