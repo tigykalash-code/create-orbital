@@ -37,3 +37,13 @@ Viewport пока рисует схематичные изометрически
 - Добавлена команда GUI «Переместить выбранную»: координаты X/Y/Z берутся из полей редактора и сохраняются серверной командой.
 - Поворот сразу обновляет локальный предпросмотр; назначение ступени уже обновляло его.
 - Важно: viewport всё ещё рисует схематичные проволочные объёмы, а не реальные Blockbench-меши. Это следующий отдельный этап.
+
+
+## Dev.14 — mouse placement and overlap hints
+
+- Added a separate mouse-move mode in the viewport. Select a part, enable the mode, then drag it to reposition it on the horizontal build plane.
+- Movement is snapped to whole block coordinates and clamped to the blueprint editor bounds (-64..64).
+- The final position is sent to the authoritative server when the mouse button is released.
+- Parts occupying the same X/Y/Z coordinate are highlighted in red as an overlap warning.
+- Camera rotation remains available when move mode is disabled.
+- This remains a schematic viewport: actual Blockbench mesh rendering is not yet implemented.
