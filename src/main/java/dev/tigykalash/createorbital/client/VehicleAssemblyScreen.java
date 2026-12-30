@@ -32,6 +32,9 @@ public final class VehicleAssemblyScreen extends Screen {
     private float cameraPitch = 0.28f;
     private float zoom = 15f;
     private boolean dragging;
+    private boolean moveMode;
+    private boolean draggingPart;
+    private Button moveModeButton;
     private double lastMouseX, lastMouseY;
     private int selected = -1;
     private int viewLeft, viewTop, viewRight, viewBottom;
@@ -96,6 +99,11 @@ public final class VehicleAssemblyScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Сброс камеры"), b -> {
             cameraYaw = 0.65f; cameraPitch = 0.28f; zoom = 15f;
         }).bounds(left + 758, top + 326, 88, 20).build());
+        moveModeButton = Button.builder(Component.literal("Режим перемещения: выкл"), b -> {
+            moveMode = !moveMode;
+            moveModeButton.setMessage(Component.literal("Режим перемещения: " + (moveMode ? "вкл" : "выкл")));
+        }).bounds(left + 666, top + 446, 180, 20).build();
+        addRenderableWidget(moveModeButton);
         addRenderableWidget(Button.builder(Component.literal("Переместить выбранную"), b -> moveSelected())
                 .bounds(left + 666, top + 418, 180, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
@@ -196,9 +204,9 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Сервер сохраняет каждое изменение", left + 14, top + 244, MUTED, false);
         g.drawString(font, "Важно: предпросмотр показывает детали,", left + 14, top + 282, MUTED, false);
         g.drawString(font, "добавленные в текущем сеансе GUI.", left + 14, top + 298, MUTED, false);
-        g.drawString(font, "Не синхронизирует старые детали пока.", left + 14, top + 314, MUTED, false);
+        g.drawString(font, "Красный контур = совпадают координаты.", left + 14, top + 314, MUTED, false);
         g.drawString(font, syncMessage, left + 14, top + 460, MUTED, false);
-        g.drawString(font, "Dev 12 · server blueprint sync", left + 14, top + 478, MUTED, false);
+        g.drawString(font, "Dev 14 · drag placement + collision hints", left + 14, top + 478, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -218,7 +226,7 @@ public final class VehicleAssemblyScreen extends Screen {
             PreviewPart p = preview.get(i);
             double[] center = project(p.x, p.y, p.z);
             int x = (int) center[0], y = (int) center[1];
-            int color = i == selected ? 0xFFFFD36A : stageColor(p.stage);
+            int color = collides(p, i) ? 0xFFFF5B62 : i == selected ? 0xFFFFD36A : stageColor(p.stage);
             int half = p.name.contains("tank") ? 10 : p.name.contains("thruster") ? 8 : 9;
             int height = p.name.contains("command") ? 17 : p.name.contains("fairing") ? 15 : 12;
             drawBox(g, x, y, half, height, color);
@@ -228,6 +236,15 @@ public final class VehicleAssemblyScreen extends Screen {
             }
             if (i == selected) g.drawString(font, p.name, x + 12, y - height, 0xFFFFFFFF, false);
         }
+    }
+
+    private boolean collides(PreviewPart part, int ownIndex) {
+        for (int i = 0; i < preview.size(); i++) {
+            if (i == ownIndex) continue;
+            PreviewPart other = preview.get(i);
+            if (part.x == other.x && part.y == other.y && part.z == other.z) return true;
+        }
+        return false;
     }
 
     private double[] project(double x, double y, double z) {
@@ -305,19 +322,44 @@ public final class VehicleAssemblyScreen extends Screen {
             if(nearest>=0){selected=nearest; PreviewPart p=preview.get(nearest);
                 px.setValue(Integer.toString(p.x));py.setValue(Integer.toString(p.y));pz.setValue(Integer.toString(p.z));
                 component.setValue(p.name);stage.setValue(Integer.toString(p.stage));facing.setValue(p.facing);}
-            dragging=true;lastMouseX=mouseX;lastMouseY=mouseY;return true;
+            draggingPart = moveMode && nearest >= 0;
+            dragging = !draggingPart;
+            lastMouseX=mouseX;lastMouseY=mouseY;return true;
         }
         return super.mouseClicked(mouseX,mouseY,button);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if(button==GLFW.GLFW_MOUSE_BUTTON_LEFT) dragging=false;
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            dragging = false;
+            if (draggingPart && selected >= 0 && selected < preview.size()) {
+                PreviewPart p = preview.get(selected);
+                send("orbital blueprint move " + id() + " " + p.originalX + " " + p.originalY + " " + p.originalZ
+                        + " " + p.x + " " + p.y + " " + p.z);
+                p.commitDragOrigin();
+            }
+            draggingPart = false;
+        }
         return super.mouseReleased(mouseX,mouseY,button);
     }
 
     @Override
     public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingPart && selected >= 0 && selected < preview.size()) {
+            PreviewPart p = preview.get(selected);
+            double scale = Math.max(5.0, zoom * 1.55);
+            double a = (mouseX - lastMouseX) / scale;
+            double pitchScale = Math.copySign(Math.max(0.25, Math.abs(Math.sin(cameraPitch))), cameraPitch == 0 ? 1 : cameraPitch);
+            double b = (mouseY - lastMouseY) / (scale * pitchScale);
+            int dx = (int) Math.round(Math.cos(cameraYaw) * a + Math.sin(cameraYaw) * b);
+            int dz = (int) Math.round(-Math.sin(cameraYaw) * a + Math.cos(cameraYaw) * b);
+            p.x = Math.max(-64, Math.min(64, p.x + dx));
+            p.z = Math.max(-64, Math.min(64, p.z + dz));
+            px.setValue(Integer.toString(p.x)); pz.setValue(Integer.toString(p.z));
+            lastMouseX = mouseX; lastMouseY = mouseY;
+            return true;
+        }
         if(dragging && button==GLFW.GLFW_MOUSE_BUTTON_LEFT){
             cameraYaw+=(float)(mouseX-lastMouseX)*0.012f;
             cameraPitch=Math.max(-1.1f,Math.min(1.1f,cameraPitch+(float)(mouseY-lastMouseY)*0.01f));
@@ -337,9 +379,18 @@ public final class VehicleAssemblyScreen extends Screen {
     @Override public boolean isPauseScreen(){return false;}
 
     private static final class PreviewPart {
-        private final String name; private int x,y,z; private int stage; private String facing;
+        private final String name;
+        private int x, y, z;
+        private int originalX, originalY, originalZ;
+        private int stage;
+        private String facing;
         private PreviewPart(String name,int x,int y,int z,int stage,String facing){
-            this.name=name;this.x=x;this.y=y;this.z=z;this.stage=stage;this.facing=facing;
+            this.name=name;this.x=x;this.y=y;this.z=z;
+            this.originalX=x;this.originalY=y;this.originalZ=z;
+            this.stage=stage;this.facing=facing;
+        }
+        private void commitDragOrigin() {
+            originalX=x; originalY=y; originalZ=z;
         }
     }
 }
