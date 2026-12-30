@@ -2,6 +2,7 @@ package dev.tigykalash.createorbital.vehicle;
 
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.tigykalash.createorbital.network.BlueprintSyncPayload;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
@@ -199,6 +200,7 @@ public final class VehicleBlueprintCommands {
         final UUID id = parseId(context);
         if (id == null) {
             context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
+            BlueprintSyncPayload.sendEditorMessage(player, "Неверный UUID чертежа.");
             return 0;
         }
 
@@ -206,6 +208,7 @@ public final class VehicleBlueprintCommands {
         final VehicleBlueprintRegistry.BlueprintRecord record = getOwnedRecord(player, id);
         if (record == null) {
             context.getSource().sendFailure(Component.literal("Чертёж не найден или принадлежит другому игроку."));
+            BlueprintSyncPayload.sendEditorMessage(player, "Чертёж не найден или нет доступа.");
             return 0;
         }
 
@@ -216,11 +219,13 @@ public final class VehicleBlueprintCommands {
             facing = VehicleFacing.valueOf(getString(context, "facing").toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException exception) {
             context.getSource().sendFailure(Component.literal("Неизвестное направление. Используй north/south/east/west/up/down."));
+            BlueprintSyncPayload.sendBlueprintToPlayer(player, record.blueprint(), "Некорректное направление; восстановлена серверная версия.");
             return 0;
         }
 
         if (definition == null) {
             context.getSource().sendFailure(Component.literal("Неизвестная деталь. Используй /orbital parts для списка коротких имён."));
+            BlueprintSyncPayload.sendBlueprintToPlayer(player, record.blueprint(), "Компонент не найден в каталоге.");
             return 0;
         }
 
@@ -244,6 +249,8 @@ public final class VehicleBlueprintCommands {
         final VehicleBlueprintRegistry.SaveResult result = data.saveBlueprint(updated, player.getUUID());
         if (result != VehicleBlueprintRegistry.SaveResult.UPDATED) {
             context.getSource().sendFailure(Component.literal("Не удалось добавить деталь: " + result.name()));
+            BlueprintSyncPayload.sendBlueprintToPlayer(player, record.blueprint(),
+                    "Деталь не добавлена; восстановлена последняя серверная версия.");
             return 0;
         }
 
@@ -255,6 +262,7 @@ public final class VehicleBlueprintCommands {
                         + "; ступень " + getInteger(context, "stage") + "."),
                 false
         );
+        BlueprintSyncPayload.sendBlueprintToPlayer(player, updated, "Компонент добавлен и сохранён.");
         return 1;
     }
 

@@ -2,6 +2,7 @@ package dev.tigykalash.createorbital.vehicle;
 
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.tigykalash.createorbital.network.BlueprintSyncPayload;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -205,18 +206,24 @@ public final class VehicleBlueprintEditCommands {
             return fail(context, "Чертёж не найден или принадлежит другому игроку.");
         }
 
+        final VehicleBlueprint updated;
         try {
-            final VehicleBlueprint updated = change.apply(original);
+            updated = change.apply(original);
             final VehicleBlueprintRegistry.SaveResult saved =
                     VehicleBlueprintSavedData.get(player.serverLevel()).saveBlueprint(updated, player.getUUID());
             if (saved != VehicleBlueprintRegistry.SaveResult.UPDATED) {
+                BlueprintSyncPayload.sendBlueprintToPlayer(player, original,
+                        "Изменение не сохранено; восстановлена последняя серверная версия.");
                 return fail(context, "Не удалось сохранить изменения: " + saved.name());
             }
         } catch (IllegalArgumentException exception) {
+            BlueprintSyncPayload.sendBlueprintToPlayer(player, original,
+                    "Изменение отменено; восстановлена последняя серверная версия.");
             return fail(context, exception.getMessage());
         }
 
         context.getSource().sendSuccess(() -> Component.literal(successMessage), false);
+        BlueprintSyncPayload.sendBlueprintToPlayer(player, updated, successMessage);
         return 1;
     }
 
@@ -242,6 +249,20 @@ public final class VehicleBlueprintEditCommands {
 
     private static int fail(final CommandContext<CommandSourceStack> context, final String message) {
         context.getSource().sendFailure(Component.literal(message));
+        if (context.getSource().getEntity() instanceof ServerPlayer player) {
+            VehicleBlueprint current = null;
+            try {
+                current = ownedBlueprint(player, getString(context, "id"));
+            } catch (IllegalArgumentException ignored) {
+                // Commands without an ID (for example template creation) only
+                // update the editor's status line.
+            }
+            if (current != null) {
+                BlueprintSyncPayload.sendBlueprintToPlayer(player, current, message);
+            } else {
+                BlueprintSyncPayload.sendEditorMessage(player, message);
+            }
+        }
         return 0;
     }
 }

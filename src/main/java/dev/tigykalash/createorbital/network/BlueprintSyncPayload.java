@@ -156,7 +156,7 @@ public final class BlueprintSyncPayload {
                 return;
             }
 
-            sendSnapshot(player, blueprint,
+            sendBlueprintToPlayer(player, blueprint,
                     request.createMode().equals("starter")
                             ? "Шаблон создан и загружен в редактор."
                             : "Пустой чертёж создан и загружен в редактор.");
@@ -185,7 +185,7 @@ public final class BlueprintSyncPayload {
             return;
         }
 
-        sendSnapshot(player, record.blueprint(), "Чертёж загружен с сервера.");
+        sendBlueprintToPlayer(player, record.blueprint(), "Чертёж загружен с сервера.");
     }
 
     private static VehicleBlueprint createBlueprint(final String mode, final String rawName) {
@@ -216,7 +216,7 @@ public final class BlueprintSyncPayload {
         return new VehicleBlueprint.PartPlacement(id, new BlueprintPosition(x, y, z), facing, stage);
     }
 
-    private static void sendSnapshot(
+    public static void sendBlueprintToPlayer(
             final ServerPlayer player, final VehicleBlueprint blueprint, final String message) {
         List<PartData> parts = blueprint.parts().stream()
                 .map(part -> new PartData(
@@ -229,6 +229,10 @@ public final class BlueprintSyncPayload {
                 .toList();
         PacketDistributor.sendToPlayer(player,
                 new Snapshot(blueprint.id().toString(), blueprint.name(), parts, message));
+    }
+
+    public static void sendEditorMessage(final ServerPlayer player, final String message) {
+        PacketDistributor.sendToPlayer(player, new Snapshot("", "", List.of(), message));
     }
 
 }
