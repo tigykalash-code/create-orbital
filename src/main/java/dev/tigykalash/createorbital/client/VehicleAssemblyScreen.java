@@ -1677,7 +1677,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.fill(x, y, x + panelWidth, y + 24, 0xFF101820);
         g.drawString(font, "СПИСОК КОМПОНЕНТОВ", x + 8, y + 8, ACCENT, false);
         String filter = visibleStage < 0 ? "все ступени" : "ступень " + visibleStage;
-        g.drawString(font, "Найдено: " + indices.size() + " · " + filter,
+        g.drawString(font, "Найдено: " + indices.size() + " · выбрано: " + multiSelection.size() + " · " + filter,
                 x + 8, y + 30, MUTED, false);
         g.fill(x + 8, y + 48, x + panelWidth - 8, y + 68, 0xFF101820);
         g.drawString(font, componentSearchQuery.isBlank()
@@ -1699,16 +1699,20 @@ public final class VehicleAssemblyScreen extends Screen {
                 int itemY = listTop + row * rowHeight;
                 boolean hovered = mouseX >= x + 6 && mouseX <= x + panelWidth - 6
                         && mouseY >= itemY - 2 && mouseY < itemY + rowHeight - 2;
+                boolean inGroup = multiSelection.contains(index);
                 if (index == selected) {
                     g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF285063);
+                } else if (inGroup) {
+                    g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF243F50);
                 } else if (hovered) {
                     g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF304A59);
                 }
                 String label = String.format(java.util.Locale.ROOT,
-                        "#%03d  %s   [%d, %d, %d]   S%d   %s",
-                        index + 1, part.name, part.x, part.y, part.z, part.stage, part.facing.toUpperCase(java.util.Locale.ROOT));
+                        "%s #%03d  %s   [%d, %d, %d]   S%d   %s",
+                        inGroup ? "✓" : " ", index + 1, part.name, part.x, part.y, part.z,
+                        part.stage, part.facing.toUpperCase(java.util.Locale.ROOT));
                 g.drawString(font, fitOverlayText(label, panelWidth - 18),
-                        x + 8, itemY + 2, index == selected ? ACCENT : 0xFFEAF4FA, false);
+                        x + 8, itemY + 2, index == selected ? ACCENT : inGroup ? 0xFF8DDCFF : 0xFFEAF4FA, false);
             }
         }
         int navY = y + 306;
@@ -1718,8 +1722,8 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Вперёд ›", x + panelWidth - 84, navY + 6, 0xFFEAF4FA, false);
         g.drawString(font, "Страница " + (componentListPage + 1) + "/" + pages + " · колесо листает",
                 x + 122, navY + 6, MUTED, false);
-        g.drawString(font, "Печатай для поиска · Backspace удалить · Ctrl+A очистить · ЛКМ по строке выбрать",
-                x + 8, y + 329, MUTED, false);
+        g.drawString(font, fitOverlayText("Печатай для поиска · Backspace удалить · Ctrl+A очистить · Ctrl+ЛКМ: группа · Esc закрыть",
+                panelWidth - 16), x + 8, y + 329, MUTED, false);
     }
 
     private void selectComponentListEntry(double mouseX, double mouseY) {
@@ -1750,12 +1754,27 @@ public final class VehicleAssemblyScreen extends Screen {
         int row = insideRowArea ? (int) ((mouseY - listTop) / rowHeight) : -1;
         int indexInList = componentListPage * COMPONENT_LIST_PAGE_SIZE + row;
         if (insideRowArea && indexInList >= 0 && indexInList < indices.size()) {
-            selected = indices.get(indexInList);
-            multiSelection.clear();
-            multiSelection.add(selected);
-            refreshSelectedFields();
-            componentListOpen = false;
-            syncMessage = "Выбрана деталь #" + (selected + 1) + ": " + preview.get(selected).name + ".";
+            int clickedIndex = indices.get(indexInList);
+            if (hasControlDown()) {
+                if (multiSelection.add(clickedIndex)) {
+                    selected = clickedIndex;
+                } else {
+                    multiSelection.remove(clickedIndex);
+                    if (selected == clickedIndex) {
+                        selected = multiSelection.stream().mapToInt(Integer::intValue).min().orElse(-1);
+                    }
+                }
+                if (selected >= 0 && selected < preview.size()) refreshSelectedFields();
+                syncMessage = "Группа в списке компонентов: " + multiSelection.size()
+                        + " деталей. Ctrl+ЛКМ добавляет или снимает выделение.";
+            } else {
+                selected = clickedIndex;
+                multiSelection.clear();
+                multiSelection.add(selected);
+                refreshSelectedFields();
+                componentListOpen = false;
+                syncMessage = "Выбрана деталь #" + (selected + 1) + ": " + preview.get(selected).name + ".";
+            }
         }
     }
 
