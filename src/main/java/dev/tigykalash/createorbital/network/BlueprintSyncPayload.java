@@ -3,6 +3,10 @@ package dev.tigykalash.createorbital.network;
 import dev.tigykalash.createorbital.CreateOrbital;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprint;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintRegistry;
+import dev.tigykalash.createorbital.vehicle.BlueprintPosition;
+import dev.tigykalash.createorbital.vehicle.ComponentId;
+import dev.tigykalash.createorbital.vehicle.VehicleFacing;
+import dev.tigykalash.createorbital.vehicle.VehiclePartCatalog;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintSavedData;
 import io.netty.buffer.ByteBuf;
 import io.netty.handler.codec.DecoderException;
@@ -22,8 +26,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Server-authoritative transfer of saved VAB blueprints to the client editor.
- * The request contains only an ID; ownership is always checked on the server.
+ * Server-authoritative create/load and transfer of saved VAB blueprints.
+ * Ownership is checked on the server for every load and edit operation.
  */
 @EventBusSubscriber(modid = CreateOrbital.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class BlueprintSyncPayload {
@@ -32,11 +36,30 @@ public final class BlueprintSyncPayload {
     private BlueprintSyncPayload() {
     }
 
-    public record Request(String blueprintId) implements CustomPacketPayload {
+    /**
+     * A blank createMode requests an existing blueprint. Supported create modes
+     * are "empty" and "starter"; the server creates, saves and returns the new
+     * blueprint in one round trip so the editor immediately receives its UUID.
+     */
+    public record Request(String blueprintId, String createMode, String blueprintName)
+            implements CustomPacketPayload {
         public static final Type<Request> TYPE = new Type<>(
                 ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "blueprint_request"));
-        public static final StreamCodec<ByteBuf, Request> STREAM_CODEC = StreamCodec.composite(
-                ByteBufCodecs.STRING_UTF8, Request::blueprintId, Request::new);
+        public static final StreamCodec<ByteBuf, Request> STREAM_CODEC = StreamCodec.of(
+                (buffer, request) -> {
+                    ByteBufCodecs.STRING_UTF8.encode(buffer, request.blueprintId());
+                    ByteBufCodecs.STRING_UTF8.encode(buffer, request.createMode());
+                    ByteBufCodecs.STRING_UTF8.encode(buffer, request.blueprintName());
+                },
+                buffer -> new Request(
+                        ByteBufCodecs.STRING_UTF8.decode(buffer),
+                        ByteBufCodecs.STRING_UTF8.decode(buffer),
+                        ByteBufCodecs.STRING_UTF8.decode(buffer)));
+        public Request {
+            blueprintId = blueprintId == null ? "" : blueprintId;
+            createMode = createMode == null ? "" : createMode;
+            blueprintName = blueprintName == null ? "" : blueprintName;
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -47,7 +70,7 @@ public final class BlueprintSyncPayload {
     public record PartData(String component, int x, int y, int z, String facing, int stage) {
     }
 
-    public record Snapshot(String blueprintId, String blueprintName, List<PartData> parts)
+    public record Snapshot(String blueprintId, String blueprintName, List<PartData> parts, String message)
             implements CustomPacketPayload {
         public static final Type<Snapshot> TYPE = new Type<>(
                 ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "blueprint_snapshot"));
@@ -64,6 +87,7 @@ public final class BlueprintSyncPayload {
                         ByteBufCodecs.STRING_UTF8.encode(buffer, part.facing());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.stage());
                     }
+                    ByteBufCodecs.STRING_UTF8.encode(buffer, snapshot.message());
                 },
                 buffer -> {
                     String id = ByteBufCodecs.STRING_UTF8.decode(buffer);
@@ -82,11 +106,12 @@ public final class BlueprintSyncPayload {
                                 ByteBufCodecs.STRING_UTF8.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer)));
                     }
-                    return new Snapshot(id, name, parts);
+                    return new Snapshot(id, name, parts, ByteBufCodecs.STRING_UTF8.decode(buffer));
                 });
 
         public Snapshot {
             parts = List.copyOf(parts);
+            message = message == null ? "" : message;
             if (parts.size() > MAX_PARTS) {
                 throw new IllegalArgumentException("Blueprint snapshot exceeds the part limit.");
             }
@@ -110,6 +135,34 @@ public final class BlueprintSyncPayload {
         }
 
         VehicleBlueprintSavedData savedData = VehicleBlueprintSavedData.get(player.serverLevel());
+
+        // Create operations are server-authoritative and return the new UUID and
+        // complete component list directly to the screen.
+        if (!request.createMode().isBlank()) {
+            final VehicleBlueprint blueprint;
+            try {
+                blueprint = createBlueprint(request.createMode(), request.blueprintName());
+            } catch (IllegalArgumentException exception) {
+                PacketDistributor.sendToPlayer(player,
+                        new Snapshot("", "", List.of(), exception.getMessage()));
+                return;
+            }
+
+            final VehicleBlueprintRegistry.SaveResult saveResult =
+                    savedData.saveBlueprint(blueprint, player.getUUID());
+            if (saveResult != VehicleBlueprintRegistry.SaveResult.CREATED) {
+                PacketDistributor.sendToPlayer(player, new Snapshot("", "", List.of(),
+                        "Не удалось сохранить чертёж: " + saveResult.name()));
+                return;
+            }
+
+            sendSnapshot(player, blueprint,
+                    request.createMode().equals("starter")
+                            ? "Шаблон создан и загружен в редактор."
+                            : "Пустой чертёж создан и загружен в редактор.");
+            return;
+        }
+
         VehicleBlueprintRegistry.BlueprintRecord record;
         if (request.blueprintId().isBlank()) {
             // Empty ID means "load my most recently updated blueprint".
@@ -119,18 +172,52 @@ public final class BlueprintSyncPayload {
             try {
                 blueprintId = UUID.fromString(request.blueprintId());
             } catch (IllegalArgumentException exception) {
-                PacketDistributor.sendToPlayer(player, new Snapshot(request.blueprintId(), "", List.of()));
+                PacketDistributor.sendToPlayer(player,
+                        new Snapshot(request.blueprintId(), "", List.of(), "Неверный UUID чертежа."));
                 return;
             }
             record = savedData.find(blueprintId).orElse(null);
         }
 
         if (record == null || !record.ownerId().equals(player.getUUID())) {
-            PacketDistributor.sendToPlayer(player, new Snapshot(request.blueprintId(), "", List.of()));
+            PacketDistributor.sendToPlayer(player,
+                    new Snapshot(request.blueprintId(), "", List.of(), "Чертёж не найден или нет доступа."));
             return;
         }
 
-        VehicleBlueprint blueprint = record.blueprint();
+        sendSnapshot(player, record.blueprint(), "Чертёж загружен с сервера.");
+    }
+
+    private static VehicleBlueprint createBlueprint(final String mode, final String rawName) {
+        final String name = rawName == null || rawName.isBlank() ? "Rocket" : rawName.trim();
+        final List<VehicleBlueprint.PartPlacement> parts;
+        if ("empty".equals(mode)) {
+            parts = List.of();
+        } else if ("starter".equals(mode)) {
+            parts = List.of(
+                    part(VehiclePartCatalog.COMMAND_MODULE, 0, 5, 0, VehicleFacing.UP, 0),
+                    part(VehiclePartCatalog.PAYLOAD_BAY, 0, 4, 0, VehicleFacing.UP, 0),
+                    part(VehiclePartCatalog.FUSELAGE, 0, 3, 0, VehicleFacing.UP, 0),
+                    part(VehiclePartCatalog.CREATE_FLUID_TANK, 0, 2, 0, VehicleFacing.UP, 0),
+                    part(VehiclePartCatalog.CREATE_FLUID_TANK, 0, 1, 0, VehicleFacing.UP, 0),
+                    part(VehiclePartCatalog.PROPULSION_THRUSTER, 0, 0, 0, VehicleFacing.DOWN, 0),
+                    part(VehiclePartCatalog.PROPULSION_RCS_THRUSTER, 1, 2, 0, VehicleFacing.EAST, 0),
+                    part(VehiclePartCatalog.PROPULSION_RCS_THRUSTER, -1, 2, 0, VehicleFacing.WEST, 0)
+            );
+        } else {
+            throw new IllegalArgumentException("Неизвестный тип чертежа. Используй шаблон или пустой.");
+        }
+        return new VehicleBlueprint(UUID.randomUUID(), name, parts);
+    }
+
+    private static VehicleBlueprint.PartPlacement part(
+            final ComponentId id, final int x, final int y, final int z,
+            final VehicleFacing facing, final int stage) {
+        return new VehicleBlueprint.PartPlacement(id, new BlueprintPosition(x, y, z), facing, stage);
+    }
+
+    private static void sendSnapshot(
+            final ServerPlayer player, final VehicleBlueprint blueprint, final String message) {
         List<PartData> parts = blueprint.parts().stream()
                 .map(part -> new PartData(
                         part.componentId().toString(),
@@ -140,8 +227,8 @@ public final class BlueprintSyncPayload {
                         part.facing().name().toLowerCase(java.util.Locale.ROOT),
                         part.stageIndex()))
                 .toList();
-
         PacketDistributor.sendToPlayer(player,
-                new Snapshot(blueprint.id().toString(), blueprint.name(), parts));
+                new Snapshot(blueprint.id().toString(), blueprint.name(), parts, message));
     }
+
 }

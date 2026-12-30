@@ -70,18 +70,18 @@ public final class VehicleAssemblyScreen extends Screen {
         stage = field(left + 790, top + 182, 56, "Ступень");
         stage.setValue("0");
 
-        addRenderableWidget(Button.builder(Component.literal("Шаблон"), b -> {
-            preview.clear(); selected = -1;
-            send("orbital blueprint template starter " + safeName());
-        }).bounds(left + 12, top + 132, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Пустой"), b -> {
-            preview.clear(); selected = -1;
-            send("orbital blueprint create " + safeName());
-        }).bounds(left + 94, top + 132, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Список"), b -> send("orbital blueprint list"))
-                .bounds(left + 12, top + 160, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Каталог"), b -> send("orbital parts"))
-                .bounds(left + 94, top + 160, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Шаблон"), b -> createBlueprint("starter"))
+                .bounds(left + 12, top + 132, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Пустой"), b -> createBlueprint("empty"))
+                .bounds(left + 94, top + 132, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Список"), b -> {
+            send("orbital blueprint list");
+            syncMessage = "Список чертежей отправлен в чат.";
+        }).bounds(left + 12, top + 160, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Каталог"), b -> {
+            send("orbital parts");
+            syncMessage = "Каталог деталей отправлен в чат.";
+        }).bounds(left + 94, top + 160, 78, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("Добавить"), b -> addPart())
                 .bounds(left + 666, top + 222, 86, 20).build());
@@ -91,12 +91,16 @@ public final class VehicleAssemblyScreen extends Screen {
                 .bounds(left + 666, top + 254, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Ступень"), b -> setStage())
                 .bounds(left + 758, top + 254, 88, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Состав"), b -> send("orbital blueprint show " + id()))
-                .bounds(left + 666, top + 294, 86, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Проверка"), b -> send("orbital blueprint validate " + id()))
-                .bounds(left + 758, top + 294, 88, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Состав"), b -> {
+            if (requireBlueprint()) send("orbital blueprint show " + id());
+        }).bounds(left + 666, top + 294, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Проверка"), b -> {
+            if (requireBlueprint()) send("orbital blueprint validate " + id());
+        }).bounds(left + 758, top + 294, 88, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Очистить"), b -> {
+            if (!requireBlueprint()) return;
             preview.clear(); selected = -1; send("orbital blueprint clear " + id());
+            syncMessage = "Чертёж очищен.";
         }).bounds(left + 666, top + 326, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Загрузить последний / UUID"), b -> requestBlueprint())
                 .bounds(left + 666, top + 358, 180, 20).build());
@@ -128,12 +132,35 @@ public final class VehicleAssemblyScreen extends Screen {
     }
 
     private String safeName() {
-        String v = blueprintName.getValue().trim().replaceAll("[^a-zA-Z0-9 _-]", "");
-        return v.isBlank() ? "Rocket" : v;
+        String value = blueprintName.getValue().trim();
+        if (value.length() > 64) value = value.substring(0, 64);
+        return value.isBlank() ? "Rocket" : value;
     }
     private String id() {
         try { return UUID.fromString(blueprintId.getValue().trim()).toString(); }
         catch (IllegalArgumentException ignored) { return "00000000-0000-0000-0000-000000000000"; }
+    }
+    private boolean hasBlueprint() {
+        try {
+            UUID parsed = UUID.fromString(blueprintId.getValue().trim());
+            return !parsed.equals(new UUID(0L, 0L));
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+    private boolean requireBlueprint() {
+        if (hasBlueprint()) return true;
+        syncMessage = "Сначала создай чертёж кнопкой «Шаблон» или «Пустой».";
+        return false;
+    }
+    private void createBlueprint(String mode) {
+        preview.clear();
+        selected = -1;
+        blueprintId.setValue("");
+        syncMessage = mode.equals("starter")
+                ? "Создаю стартовый шаблон на сервере…"
+                : "Создаю пустой чертёж на сервере…";
+        PacketDistributor.sendToServer(new BlueprintSyncPayload.Request("", mode, safeName()));
     }
     private static String clean(EditBox b) { return b.getValue().trim().replaceAll("[^a-zA-Z0-9:_-]", ""); }
     private static int integer(EditBox b) {
@@ -144,6 +171,7 @@ public final class VehicleAssemblyScreen extends Screen {
         if (mc.player != null) mc.player.connection.sendCommand(command);
     }
     private void addPart() {
+        if (!requireBlueprint()) return;
         int x = integer(px), y = integer(py), z = integer(pz), st = Math.max(0, Math.min(7, integer(stage)));
         String part = clean(component), dir = clean(facing);
         if (part.isBlank()) return;
@@ -152,13 +180,13 @@ public final class VehicleAssemblyScreen extends Screen {
         send("orbital blueprint add " + id() + " " + part + " " + x + " " + y + " " + z + " " + dir + " " + st);
     }
     private void removeSelected() {
-        if (selected < 0 || selected >= preview.size()) return;
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.remove(selected);
         selected = -1;
         send("orbital blueprint remove " + id() + " " + p.x + " " + p.y + " " + p.z);
     }
     private void setFacing() {
-        if (selected < 0 || selected >= preview.size()) return;
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.get(selected);
         String direction = clean(facing);
         send("orbital blueprint facing " + id() + " " + p.x + " " + p.y + " " + p.z + " " + direction);
@@ -166,7 +194,7 @@ public final class VehicleAssemblyScreen extends Screen {
     }
 
     private void moveSelected() {
-        if (selected < 0 || selected >= preview.size()) return;
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.get(selected);
         int x = Math.max(-64, Math.min(64, integer(px)));
         int y = Math.max(-64, Math.min(64, integer(py)));
@@ -177,7 +205,7 @@ public final class VehicleAssemblyScreen extends Screen {
         p.commitDragOrigin();
     }
     private void setStage() {
-        if (selected < 0 || selected >= preview.size()) return;
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.get(selected);
         send("orbital blueprint stage " + id() + " " + p.x + " " + p.y + " " + p.z + " " + Math.max(0, Math.min(7, integer(stage))));
         p.stage = Math.max(0, Math.min(7, integer(stage)));
@@ -400,7 +428,7 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private void requestBlueprint() {
         String requestedId = blueprintId.getValue().trim();
-        PacketDistributor.sendToServer(new BlueprintSyncPayload.Request(requestedId));
+        PacketDistributor.sendToServer(new BlueprintSyncPayload.Request(requestedId, "", ""));
         syncMessage = requestedId.isBlank()
                 ? "Запрашиваю последний сохранённый чертёж…"
                 : "Запрашиваю чертёж по UUID…";
@@ -409,20 +437,23 @@ public final class VehicleAssemblyScreen extends Screen {
     public static void acceptSnapshot(BlueprintSyncPayload.Snapshot snapshot) {
         Minecraft minecraft = Minecraft.getInstance();
         if (!(minecraft.screen instanceof VehicleAssemblyScreen screen)) return;
-        screen.preview.clear();
-        screen.selected = -1;
         if (snapshot.blueprintName().isBlank()) {
-            screen.syncMessage = "Чертёж не найден или нет доступа.";
+            screen.syncMessage = snapshot.message().isBlank()
+                    ? "Чертёж не найден или нет доступа."
+                    : snapshot.message();
             return;
         }
+        screen.preview.clear();
+        screen.selected = -1;
         screen.blueprintId.setValue(snapshot.blueprintId());
         screen.blueprintName.setValue(snapshot.blueprintName());
         for (BlueprintSyncPayload.PartData part : snapshot.parts()) {
             screen.preview.add(new PreviewPart(part.component(), part.x(), part.y(), part.z(),
                     part.stage(), part.facing()));
         }
-        screen.syncMessage = "Загружено с сервера: " + snapshot.blueprintName()
-                + " · деталей: " + snapshot.parts().size();
+        screen.syncMessage = (snapshot.message().isBlank()
+                ? "Загружено с сервера: " + snapshot.blueprintName()
+                : snapshot.message()) + " · деталей: " + snapshot.parts().size();
     }
 
     @Override
@@ -457,8 +488,10 @@ public final class VehicleAssemblyScreen extends Screen {
             dragging = false;
             if (draggingPart && selected >= 0 && selected < preview.size()) {
                 PreviewPart p = preview.get(selected);
-                send("orbital blueprint move " + id() + " " + p.originalX + " " + p.originalY + " " + p.originalZ
-                        + " " + p.x + " " + p.y + " " + p.z);
+                if (requireBlueprint()) {
+                    send("orbital blueprint move " + id() + " " + p.originalX + " " + p.originalY + " " + p.originalZ
+                            + " " + p.x + " " + p.y + " " + p.z);
+                }
                 p.commitDragOrigin();
             }
             draggingPart = false;
