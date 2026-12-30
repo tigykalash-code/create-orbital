@@ -1,6 +1,6 @@
 # Vehicle Assembly Building — конструктор ракет
 
-Prototype: 0.1.0-dev.8.
+Prototype: 0.1.0-dev.9.
 
 ## What works in the current builder
 

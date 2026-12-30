@@ -9,7 +9,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -34,59 +33,62 @@ public final class VehicleBlueprintEditCommands {
     }
 
     private static void onRegisterCommands(final RegisterCommandsEvent event) {
+        final var show = Commands.literal("show")
+                .then(Commands.argument("id", word())
+                        .executes(VehicleBlueprintEditCommands::show));
+
+        final var remove = Commands.literal("remove")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .executes(VehicleBlueprintEditCommands::remove)))));
+
+        final var move = Commands.literal("move")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("toX", integer(-64, 64))
+                                                        .then(Commands.argument("toY", integer(-64, 64))
+                                                                .then(Commands.argument("toZ", integer(-64, 64))
+                                                                        .executes(VehicleBlueprintEditCommands::move))))))));
+
+        final var facing = Commands.literal("facing")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("direction", word())
+                                                        .executes(VehicleBlueprintEditCommands::facing))))));
+
+        final var stage = Commands.literal("stage")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("stage", integer(0, 7))
+                                                        .executes(VehicleBlueprintEditCommands::stage))))));
+
+        final var clear = Commands.literal("clear")
+                .then(Commands.argument("id", word())
+                        .executes(VehicleBlueprintEditCommands::clear));
+
+        final var starterTemplate = Commands.literal("template")
+                .then(Commands.literal("starter")
+                        .then(Commands.argument("name", greedyString())
+                                .executes(VehicleBlueprintEditCommands::starterTemplate)));
+
         final var blueprint = Commands.literal("blueprint")
-                .then(Commands.literal("show")
-                        .then(Commands.argument("id", word()).executes(VehicleBlueprintEditCommands::show)))
-                .then(Commands.literal("remove")
-                        .then(positionArguments("id", "x", "y", "z", VehicleBlueprintEditCommands::remove)))
-                .then(Commands.literal("move")
-                        .then(Commands.argument("id", word())
-                                .then(Commands.argument("x", integer(-64, 64))
-                                        .then(Commands.argument("y", integer(-64, 64))
-                                                .then(Commands.argument("z", integer(-64, 64))
-                                                        .then(Commands.argument("toX", integer(-64, 64))
-                                                                .then(Commands.argument("toY", integer(-64, 64))
-                                                                        .then(Commands.argument("toZ", integer(-64, 64))
-                                                                                .executes(VehicleBlueprintEditCommands::move))))))))
-                .then(Commands.literal("facing")
-                        .then(positionArgumentsWithFacing()))
-                .then(Commands.literal("stage")
-                        .then(Commands.argument("id", word())
-                                .then(Commands.argument("x", integer(-64, 64))
-                                        .then(Commands.argument("y", integer(-64, 64))
-                                                .then(Commands.argument("z", integer(-64, 64))
-                                                        .then(Commands.argument("stage", integer(0, 7))
-                                                                .executes(VehicleBlueprintEditCommands::stage)))))))
-                .then(Commands.literal("clear")
-                        .then(Commands.argument("id", word()).executes(VehicleBlueprintEditCommands::clear)))
-                .then(Commands.literal("template")
-                        .then(Commands.literal("starter")
-                                .then(Commands.argument("name", greedyString())
-                                        .executes(VehicleBlueprintEditCommands::starterTemplate))));
+                .then(show)
+                .then(remove)
+                .then(move)
+                .then(facing)
+                .then(stage)
+                .then(clear)
+                .then(starterTemplate);
 
         event.getDispatcher().register(Commands.literal("orbital").then(blueprint));
-    }
-
-    private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, Integer> positionArguments(
-            final String idName,
-            final String xName,
-            final String yName,
-            final String zName,
-            final com.mojang.brigadier.Command<CommandSourceStack> command
-    ) {
-        return Commands.argument(idName, word())
-                .then(Commands.argument(xName, integer(-64, 64))
-                        .then(Commands.argument(yName, integer(-64, 64))
-                                .then(Commands.argument(zName, integer(-64, 64)).executes(command))));
-    }
-
-    private static com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack, ?> positionArgumentsWithFacing() {
-        return Commands.argument("id", word())
-                .then(Commands.argument("x", integer(-64, 64))
-                        .then(Commands.argument("y", integer(-64, 64))
-                                .then(Commands.argument("z", integer(-64, 64))
-                                        .then(Commands.argument("facing", word())
-                                                .executes(VehicleBlueprintEditCommands::facing)))));
     }
 
     private static int show(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
@@ -130,7 +132,7 @@ public final class VehicleBlueprintEditCommands {
     private static int facing(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         final VehicleFacing direction;
         try {
-            direction = VehicleFacing.valueOf(getString(context, "facing").toUpperCase(Locale.ROOT));
+            direction = VehicleFacing.valueOf(getString(context, "direction").toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException exception) {
             return fail(context, "Неизвестное направление. Доступны north/south/east/west/up/down.");
         }
@@ -198,8 +200,7 @@ public final class VehicleBlueprintEditCommands {
             final String successMessage
     ) throws CommandSyntaxException {
         final ServerPlayer player = context.getSource().getPlayerOrException();
-        final String id = getString(context, "id");
-        final VehicleBlueprint original = ownedBlueprint(player, id);
+        final VehicleBlueprint original = ownedBlueprint(player, getString(context, "id"));
         if (original == null) {
             return fail(context, "Чертёж не найден или принадлежит другому игроку.");
         }
