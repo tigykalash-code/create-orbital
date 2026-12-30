@@ -68,6 +68,14 @@ public final class VehicleBlueprintEditCommands {
                                                 .then(Commands.argument("positions", greedyString())
                                                         .executes(VehicleBlueprintEditCommands::translate))))));
 
+        final var duplicateGroup = Commands.literal("duplicate-group")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("dx", integer(-128, 128))
+                                .then(Commands.argument("dy", integer(-128, 128))
+                                        .then(Commands.argument("dz", integer(-128, 128))
+                                                .then(Commands.argument("positions", greedyString())
+                                                        .executes(VehicleBlueprintEditCommands::duplicateGroup))))));
+
         final var facing = Commands.literal("facing")
                 .then(Commands.argument("id", word())
                         .then(Commands.argument("x", integer(-64, 64))
@@ -125,6 +133,7 @@ public final class VehicleBlueprintEditCommands {
                 .then(show)
                 .then(remove)
                 .then(removeGroup)
+                .then(duplicateGroup)
                 .then(move)
                 .then(translate)
                 .then(facing)
@@ -189,6 +198,30 @@ public final class VehicleBlueprintEditCommands {
         }
         return edit(context, blueprint -> VehicleBlueprintEditor.removeGroup(blueprint, positions),
                 "Выбранная группа компонентов удалена атомарно.");
+    }
+
+    private static int duplicateGroup(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final List<BlueprintPosition> positions = new java.util.ArrayList<>();
+        try {
+            for (String entry : getString(context, "positions").split(";")) {
+                String[] xyz = entry.trim().split(",");
+                if (xyz.length != 3) throw new IllegalArgumentException("Positions must use x,y,z;x,y,z format.");
+                positions.add(new BlueprintPosition(Integer.parseInt(xyz[0].trim()),
+                        Integer.parseInt(xyz[1].trim()), Integer.parseInt(xyz[2].trim())));
+            }
+            if (positions.size() > VehicleBlueprintEditor.MAX_PARTS) {
+                throw new IllegalArgumentException("Too many selected components.");
+            }
+        } catch (NumberFormatException exception) {
+            return fail(context, "Invalid group position coordinates.");
+        } catch (IllegalArgumentException exception) {
+            return fail(context, exception.getMessage());
+        }
+        final int dx = getInteger(context, "dx");
+        final int dy = getInteger(context, "dy");
+        final int dz = getInteger(context, "dz");
+        return edit(context, blueprint -> VehicleBlueprintEditor.duplicateGroup(
+                blueprint, positions, dx, dy, dz), "Копия группы компонентов создана.");
     }
 
     private static int move(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

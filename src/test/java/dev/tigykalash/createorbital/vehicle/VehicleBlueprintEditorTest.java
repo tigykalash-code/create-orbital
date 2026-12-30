@@ -87,6 +87,37 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void duplicatesGroupAndPreservesOrientationAndStage() {
+        final BlueprintPosition commandPosition = new BlueprintPosition(0, 4, 0);
+        final BlueprintPosition tankPosition = new BlueprintPosition(0, 2, 0);
+        final VehicleBlueprint withRoll = VehicleBlueprintEditor.setRoll(sample(), commandPosition, 180);
+        final VehicleBlueprint withStage = VehicleBlueprintEditor.setStage(withRoll, tankPosition, 2);
+        final VehicleBlueprint duplicated = VehicleBlueprintEditor.duplicateGroup(withStage,
+                List.of(commandPosition, tankPosition), 2, 0, 0);
+        assertEquals(5, duplicated.parts().size());
+        assertEquals(new BlueprintPosition(2, 4, 0), duplicated.parts().get(3).localPosition());
+        assertEquals(new BlueprintPosition(2, 2, 0), duplicated.parts().get(4).localPosition());
+        assertEquals(180, duplicated.parts().get(3).rollDegrees());
+        assertEquals(VehicleFacing.UP, duplicated.parts().get(4).facing());
+        assertEquals(2, duplicated.parts().get(4).stageIndex());
+        assertEquals(3, withStage.parts().size());
+    }
+
+    @Test
+    void groupDuplicationRejectsZeroOffsetOccupiedCellsAndInvalidSources() {
+        final VehicleBlueprint original = sample();
+        final BlueprintPosition present = new BlueprintPosition(0, 4, 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.duplicateGroup(original, List.of(present), 0, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.duplicateGroup(original, List.of(present), 0, -2, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.duplicateGroup(original, List.of(present), 0, 61, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.duplicateGroup(original, List.of(new BlueprintPosition(9, 9, 9)), 1, 0, 0));
+    }
+
+    @Test
     void translatesGroupAtomicallyThroughItsOwnOldCells() {
         final VehicleBlueprint original = sample();
         final VehicleBlueprint moved = VehicleBlueprintEditor.translateGroup(original,

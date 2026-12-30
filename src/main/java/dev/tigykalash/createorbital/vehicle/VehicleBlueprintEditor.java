@@ -97,6 +97,47 @@ public final class VehicleBlueprintEditor {
         return copyWithParts(blueprint, parts);
     }
 
+    /** Duplicates a group with one checked offset, preserving each part's stage and orientation. */
+    public static VehicleBlueprint duplicateGroup(final VehicleBlueprint blueprint,
+            final List<BlueprintPosition> sources, final int dx, final int dy, final int dz) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(sources, "sources");
+        if (sources.isEmpty()) throw new IllegalArgumentException("Select at least one component.");
+        if (dx == 0 && dy == 0 && dz == 0) {
+            throw new IllegalArgumentException("Choose a non-zero offset for the duplicate.");
+        }
+        final java.util.Set<BlueprintPosition> selected = new java.util.HashSet<>(sources);
+        if (selected.size() != sources.size()) {
+            throw new IllegalArgumentException("Selected positions contain duplicates.");
+        }
+        for (BlueprintPosition source : selected) {
+            if (indexAt(blueprint.parts(), source) < 0) {
+                throw new IllegalArgumentException("A selected component no longer exists at " + source + ".");
+            }
+        }
+        if (blueprint.parts().size() + selected.size() > MAX_PARTS) {
+            throw new IllegalArgumentException("The blueprint cannot contain more than " + MAX_PARTS + " components.");
+        }
+        final java.util.Set<BlueprintPosition> destinations = new java.util.HashSet<>();
+        final List<VehicleBlueprint.PartPlacement> copies = new ArrayList<>(selected.size());
+        for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
+            if (!selected.contains(part.localPosition())) continue;
+            final BlueprintPosition source = part.localPosition();
+            final BlueprintPosition target = new BlueprintPosition(
+                    source.x() + dx, source.y() + dy, source.z() + dz);
+            validateCoordinate(target);
+            if (!destinations.add(target) || containsPosition(blueprint.parts(), target)) {
+                throw new IllegalArgumentException("Group duplication would occupy an existing component at " + target + ".");
+            }
+            copies.add(new VehicleBlueprint.PartPlacement(
+                    part.componentId(), target, part.facing(), part.stageIndex(), part.rollDegrees()));
+        }
+        final List<VehicleBlueprint.PartPlacement> updated = new ArrayList<>(blueprint.parts().size() + copies.size());
+        updated.addAll(blueprint.parts());
+        updated.addAll(copies);
+        return copyWithParts(blueprint, updated);
+    }
+
     /** Atomically translates a group, allowing destination cells occupied by the group itself. */
     public static VehicleBlueprint translateGroup(final VehicleBlueprint blueprint,
             final List<BlueprintPosition> sources, final int dx, final int dy, final int dz) {

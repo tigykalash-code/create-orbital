@@ -479,7 +479,84 @@ public final class VehicleAssemblyScreen extends Screen {
         syncMessage = "Перемещение отправлено на сервер.";
     }
 
+    private void duplicateGroupSelection() {
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
+        final List<Integer> indices = multiSelection.stream()
+                .filter(i -> i >= 0 && i < preview.size()).sorted().toList();
+        if (indices.isEmpty()) {
+            syncMessage = "Выбери группу для копирования.";
+            return;
+        }
+        if (preview.size() + indices.size() > 4096) {
+            syncMessage = "Нельзя скопировать группу: превышен лимит деталей чертежа.";
+            return;
+        }
+        final int step = GRID_STEPS[gridStepIndex];
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (int index : indices) {
+            PreviewPart part = preview.get(index);
+            minX = Math.min(minX, part.x); minY = Math.min(minY, part.y); minZ = Math.min(minZ, part.z);
+            maxX = Math.max(maxX, part.x); maxY = Math.max(maxY, part.y); maxZ = Math.max(maxZ, part.z);
+        }
+        final int spanX = maxX - minX + step;
+        final int spanY = maxY - minY + step;
+        final int spanZ = maxZ - minZ + step;
+        final List<int[]> offsets = new ArrayList<>();
+        if (spanX <= 128) { offsets.add(new int[]{spanX,0,0}); offsets.add(new int[]{-spanX,0,0}); }
+        if (spanZ <= 128) { offsets.add(new int[]{0,0,spanZ}); offsets.add(new int[]{0,0,-spanZ}); }
+        if (spanY <= 128) { offsets.add(new int[]{0,spanY,0}); offsets.add(new int[]{0,-spanY,0}); }
+        final Set<String> occupied = new HashSet<>();
+        for (PreviewPart part : preview) occupied.add(positionKey(part.x, part.y, part.z));
+        for (int[] offset : offsets) {
+            final int dx = offset[0], dy = offset[1], dz = offset[2];
+            final Set<String> destinations = new HashSet<>();
+            boolean valid = true;
+            for (int index : indices) {
+                PreviewPart part = preview.get(index);
+                int x = part.x + dx, y = part.y + dy, z = part.z + dz;
+                String key = positionKey(x, y, z);
+                if (x < -64 || x > 64 || y < -64 || y > 64 || z < -64 || z > 64
+                        || occupied.contains(key) || !destinations.add(key)) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid) continue;
+
+            pushUndo();
+            String positions = indices.stream().map(preview::get)
+                    .map(part -> part.x + "," + part.y + "," + part.z)
+                    .collect(java.util.stream.Collectors.joining(";"));
+            send("orbital blueprint duplicate-group " + id() + " " + dx + " " + dy + " " + dz + " " + positions);
+            final List<Integer> created = new ArrayList<>();
+            int newSelected = -1;
+            for (int index : indices) {
+                PreviewPart source = preview.get(index);
+                PreviewPart copy = new PreviewPart(source.name, source.x + dx, source.y + dy, source.z + dz,
+                        source.stage, source.facing, source.rollDegrees);
+                int newIndex = preview.size();
+                preview.add(copy);
+                created.add(newIndex);
+                if (index == selected) newSelected = newIndex;
+            }
+            multiSelection.clear();
+            multiSelection.addAll(created);
+            selected = newSelected >= 0 ? newSelected : created.get(0);
+            refreshSelectedFields();
+            showValidation = false;
+            syncMessage = "Создана копия группы: " + created.size() + " деталей. Смещение: "
+                    + dx + ", " + dy + ", " + dz + ".";
+            return;
+        }
+        syncMessage = "Рядом нет свободного направления для копирования группы.";
+    }
+
     private void duplicateSelected() {
+        if (multiSelection.size() > 1 && multiSelection.contains(selected)) {
+            duplicateGroupSelection();
+            return;
+        }
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
             syncMessage = "Выбери деталь для копирования.";
             return;
