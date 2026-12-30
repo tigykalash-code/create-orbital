@@ -91,6 +91,7 @@ public final class VehicleAssemblyScreen extends Screen {
     private double dragAccumX, dragAccumZ;
     private int dragStartX, dragStartZ;
     private int selected = -1;
+    private final Set<Integer> multiSelection = new HashSet<>();
     private int viewLeft, viewTop, viewRight, viewBottom;
     private String syncMessage = "Чертёж ещё не загружен";
 
@@ -157,7 +158,7 @@ public final class VehicleAssemblyScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Очистить"), b -> {
             if (!requireBlueprint()) return;
             pushUndo();
-            preview.clear(); selected = -1; showValidation = false;
+            preview.clear(); selected = -1; multiSelection.clear(); showValidation = false;
             send("orbital blueprint clear " + id());
             syncMessage = "Чертёж очищен.";
         }).bounds(left + 666, top + 326, 86, 20).build());
@@ -177,6 +178,8 @@ public final class VehicleAssemblyScreen extends Screen {
             visibleStage = visibleStage < 7 ? visibleStage + 1 : -1;
             layerButton.setMessage(Component.literal(visibleStage < 0 ? "Слои: все" : "Слой: ступень " + visibleStage));
             if (selected >= 0 && selected < preview.size() && visibleStage >= 0 && preview.get(selected).stage != visibleStage) selected = -1;
+            multiSelection.removeIf(index -> index < 0 || index >= preview.size()
+                    || (visibleStage >= 0 && preview.get(index).stage != visibleStage));
         }).bounds(left + 666, top + 474, 180, 20).build();
         addRenderableWidget(layerButton);
         addRenderableWidget(Button.builder(Component.literal("Шаг сетки: 1"), b -> cycleGridStep())
@@ -377,6 +380,10 @@ public final class VehicleAssemblyScreen extends Screen {
             syncMessage = "Выбери деталь, чтобы переместить её.";
             return;
         }
+        if (multiSelection.size() > 1 && multiSelection.contains(selected)) {
+            translateSelection(dx, dy, dz);
+            return;
+        }
         PreviewPart part = preview.get(selected);
         movePartTo(part,
                 Math.max(-64, Math.min(64, part.x + dx)),
@@ -384,6 +391,41 @@ public final class VehicleAssemblyScreen extends Screen {
                 Math.max(-64, Math.min(64, part.z + dz)));
     }
 
+    private void translateSelection(int dx, int dy, int dz) {
+        if (!requireBlueprint()) return;
+        List<Integer> indices = multiSelection.stream().filter(i -> i >= 0 && i < preview.size()).sorted().toList();
+        if (indices.isEmpty()) return;
+        Set<GridPosition> selectedPositions = new HashSet<>();
+        for (int index : indices) {
+            PreviewPart part = preview.get(index);
+            if (part.x + dx < -64 || part.x + dx > 64 || part.y + dy < -64 || part.y + dy > 64
+                    || part.z + dz < -64 || part.z + dz > 64) {
+                syncMessage = "Группа не перемещена: часть выйдет за границы -64…64."; return;
+            }
+            selectedPositions.add(new GridPosition(part.x, part.y, part.z));
+        }
+        Set<GridPosition> targets = new HashSet<>();
+        for (int index : indices) {
+            PreviewPart part = preview.get(index);
+            GridPosition target = new GridPosition(part.x + dx, part.y + dy, part.z + dz);
+            if (!targets.add(target) || preview.stream().anyMatch(other ->
+                    !selectedPositions.contains(new GridPosition(other.x, other.y, other.z))
+                            && other.x == target.x() && other.y == target.y() && other.z == target.z())) {
+                syncMessage = "Группа не перемещена: целевая клетка занята."; return;
+            }
+        }
+        if (dx == 0 && dy == 0 && dz == 0) return;
+        pushUndo();
+        String positions = indices.stream().map(i -> preview.get(i))
+                .map(p -> p.x + "," + p.y + "," + p.z)
+                .collect(java.util.stream.Collectors.joining(";"));
+        send("orbital blueprint translate " + id() + " " + dx + " " + dy + " " + dz + " " + positions);
+        for (int index : indices) {
+            PreviewPart part = preview.get(index); part.x += dx; part.y += dy; part.z += dz; part.commitDragOrigin();
+        }
+        refreshSelectedFields(); showValidation = false;
+        syncMessage = "Группа из " + indices.size() + " деталей отправлена на сервер одним переносом.";
+    }
     private void movePartTo(PreviewPart part, int x, int y, int z) {
         if (part.x == x && part.y == y && part.z == z) return;
         pushUndo();
@@ -514,7 +556,7 @@ public final class VehicleAssemblyScreen extends Screen {
         drawMoveGizmo(g);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
-        g.drawString(font, fitOverlayText("ЛКМ выбрать · режим перемещения: оси X/Y/Z или вести по плоскости · колесо: масштаб",
+        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · стрелки/PgUp/PgDn: двигать группу · колесо: масштаб",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
         g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E ориентация",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
@@ -526,6 +568,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Ориентация / ступень", left + 666, top + 168, MUTED, false);
         g.drawString(font, "Выбрано: " + (selected >= 0 && selected < preview.size()
                 ? preview.get(selected).name : "ничего"), left + 666, top + 274, 0xFFEAF4FA, false);
+        g.drawString(font, "Группа: " + multiSelection.size() + " деталей", left + 666, top + 286, ACCENT, false);
         if (selected >= 0 && selected < preview.size()) {
             PreviewPart part = preview.get(selected);
             Bounds size = boundsFor(part);
@@ -595,6 +638,7 @@ public final class VehicleAssemblyScreen extends Screen {
             PreviewPart part = preview.get(i);
             if (visibleStage >= 0 && part.stage != visibleStage) continue;
             int color = collides(part, i) ? 0xFFFF5B62
+                    : multiSelection.contains(i) ? 0xFF75D8FF
                     : i == selected ? 0xFFFFD36A : stageColor(part.stage);
             List<BlockbenchPreviewLibrary.Cuboid> mesh = BlockbenchPreviewLibrary.modelFor(part.name);
             if (mesh.isEmpty()) {
@@ -1308,6 +1352,7 @@ public final class VehicleAssemblyScreen extends Screen {
             return;
         }
         screen.preview.clear();
+        screen.multiSelection.clear();
         screen.newPartRollDegrees = 0;
         screen.undoHistory.clear();
         screen.redoHistory.clear();
@@ -1320,6 +1365,11 @@ public final class VehicleAssemblyScreen extends Screen {
         for (BlueprintSyncPayload.PartData part : snapshot.parts()) {
             screen.preview.add(new PreviewPart(part.component(), part.x(), part.y(), part.z(),
                     part.stage(), part.facing(), part.rollDegrees()));
+        }
+        if (!screen.preview.isEmpty()) {
+            screen.selected = 0;
+            screen.multiSelection.add(0);
+            screen.refreshSelectedFields();
         }
         screen.syncMessage = (snapshot.message().isBlank()
                 ? "Загружено с сервера: " + snapshot.blueprintName()
@@ -1355,9 +1405,20 @@ public final class VehicleAssemblyScreen extends Screen {
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
             int nearest = hitTestPart(mouseX, mouseY);
-            if(nearest>=0){selected=nearest; PreviewPart p=preview.get(nearest);
-                px.setValue(Integer.toString(p.x));py.setValue(Integer.toString(p.y));pz.setValue(Integer.toString(p.z));
-                component.setValue(p.name);stage.setValue(Integer.toString(p.stage));facing.setValue(p.facing);}
+            if (nearest >= 0) {
+                if (hasControlDown()) {
+                    if (!multiSelection.add(nearest)) multiSelection.remove(nearest);
+                    selected = nearest;
+                } else {
+                    selected = nearest;
+                    multiSelection.clear();
+                    multiSelection.add(nearest);
+                }
+                PreviewPart p = preview.get(nearest);
+                px.setValue(Integer.toString(p.x)); py.setValue(Integer.toString(p.y)); pz.setValue(Integer.toString(p.z));
+                component.setValue(p.name); stage.setValue(Integer.toString(p.stage)); facing.setValue(p.facing);
+                syncMessage = "Выделено деталей: " + multiSelection.size() + ". Ctrl+ЛКМ добавляет или снимает выделение.";
+            }
             showValidation = false;
             draggingPart = moveMode && nearest >= 0;
             dragging = !draggingPart;
