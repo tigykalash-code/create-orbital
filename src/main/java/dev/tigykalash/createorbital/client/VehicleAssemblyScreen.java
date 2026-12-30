@@ -109,6 +109,8 @@ public final class VehicleAssemblyScreen extends Screen {
             catalogOpen = !catalogOpen;
             syncMessage = catalogOpen ? "Выбери деталь в открывшемся каталоге." : "Каталог закрыт.";
         }).bounds(left + 94, top + 160, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Сохранить имя"), b -> renameBlueprint())
+                .bounds(left + 12, top + 182, 160, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("Добавить"), b -> addPart())
                 .bounds(left + 666, top + 222, 86, 20).build());
@@ -184,6 +186,17 @@ public final class VehicleAssemblyScreen extends Screen {
         syncMessage = "Сначала создай чертёж кнопкой «Шаблон» или «Пустой».";
         return false;
     }
+    private void renameBlueprint() {
+        if (!requireBlueprint()) return;
+        String name = safeName().replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
+        if (name.isBlank()) {
+            syncMessage = "Введи название из букв или цифр.";
+            return;
+        }
+        send("orbital blueprint rename " + id() + " " + name);
+        syncMessage = "Сохраняю название чертежа…";
+    }
+
     private void createBlueprint(String mode) {
         preview.clear();
         selected = -1;

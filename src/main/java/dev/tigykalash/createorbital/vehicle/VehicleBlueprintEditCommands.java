@@ -71,6 +71,11 @@ public final class VehicleBlueprintEditCommands {
                                                 .then(Commands.argument("stage", integer(0, 7))
                                                         .executes(VehicleBlueprintEditCommands::stage))))));
 
+        final var rename = Commands.literal("rename")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("name", greedyString())
+                                .executes(VehicleBlueprintEditCommands::rename)));
+
         final var clear = Commands.literal("clear")
                 .then(Commands.argument("id", word())
                         .executes(VehicleBlueprintEditCommands::clear));
@@ -86,6 +91,7 @@ public final class VehicleBlueprintEditCommands {
                 .then(move)
                 .then(facing)
                 .then(stage)
+                .then(rename)
                 .then(clear)
                 .then(starterTemplate);
 
@@ -146,6 +152,13 @@ public final class VehicleBlueprintEditCommands {
         return edit(context, blueprint -> VehicleBlueprintEditor.setStage(
                 blueprint, position(context), getInteger(context, "stage")
         ), "Ступень компонента изменена.");
+    }
+
+    private static int rename(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final String name = getString(context, "name").trim();
+        return edit(context,
+                blueprint -> new VehicleBlueprint(blueprint.id(), name, blueprint.parts()),
+                "Название чертежа сохранено.");
     }
 
     private static int clear(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
