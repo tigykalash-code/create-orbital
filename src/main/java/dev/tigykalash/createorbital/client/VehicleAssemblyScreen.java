@@ -39,7 +39,7 @@ public final class VehicleAssemblyScreen extends Screen {
             new CatalogEntry("engine_vacuum", "Вакуумный двигатель"),
             new CatalogEntry("engine_solid_booster", "Твердотопливный ускоритель"),
             new CatalogEntry("engine_ion", "Ионный двигатель"),
-            new CatalogEntry("engine_rcs", "Маневровый двигатель RCS"),,
+            new CatalogEntry("engine_rcs", "Маневровый двигатель RCS"),
             new CatalogEntry("decoupler", "Разделитель ступеней"),
             new CatalogEntry("payload_bay", "Отсек нагрузки"),
             new CatalogEntry("landing_gear", "Посадочные опоры"),
