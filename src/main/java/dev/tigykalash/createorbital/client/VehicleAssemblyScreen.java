@@ -79,6 +79,10 @@ public final class VehicleAssemblyScreen extends Screen {
     private boolean dragging;
     private boolean moveMode;
     private boolean draggingPart;
+    private boolean draggingPartGroup;
+    private final List<Integer> draggingPartGroupIndices = new ArrayList<>();
+    private final List<GridPosition> draggingPartGroupStartPositions = new ArrayList<>();
+    private int draggingPartCurrentDx, draggingPartCurrentDz;
     private boolean draggingGizmo;
     private int gizmoAxis = -1;
     private double gizmoPointerStartX, gizmoPointerStartY;
@@ -766,7 +770,7 @@ public final class VehicleAssemblyScreen extends Screen {
         if (marqueeDragging) drawSelectionMarquee(g);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
-        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+перетаскивание: рамка · колесо: масштаб",
+        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+рамка · в режиме перемещения тащи группу",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
         g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Z/X поворот группы",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
@@ -1751,6 +1755,8 @@ public final class VehicleAssemblyScreen extends Screen {
                 beginMarquee(mouseX, mouseY);
                 return true;
             }
+            final boolean draggingExistingGroup = moveMode && nearest >= 0
+                    && multiSelection.size() > 1 && multiSelection.contains(nearest) && !hasControlDown();
             if (nearest >= 0) {
                 if (hasControlDown()) {
                     if (multiSelection.add(nearest)) {
@@ -1761,6 +1767,8 @@ public final class VehicleAssemblyScreen extends Screen {
                             selected = multiSelection.stream().mapToInt(Integer::intValue).max().orElse(-1);
                         }
                     }
+                } else if (draggingExistingGroup) {
+                    selected = nearest;
                 } else {
                     selected = nearest;
                     multiSelection.clear();
@@ -1775,9 +1783,28 @@ public final class VehicleAssemblyScreen extends Screen {
             if (draggingPart) {
                 showValidation = false;
                 pushUndo();
-                PreviewPart p = preview.get(selected);
-                dragStartX = p.x; dragStartZ = p.z;
                 dragAccumX = 0; dragAccumZ = 0;
+                draggingPartGroupIndices.clear();
+                draggingPartGroupStartPositions.clear();
+                if (multiSelection.size() > 1 && multiSelection.contains(selected)) {
+                    draggingPartGroup = true;
+                    List<Integer> indices = multiSelection.stream()
+                            .filter(index -> index >= 0 && index < preview.size()).sorted().toList();
+                    for (int index : indices) {
+                        PreviewPart member = preview.get(index);
+                        draggingPartGroupIndices.add(index);
+                        draggingPartGroupStartPositions.add(new GridPosition(member.x, member.y, member.z));
+                    }
+                    draggingPartCurrentDx = 0;
+                    draggingPartCurrentDz = 0;
+                    syncMessage = "Перетаскивание группы из " + draggingPartGroupIndices.size() + " деталей…";
+                } else {
+                    draggingPartGroup = false;
+                    PreviewPart p = preview.get(selected);
+                    dragStartX = p.x; dragStartZ = p.z;
+                }
+            } else {
+                draggingPartGroup = false;
             }
             lastMouseX=mouseX;lastMouseY=mouseY;return true;
         }
@@ -1817,15 +1844,37 @@ public final class VehicleAssemblyScreen extends Screen {
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             dragging = false;
-            if (draggingPart && selected >= 0 && selected < preview.size()) {
+            if (draggingPart && draggingPartGroup) {
+                boolean changed = draggingPartCurrentDx != 0 || draggingPartCurrentDz != 0;
+                if (changed && requireBlueprint() && !draggingPartGroupStartPositions.isEmpty()) {
+                    String positions = draggingPartGroupStartPositions.stream()
+                            .map(start -> start.x() + "," + start.y() + "," + start.z())
+                            .collect(java.util.stream.Collectors.joining(";"));
+                    send("orbital blueprint translate " + id() + " "
+                            + draggingPartCurrentDx + " 0 " + draggingPartCurrentDz + " " + positions);
+                    for (int index : draggingPartGroupIndices) preview.get(index).commitDragOrigin();
+                    syncMessage = "Группа из " + draggingPartGroupIndices.size()
+                            + " деталей перемещена перетаскиванием.";
+                } else if (!changed && !undoHistory.isEmpty()) {
+                    undoHistory.removeLast();
+                    syncMessage = "Перемещение группы отменено: координаты не изменились.";
+                }
+            } else if (draggingPart && selected >= 0 && selected < preview.size()) {
                 PreviewPart p = preview.get(selected);
                 if (requireBlueprint() && (p.originalX != p.x || p.originalY != p.y || p.originalZ != p.z)) {
                     send("orbital blueprint move " + id() + " " + p.originalX + " " + p.originalY + " " + p.originalZ
                             + " " + p.x + " " + p.y + " " + p.z);
                     p.commitDragOrigin();
+                } else if (p.originalX == p.x && p.originalZ == p.z && !undoHistory.isEmpty()) {
+                    undoHistory.removeLast();
                 }
             }
             draggingPart = false;
+            draggingPartGroup = false;
+            draggingPartGroupIndices.clear();
+            draggingPartGroupStartPositions.clear();
+            draggingPartCurrentDx = 0;
+            draggingPartCurrentDz = 0;
         }
         return super.mouseReleased(mouseX,mouseY,button);
     }
@@ -1842,16 +1891,20 @@ public final class VehicleAssemblyScreen extends Screen {
             return true;
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingPart && selected >= 0 && selected < preview.size()) {
-            PreviewPart p = preview.get(selected);
             double scale = Math.max(5.0, zoom * 1.55);
             double a = (mouseX - lastMouseX) / scale;
             double pitchScale = Math.copySign(Math.max(0.25, Math.abs(Math.sin(cameraPitch))), cameraPitch == 0 ? 1 : cameraPitch);
             double b = (mouseY - lastMouseY) / (scale * pitchScale);
             dragAccumX += Math.cos(cameraYaw) * a + Math.sin(cameraYaw) * b;
             dragAccumZ += -Math.sin(cameraYaw) * a + Math.cos(cameraYaw) * b;
-            p.x = Math.max(-64, Math.min(64, dragStartX + (int) Math.round(dragAccumX)));
-            p.z = Math.max(-64, Math.min(64, dragStartZ + (int) Math.round(dragAccumZ)));
-            px.setValue(Integer.toString(p.x)); pz.setValue(Integer.toString(p.z));
+            if (draggingPartGroup) {
+                updateDirectGroupDrag();
+            } else {
+                PreviewPart p = preview.get(selected);
+                p.x = Math.max(-64, Math.min(64, dragStartX + (int) Math.round(dragAccumX)));
+                p.z = Math.max(-64, Math.min(64, dragStartZ + (int) Math.round(dragAccumZ)));
+                px.setValue(Integer.toString(p.x)); pz.setValue(Integer.toString(p.z));
+            }
             lastMouseX = mouseX; lastMouseY = mouseY;
             return true;
         }
@@ -1861,6 +1914,60 @@ public final class VehicleAssemblyScreen extends Screen {
             lastMouseX=mouseX;lastMouseY=mouseY;return true;
         }
         return super.mouseDragged(mouseX,mouseY,button,dragX,dragY);
+    }
+
+    private void updateDirectGroupDrag() {
+        if (draggingPartGroupIndices.isEmpty()) return;
+        final int step = GRID_STEPS[gridStepIndex];
+        int dx = (int) Math.round(Math.round(dragAccumX) / (double) step) * step;
+        int dz = (int) Math.round(Math.round(dragAccumZ) / (double) step) * step;
+
+        int minDx = Integer.MIN_VALUE, maxDx = Integer.MAX_VALUE;
+        int minDz = Integer.MIN_VALUE, maxDz = Integer.MAX_VALUE;
+        for (GridPosition start : draggingPartGroupStartPositions) {
+            minDx = Math.max(minDx, -64 - start.x());
+            maxDx = Math.min(maxDx, 64 - start.x());
+            minDz = Math.max(minDz, -64 - start.z());
+            maxDz = Math.min(maxDz, 64 - start.z());
+        }
+        int minGridDx = (int) Math.ceil(minDx / (double) step) * step;
+        int maxGridDx = (int) Math.floor(maxDx / (double) step) * step;
+        int minGridDz = (int) Math.ceil(minDz / (double) step) * step;
+        int maxGridDz = (int) Math.floor(maxDz / (double) step) * step;
+        if (minGridDx > maxGridDx || minGridDz > maxGridDz) {
+            syncMessage = "Группу нельзя переместить в пределах границ чертежа.";
+            return;
+        }
+        dx = Math.max(minGridDx, Math.min(maxGridDx, dx));
+        dz = Math.max(minGridDz, Math.min(maxGridDz, dz));
+
+        final Set<Integer> selectedIndices = new HashSet<>(draggingPartGroupIndices);
+        for (GridPosition start : draggingPartGroupStartPositions) {
+            int x = start.x() + dx;
+            int z = start.z() + dz;
+            for (int otherIndex = 0; otherIndex < preview.size(); otherIndex++) {
+                if (selectedIndices.contains(otherIndex)) continue;
+                PreviewPart other = preview.get(otherIndex);
+                if (other.x == x && other.y == start.y() && other.z == z) {
+                    syncMessage = "Перемещение остановлено: клетка занята невыбранной деталью.";
+                    return;
+                }
+            }
+        }
+
+        for (int i = 0; i < draggingPartGroupIndices.size(); i++) {
+            PreviewPart member = preview.get(draggingPartGroupIndices.get(i));
+            GridPosition start = draggingPartGroupStartPositions.get(i);
+            member.x = start.x() + dx;
+            member.y = start.y();
+            member.z = start.z() + dz;
+        }
+        draggingPartCurrentDx = dx;
+        draggingPartCurrentDz = dz;
+        refreshSelectedFields();
+        showValidation = false;
+        syncMessage = "Перетаскивание группы: " + draggingPartGroupIndices.size()
+                + " деталей · смещение " + dx + ", " + dz;
     }
 
     @Override
