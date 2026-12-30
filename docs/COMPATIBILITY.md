@@ -1,8 +1,8 @@
 # Create: Orbital — Stage 2 compatibility matrix
 
-**Target:** Minecraft 1.21.1 · NeoForge 21.1.269 · Java 21
+**Target:** Minecraft 1.21.1 · NeoForge 21.1.268 · Java 21
 
-The first integration baseline is pinned to exact published files. CI resolves these exact files through Modrinth Maven and builds the mod. This does **not** claim that a combined Minecraft client/server launch test has passed yet.
+The first integration baseline is pinned to exact published files. CI resolves these exact files through Modrinth Maven and builds the mod. The user confirmed that the NeoForge 21.1.268 client starts, the mod list is correct, a new world can be created, Create/Aeronautics load, and the world can be saved and reopened. A dedicated-server test and a real Physical Assembler structure persistence test remain open.
 
 ## Pinned baseline
 
@@ -16,6 +16,8 @@ The first integration baseline is pinned to exact published files. CI resolves t
 All four selected releases are listed for Minecraft 1.21.1 and NeoForge. Create Aeronautics requires Create 6.0.10 or newer and Sable in the `[2.0.0, 3.0.0)` range; Sable 2.0.7 is inside that range. Propulsion: Simulated 2.1 is listed as a NeoForge 1.21.1 build and its release notes state that the minimum Sable/Aeronautics requirements were lowered.
 
 ## Automated verification
+
+GitHub Actions run [52654586600](https://github.com/tigykalash-code/create-orbital/actions/runs/52654586600) completed successfully after targeting NeoForge 21.1.268. All CI steps passed and the development JAR artifact was uploaded.
 
 GitHub Actions run [52648624656](https://github.com/tigykalash-code/create-orbital/actions/runs/52648624656) completed successfully on 2026-12-30.
 
