@@ -32,8 +32,14 @@ public record VehicleBlueprint(UUID id, String name, List<PartPlacement> parts) 
             ComponentId componentId,
             BlueprintPosition localPosition,
             VehicleFacing facing,
-            int stageIndex
+            int stageIndex,
+            int rollDegrees
     ) {
+        public PartPlacement(ComponentId componentId, BlueprintPosition localPosition,
+                             VehicleFacing facing, int stageIndex) {
+            this(componentId, localPosition, facing, stageIndex, 0);
+        }
+
         public PartPlacement {
             Objects.requireNonNull(componentId, "componentId");
             Objects.requireNonNull(localPosition, "localPosition");
@@ -41,6 +47,10 @@ public record VehicleBlueprint(UUID id, String name, List<PartPlacement> parts) 
 
             if (stageIndex < 0) {
                 throw new IllegalArgumentException("Stage index cannot be negative.");
+            }
+            rollDegrees = Math.floorMod(rollDegrees, 360);
+            if (rollDegrees % 90 != 0) {
+                throw new IllegalArgumentException("Roll must be a multiple of 90 degrees.");
             }
         }
     }

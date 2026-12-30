@@ -63,6 +63,14 @@ public final class VehicleBlueprintEditCommands {
                                                 .then(Commands.argument("direction", word())
                                                         .executes(VehicleBlueprintEditCommands::facing))))));
 
+        final var roll = Commands.literal("roll")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("degrees", integer(0, 270))
+                                                        .executes(VehicleBlueprintEditCommands::roll))))));
+
         final var stage = Commands.literal("stage")
                 .then(Commands.argument("id", word())
                         .then(Commands.argument("x", integer(-64, 64))
@@ -90,6 +98,7 @@ public final class VehicleBlueprintEditCommands {
                 .then(remove)
                 .then(move)
                 .then(facing)
+                .then(roll)
                 .then(stage)
                 .then(rename)
                 .then(clear)
@@ -115,7 +124,8 @@ public final class VehicleBlueprintEditCommands {
             context.getSource().sendSuccess(
                     () -> Component.literal("#" + (index + 1) + " " + part.componentId()
                             + " @ " + part.localPosition().x() + " " + part.localPosition().y() + " "
-                            + part.localPosition().z() + " | " + part.facing() + " | ступень " + part.stageIndex()),
+                            + part.localPosition().z() + " | " + part.facing() + " | крен "
+                            + part.rollDegrees() + "° | ступень " + part.stageIndex()),
                     false
             );
         }
@@ -146,6 +156,12 @@ public final class VehicleBlueprintEditCommands {
         return edit(context, blueprint -> VehicleBlueprintEditor.setFacing(
                 blueprint, position(context), direction
         ), "Направление компонента изменено.");
+    }
+
+    private static int roll(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        return edit(context, blueprint -> VehicleBlueprintEditor.setRoll(
+                blueprint, position(context), getInteger(context, "degrees")
+        ), "Крен компонента изменён.");
     }
 
     private static int stage(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

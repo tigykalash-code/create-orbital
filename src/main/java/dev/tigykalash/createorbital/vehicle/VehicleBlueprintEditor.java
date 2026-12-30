@@ -70,7 +70,7 @@ public final class VehicleBlueprintEditor {
         final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
         final VehicleBlueprint.PartPlacement old = parts.get(index);
         parts.set(index, new VehicleBlueprint.PartPlacement(
-                old.componentId(), to, old.facing(), old.stageIndex()
+                old.componentId(), to, old.facing(), old.stageIndex(), old.rollDegrees()
         ));
         return copyWithParts(blueprint, parts);
     }
@@ -90,7 +90,30 @@ public final class VehicleBlueprintEditor {
         final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
         final VehicleBlueprint.PartPlacement old = parts.get(index);
         parts.set(index, new VehicleBlueprint.PartPlacement(
-                old.componentId(), old.localPosition(), facing, old.stageIndex()
+                old.componentId(), old.localPosition(), facing, old.stageIndex(), old.rollDegrees()
+        ));
+        return copyWithParts(blueprint, parts);
+    }
+
+    public static VehicleBlueprint setRoll(
+            final VehicleBlueprint blueprint,
+            final BlueprintPosition position,
+            final int rollDegrees
+    ) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(position, "position");
+        final int normalizedRoll = Math.floorMod(rollDegrees, 360);
+        if (normalizedRoll % 90 != 0) {
+            throw new IllegalArgumentException("Roll must be a multiple of 90 degrees.");
+        }
+        final int index = indexAt(blueprint.parts(), position);
+        if (index < 0) {
+            throw new IllegalArgumentException("There is no component at " + position + ".");
+        }
+        final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
+        final VehicleBlueprint.PartPlacement old = parts.get(index);
+        parts.set(index, new VehicleBlueprint.PartPlacement(
+                old.componentId(), old.localPosition(), old.facing(), old.stageIndex(), normalizedRoll
         ));
         return copyWithParts(blueprint, parts);
     }
@@ -112,7 +135,7 @@ public final class VehicleBlueprintEditor {
         final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
         final VehicleBlueprint.PartPlacement old = parts.get(index);
         parts.set(index, new VehicleBlueprint.PartPlacement(
-                old.componentId(), old.localPosition(), old.facing(), stageIndex
+                old.componentId(), old.localPosition(), old.facing(), stageIndex, old.rollDegrees()
         ));
         return copyWithParts(blueprint, parts);
     }

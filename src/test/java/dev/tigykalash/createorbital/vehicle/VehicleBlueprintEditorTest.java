@@ -81,6 +81,36 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void changesRollAndPreservesItAcrossOtherEdits() {
+        final VehicleBlueprint original = sample();
+        final BlueprintPosition enginePosition = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint rolled = VehicleBlueprintEditor.setRoll(original, enginePosition, 90);
+        assertEquals(90, rolled.parts().get(2).rollDegrees());
+        assertEquals(0, original.parts().get(2).rollDegrees());
+
+        final VehicleBlueprint moved = VehicleBlueprintEditor.move(
+                rolled, enginePosition, new BlueprintPosition(1, 0, 0));
+        assertEquals(90, moved.parts().get(2).rollDegrees());
+
+        final VehicleBlueprint reoriented = VehicleBlueprintEditor.setFacing(
+                moved, new BlueprintPosition(1, 0, 0), VehicleFacing.NORTH);
+        assertEquals(90, reoriented.parts().get(2).rollDegrees());
+
+        final VehicleBlueprint restaged = VehicleBlueprintEditor.setStage(
+                reoriented, new BlueprintPosition(1, 0, 0), 1);
+        assertEquals(90, restaged.parts().get(2).rollDegrees());
+    }
+
+    @Test
+    void normalizesAndValidatesRollInQuarterTurns() {
+        final BlueprintPosition position = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint wrapped = VehicleBlueprintEditor.setRoll(sample(), position, 360);
+        assertEquals(0, wrapped.parts().get(2).rollDegrees());
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.setRoll(sample(), position, 45));
+    }
+
+    @Test
     void clearRemovesAllPartsButPreservesBlueprintIdentity() {
         final VehicleBlueprint original = sample();
         final VehicleBlueprint cleared = VehicleBlueprintEditor.clear(original);

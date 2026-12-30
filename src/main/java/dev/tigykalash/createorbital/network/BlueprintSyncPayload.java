@@ -125,7 +125,10 @@ public final class BlueprintSyncPayload {
         }
     }
 
-    public record PartData(String component, int x, int y, int z, String facing, int stage) {
+    public record PartData(String component, int x, int y, int z, String facing, int stage, int rollDegrees) {
+        public PartData(String component, int x, int y, int z, String facing, int stage) {
+            this(component, x, y, z, facing, stage, 0);
+        }
     }
 
     public record Snapshot(String blueprintId, String blueprintName, List<PartData> parts, String message)
@@ -144,6 +147,7 @@ public final class BlueprintSyncPayload {
                         ByteBufCodecs.VAR_INT.encode(buffer, part.z());
                         ByteBufCodecs.STRING_UTF8.encode(buffer, part.facing());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.stage());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.rollDegrees());
                     }
                     ByteBufCodecs.STRING_UTF8.encode(buffer, snapshot.message());
                 },
@@ -162,6 +166,7 @@ public final class BlueprintSyncPayload {
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer)));
                     }
                     return new Snapshot(id, name, parts, ByteBufCodecs.STRING_UTF8.decode(buffer));
@@ -183,7 +188,7 @@ public final class BlueprintSyncPayload {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
+        var registrar = event.registrar("2");
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, BlueprintSyncPayload::handleRequest);
         registrar.playToServer(ListRequest.TYPE, ListRequest.STREAM_CODEC, BlueprintSyncPayload::handleListRequest);
     }
@@ -301,7 +306,8 @@ public final class BlueprintSyncPayload {
                         part.localPosition().y(),
                         part.localPosition().z(),
                         part.facing().name().toLowerCase(java.util.Locale.ROOT),
-                        part.stageIndex()))
+                        part.stageIndex(),
+                        part.rollDegrees()))
                 .toList();
         PacketDistributor.sendToPlayer(player,
                 new Snapshot(blueprint.id().toString(), blueprint.name(), parts, message));

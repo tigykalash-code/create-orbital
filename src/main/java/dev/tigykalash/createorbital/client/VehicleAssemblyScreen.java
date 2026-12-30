@@ -63,6 +63,7 @@ public final class VehicleAssemblyScreen extends Screen {
     private final java.util.Deque<List<PreviewPart>> undoHistory = new java.util.ArrayDeque<>();
     private final java.util.Deque<List<PreviewPart>> redoHistory = new java.util.ArrayDeque<>();
     private boolean restoringHistory;
+    private int newPartRollDegrees;
     private final List<String> validationMessages = new ArrayList<>();
     private List<BlueprintSyncPayload.BlueprintEntry> savedBlueprints = List.of();
     private boolean showValidation;
@@ -134,7 +135,11 @@ public final class VehicleAssemblyScreen extends Screen {
                 .bounds(left + 666, top + 222, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Удалить выбранную"), b -> removeSelected())
                 .bounds(left + 758, top + 222, 88, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Повернуть"), b -> setFacing())
+        addRenderableWidget(Button.builder(Component.literal("Крен -90°"), b -> rotateRoll(-90))
+                .bounds(left + 666, top + 202, 86, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("Крен +90°"), b -> rotateRoll(90))
+                .bounds(left + 758, top + 202, 88, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("Повернуть ось"), b -> setFacing())
                 .bounds(left + 666, top + 254, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Ступень"), b -> setStage())
                 .bounds(left + 758, top + 254, 88, 20).build());
@@ -277,6 +282,10 @@ public final class VehicleAssemblyScreen extends Screen {
             for (PreviewPart part : target) {
                 send("orbital blueprint add " + id() + " " + part.name + " "
                         + part.x + " " + part.y + " " + part.z + " " + part.facing + " " + part.stage);
+                if (part.rollDegrees != 0) {
+                    send("orbital blueprint roll " + id() + " " + part.x + " " + part.y + " " + part.z
+                            + " " + part.rollDegrees);
+                }
                 preview.add(part.copy());
             }
             selected = preview.isEmpty() ? -1 : Math.min(Math.max(0, selected), preview.size() - 1);
@@ -305,10 +314,14 @@ public final class VehicleAssemblyScreen extends Screen {
         String part = componentAlias(component.getValue()), dir = clean(facing);
         if (part.isBlank()) return;
         pushUndo();
-        preview.add(new PreviewPart(part, x, y, z, st, dir));
+        preview.add(new PreviewPart(part, x, y, z, st, dir, newPartRollDegrees));
         selected = preview.size() - 1;
         showValidation = false;
         send("orbital blueprint add " + id() + " " + part + " " + x + " " + y + " " + z + " " + dir + " " + st);
+        if (newPartRollDegrees != 0) {
+            send("orbital blueprint roll " + id() + " " + x + " " + y + " " + z + " " + newPartRollDegrees);
+        }
+        newPartRollDegrees = 0;
     }
     private void removeSelected() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
@@ -395,11 +408,27 @@ public final class VehicleAssemblyScreen extends Screen {
             pz.setValue(Integer.toString(z));
             facing.setValue(source.facing);
             stage.setValue(Integer.toString(source.stage));
+            newPartRollDegrees = source.rollDegrees;
             addPart();
             syncMessage = "Копия детали добавлена рядом с оригиналом.";
             return;
         }
         syncMessage = "Рядом нет свободной клетки для копии.";
+    }
+
+    private void rotateRoll(int direction) {
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
+            syncMessage = "Выбери деталь для поворота крена.";
+            return;
+        }
+        PreviewPart part = preview.get(selected);
+        int next = Math.floorMod(part.rollDegrees + direction, 360);
+        if (next == part.rollDegrees) return;
+        pushUndo();
+        part.rollDegrees = next;
+        send("orbital blueprint roll " + id() + " " + part.x + " " + part.y + " " + part.z + " " + next);
+        showValidation = false;
+        syncMessage = "Крен компонента: " + next + "°.";
     }
 
     private void rotateSelected(int direction) {
@@ -437,6 +466,8 @@ public final class VehicleAssemblyScreen extends Screen {
             case GLFW.GLFW_KEY_D -> duplicateSelected();
             case GLFW.GLFW_KEY_Q -> rotateSelected(-1);
             case GLFW.GLFW_KEY_E -> rotateSelected(1);
+            case GLFW.GLFW_KEY_F -> rotateRoll(-90);
+            case GLFW.GLFW_KEY_R -> rotateRoll(90);
             default -> {
                 if (keyCode >= GLFW.GLFW_KEY_0 && keyCode <= GLFW.GLFW_KEY_7
                         && selected >= 0 && selected < preview.size()) {
@@ -489,7 +520,8 @@ public final class VehicleAssemblyScreen extends Screen {
                     + formatExtent(size.maxZ() - size.minZ()), left + 666, top + 292, MUTED, false);
             g.drawString(font, "Направление: " + part.facing.toUpperCase(java.util.Locale.ROOT),
                     left + 666, top + 308, MUTED, false);
-            g.drawString(font, "Ступень: S" + part.stage, left + 666, top + 324, MUTED, false);
+            g.drawString(font, "Ступень: S" + part.stage + " · крен: " + part.rollDegrees + "°",
+                    left + 666, top + 324, MUTED, false);
             g.drawString(font, "Геометрия: " + (BlockbenchPreviewLibrary.modelFor(part.name).isEmpty()
                     ? "схематичная" : "Blockbench"), left + 666, top + 340, MUTED, false);
         }
@@ -529,7 +561,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
-        g.drawString(font, "Dev 33 · geometry picking + 6-way orientation", left + 14, top + 490, MUTED, false);
+        g.drawString(font, "Dev 34 · persistent 3-axis roll rotation", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -729,6 +761,15 @@ public final class VehicleAssemblyScreen extends Screen {
      * coordinates. Local +Y is the component's default forward axis.
      */
     private double[] transformLocal(PreviewPart part, double lx, double ly, double lz) {
+        double rolledX = lx, rolledZ = lz;
+        switch (part.rollDegrees) {
+            case 90 -> { rolledX = lz; rolledZ = -lx; }
+            case 180 -> { rolledX = -lx; rolledZ = -lz; }
+            case 270 -> { rolledX = -lz; rolledZ = lx; }
+            default -> { }
+        }
+        lx = rolledX;
+        lz = rolledZ;
         double rx, ry, rz;
         switch (part.facing) {
             case "down" -> { rx = lx; ry = -ly; rz = -lz; }
@@ -1251,6 +1292,7 @@ public final class VehicleAssemblyScreen extends Screen {
             return;
         }
         screen.preview.clear();
+        screen.newPartRollDegrees = 0;
         screen.undoHistory.clear();
         screen.redoHistory.clear();
         screen.selected = -1;
@@ -1261,7 +1303,7 @@ public final class VehicleAssemblyScreen extends Screen {
         screen.blueprintName.setValue(snapshot.blueprintName());
         for (BlueprintSyncPayload.PartData part : snapshot.parts()) {
             screen.preview.add(new PreviewPart(part.component(), part.x(), part.y(), part.z(),
-                    part.stage(), part.facing()));
+                    part.stage(), part.facing(), part.rollDegrees()));
         }
         screen.syncMessage = (snapshot.message().isBlank()
                 ? "Загружено с сервера: " + snapshot.blueprintName()
@@ -1395,13 +1437,18 @@ public final class VehicleAssemblyScreen extends Screen {
         private int originalX, originalY, originalZ;
         private int stage;
         private String facing;
+        private int rollDegrees;
         private PreviewPart(String name,int x,int y,int z,int stage,String facing){
+            this(name, x, y, z, stage, facing, 0);
+        }
+        private PreviewPart(String name,int x,int y,int z,int stage,String facing,int rollDegrees){
             this.name=name;this.x=x;this.y=y;this.z=z;
             this.originalX=x;this.originalY=y;this.originalZ=z;
             this.stage=stage;this.facing=facing;
+            this.rollDegrees = Math.floorMod(rollDegrees, 360);
         }
         private PreviewPart copy() {
-            return new PreviewPart(name, x, y, z, stage, facing);
+            return new PreviewPart(name, x, y, z, stage, facing, rollDegrees);
         }
         private void commitDragOrigin() {
             originalX=x; originalY=y; originalZ=z;

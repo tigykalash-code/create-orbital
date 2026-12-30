@@ -86,6 +86,7 @@ public final class VehicleBlueprintSavedData extends SavedData {
                 part.putInt("z", placement.localPosition().z());
                 part.putString("facing", placement.facing().name());
                 part.putInt("stage", placement.stageIndex());
+                part.putInt("roll", placement.rollDegrees());
                 parts.add(part);
             }
 
@@ -138,7 +139,8 @@ public final class VehicleBlueprintSavedData extends SavedData {
                                     part.getInt("z")
                             ),
                             VehicleFacing.valueOf(part.getString("facing")),
-                            part.getInt("stage")
+                            part.getInt("stage"),
+                            part.getInt("roll")
                     ));
                 }
 
