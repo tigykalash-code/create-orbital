@@ -91,11 +91,13 @@ public final class VehicleAssemblyScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Очистить"), b -> {
             preview.clear(); selected = -1; send("orbital blueprint clear " + id());
         }).bounds(left + 666, top + 326, 86, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Загрузить чертёж"), b -> requestBlueprint())
+        addRenderableWidget(Button.builder(Component.literal("Загрузить последний / UUID"), b -> requestBlueprint())
                 .bounds(left + 666, top + 358, 180, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Сброс камеры"), b -> {
             cameraYaw = 0.65f; cameraPitch = 0.28f; zoom = 15f;
         }).bounds(left + 758, top + 326, 88, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Переместить выбранную"), b -> moveSelected())
+                .bounds(left + 666, top + 418, 180, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 666, top + 390, 180, 20).build());
     }
@@ -140,7 +142,20 @@ public final class VehicleAssemblyScreen extends Screen {
     private void setFacing() {
         if (selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.get(selected);
-        send("orbital blueprint facing " + id() + " " + p.x + " " + p.y + " " + p.z + " " + clean(facing));
+        String direction = clean(facing);
+        send("orbital blueprint facing " + id() + " " + p.x + " " + p.y + " " + p.z + " " + direction);
+        p.facing = direction;
+    }
+
+    private void moveSelected() {
+        if (selected < 0 || selected >= preview.size()) return;
+        PreviewPart p = preview.get(selected);
+        int x = Math.max(-64, Math.min(64, integer(px)));
+        int y = Math.max(-64, Math.min(64, integer(py)));
+        int z = Math.max(-64, Math.min(64, integer(pz)));
+        send("orbital blueprint move " + id() + " " + p.x + " " + p.y + " " + p.z
+                + " " + x + " " + y + " " + z);
+        p.x = x; p.y = y; p.z = z;
     }
     private void setStage() {
         if (selected < 0 || selected >= preview.size()) return;
@@ -252,12 +267,10 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private void requestBlueprint() {
         String requestedId = blueprintId.getValue().trim();
-        if (requestedId.isBlank()) {
-            syncMessage = "Введи UUID чертежа слева и нажми «Загрузить чертёж».";
-            return;
-        }
         PacketDistributor.sendToServer(new BlueprintSyncPayload.Request(requestedId));
-        syncMessage = "Запрос отправлен серверу…";
+        syncMessage = requestedId.isBlank()
+                ? "Запрашиваю последний сохранённый чертёж…"
+                : "Запрашиваю чертёж по UUID…";
     }
 
     public static void acceptSnapshot(BlueprintSyncPayload.Snapshot snapshot) {
@@ -324,7 +337,7 @@ public final class VehicleAssemblyScreen extends Screen {
     @Override public boolean isPauseScreen(){return false;}
 
     private static final class PreviewPart {
-        private final String name; private final int x,y,z; private int stage; private String facing;
+        private final String name; private int x,y,z; private int stage; private String facing;
         private PreviewPart(String name,int x,int y,int z,int stage,String facing){
             this.name=name;this.x=x;this.y=y;this.z=z;this.stage=stage;this.facing=facing;
         }
