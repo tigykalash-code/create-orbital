@@ -142,6 +142,8 @@ public final class VehicleAssemblyScreen extends Screen {
         stage = field(left + 790, top + 182, 56, "Ступень");
         stage.setValue("0");
 
+        addRenderableWidget(Button.builder(Component.literal("Закрыть (Esc)"), b -> onClose())
+                .bounds(left + 700, top + 8, 150, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Шаблон"), b -> createBlueprint("starter"))
                 .bounds(left + 12, top + 132, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Пустой"), b -> createBlueprint("empty"))
@@ -905,6 +907,22 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        // Escape is handled before focused widgets so EditBox/search controls
+        // cannot trap the user inside the non-pausing VAB screen.
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (settingsOpen) {
+                settingsOpen = false;
+            } else if (componentListOpen) {
+                componentListOpen = false;
+            } else if (listOpen) {
+                listOpen = false;
+            } else if (catalogOpen) {
+                catalogOpen = false;
+            } else {
+                onClose();
+            }
+            return true;
+        }
         if (settingsOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) settingsOpen = false;
             return true;
