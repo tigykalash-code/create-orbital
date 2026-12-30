@@ -83,7 +83,9 @@ public final class VehicleAssemblyScreen extends Screen {
     private int gizmoAxis = -1;
     private double gizmoPointerStartX, gizmoPointerStartY;
     private double gizmoAxisScreenX, gizmoAxisScreenY;
-    private int gizmoStartX, gizmoStartY, gizmoStartZ;
+    private final List<Integer> gizmoGroupIndices = new ArrayList<>();
+    private final List<GridPosition> gizmoGroupStartPositions = new ArrayList<>();
+    private int gizmoGroupCurrentOffset;
     private Button moveModeButton;
     private Button layerButton;
     private int visibleStage = -1;
@@ -1034,14 +1036,24 @@ public final class VehicleAssemblyScreen extends Screen {
         gizmoPointerStartY = mouseY;
         gizmoAxisScreenX = vector[0];
         gizmoAxisScreenY = vector[1];
-        gizmoStartX = part.x;
-        gizmoStartY = part.y;
-        gizmoStartZ = part.z;
-        syncMessage = "Перемещение по оси " + "XYZ".charAt(axis) + "…";
+        gizmoGroupIndices.clear();
+        gizmoGroupStartPositions.clear();
+        List<Integer> indices = multiSelection.size() > 1 && multiSelection.contains(selected)
+                ? multiSelection.stream().filter(i -> i >= 0 && i < preview.size()).sorted().toList()
+                : List.of(selected);
+        for (int index : indices) {
+            PreviewPart member = preview.get(index);
+            gizmoGroupIndices.add(index);
+            gizmoGroupStartPositions.add(new GridPosition(member.x, member.y, member.z));
+        }
+        gizmoGroupCurrentOffset = 0;
+        syncMessage = gizmoGroupIndices.size() > 1
+                ? "Перемещение группы из " + gizmoGroupIndices.size() + " деталей по оси " + "XYZ".charAt(axis) + "…"
+                : "Перемещение по оси " + "XYZ".charAt(axis) + "…";
     }
 
     private void updateGizmoDrag(double mouseX, double mouseY) {
-        if (!draggingGizmo || selected < 0 || selected >= preview.size() || gizmoAxis < 0) return;
+        if (!draggingGizmo || gizmoAxis < 0 || gizmoGroupIndices.isEmpty()) return;
         double lengthSquared = gizmoAxisScreenX * gizmoAxisScreenX
                 + gizmoAxisScreenY * gizmoAxisScreenY;
         if (lengthSquared < 4.0) return;
@@ -1050,22 +1062,49 @@ public final class VehicleAssemblyScreen extends Screen {
         int rawOffset = (int) Math.round(delta);
         int step = GRID_STEPS[gridStepIndex];
         int offset = (int) Math.round((double) rawOffset / step) * step;
-        PreviewPart part = preview.get(selected);
-        part.x = gizmoStartX;
-        part.y = gizmoStartY;
-        part.z = gizmoStartZ;
-        int coordinate = gizmoAxis == 0 ? gizmoStartX + offset
-                : gizmoAxis == 1 ? gizmoStartY + offset : gizmoStartZ + offset;
-        coordinate = Math.max(-64, Math.min(64, coordinate));
-        if (gizmoAxis == 0) part.x = coordinate;
-        else if (gizmoAxis == 1) part.y = coordinate;
-        else part.z = coordinate;
-        px.setValue(Integer.toString(part.x));
-        py.setValue(Integer.toString(part.y));
-        pz.setValue(Integer.toString(part.z));
+
+        int minOffset = Integer.MIN_VALUE;
+        int maxOffset = Integer.MAX_VALUE;
+        for (GridPosition start : gizmoGroupStartPositions) {
+            int base = gizmoAxis == 0 ? start.x() : gizmoAxis == 1 ? start.y() : start.z();
+            minOffset = Math.max(minOffset, -64 - base);
+            maxOffset = Math.min(maxOffset, 64 - base);
+        }
+        int minGridOffset = (int) Math.ceil(minOffset / (double) step) * step;
+        int maxGridOffset = (int) Math.floor(maxOffset / (double) step) * step;
+        if (minGridOffset > maxGridOffset) {
+            syncMessage = "Группа не помещается в границы чертежа по этой оси.";
+            return;
+        }
+        offset = Math.max(minGridOffset, Math.min(maxGridOffset, offset));
+
+        final Set<Integer> selectedIndices = new HashSet<>(gizmoGroupIndices);
+        for (GridPosition start : gizmoGroupStartPositions) {
+            int x = start.x() + (gizmoAxis == 0 ? offset : 0);
+            int y = start.y() + (gizmoAxis == 1 ? offset : 0);
+            int z = start.z() + (gizmoAxis == 2 ? offset : 0);
+            for (int otherIndex = 0; otherIndex < preview.size(); otherIndex++) {
+                if (selectedIndices.contains(otherIndex)) continue;
+                PreviewPart other = preview.get(otherIndex);
+                if (other.x == x && other.y == y && other.z == z) {
+                    syncMessage = "Перемещение остановлено: целевая клетка занята невыбранной деталью.";
+                    return;
+                }
+            }
+        }
+
+        for (int i = 0; i < gizmoGroupIndices.size(); i++) {
+            PreviewPart member = preview.get(gizmoGroupIndices.get(i));
+            GridPosition start = gizmoGroupStartPositions.get(i);
+            member.x = start.x() + (gizmoAxis == 0 ? offset : 0);
+            member.y = start.y() + (gizmoAxis == 1 ? offset : 0);
+            member.z = start.z() + (gizmoAxis == 2 ? offset : 0);
+        }
+        gizmoGroupCurrentOffset = offset;
+        refreshSelectedFields();
         showValidation = false;
-        syncMessage = "Ось " + "XYZ".charAt(gizmoAxis) + ": "
-                + part.x + ", " + part.y + ", " + part.z;
+        syncMessage = "Ось " + "XYZ".charAt(gizmoAxis) + ": группа " + gizmoGroupIndices.size()
+                + " · смещение " + (offset > 0 ? "+" : "") + offset;
     }
 
     private void drawModelCuboid(GuiGraphics g, PreviewPart part,
@@ -1753,20 +1792,26 @@ public final class VehicleAssemblyScreen extends Screen {
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingGizmo) {
             draggingGizmo = false;
-            if (selected >= 0 && selected < preview.size()) {
-                PreviewPart part = preview.get(selected);
-                boolean changed = part.x != gizmoStartX || part.y != gizmoStartY || part.z != gizmoStartZ;
-                if (changed && requireBlueprint()) {
-                    send("orbital blueprint move " + id() + " "
-                            + gizmoStartX + " " + gizmoStartY + " " + gizmoStartZ + " "
-                            + part.x + " " + part.y + " " + part.z);
-                    part.commitDragOrigin();
-                    syncMessage = "Перемещение по оси " + "XYZ".charAt(gizmoAxis) + " отправлено на сервер.";
-                } else if (!changed && !undoHistory.isEmpty()) {
-                    undoHistory.removeLast();
-                    syncMessage = "Перемещение отменено: координаты не изменились.";
-                }
+            boolean changed = gizmoGroupCurrentOffset != 0;
+            if (changed && requireBlueprint() && !gizmoGroupStartPositions.isEmpty()) {
+                int dx = gizmoAxis == 0 ? gizmoGroupCurrentOffset : 0;
+                int dy = gizmoAxis == 1 ? gizmoGroupCurrentOffset : 0;
+                int dz = gizmoAxis == 2 ? gizmoGroupCurrentOffset : 0;
+                String positions = gizmoGroupStartPositions.stream()
+                        .map(start -> start.x() + "," + start.y() + "," + start.z())
+                        .collect(java.util.stream.Collectors.joining(";"));
+                send("orbital blueprint translate " + id() + " " + dx + " " + dy + " " + dz + " " + positions);
+                for (int index : gizmoGroupIndices) preview.get(index).commitDragOrigin();
+                syncMessage = "Перемещение " + (gizmoGroupIndices.size() > 1 ? "группы из "
+                        + gizmoGroupIndices.size() + " деталей" : "детали")
+                        + " по оси " + "XYZ".charAt(gizmoAxis) + " отправлено на сервер.";
+            } else if (!changed && !undoHistory.isEmpty()) {
+                undoHistory.removeLast();
+                syncMessage = "Перемещение отменено: координаты не изменились.";
             }
+            gizmoGroupIndices.clear();
+            gizmoGroupStartPositions.clear();
+            gizmoGroupCurrentOffset = 0;
             gizmoAxis = -1;
             return true;
         }
