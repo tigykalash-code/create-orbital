@@ -79,6 +79,7 @@ public final class VehicleAssemblyScreen extends Screen {
     private boolean componentListOpen;
     private int componentListPage;
     private String componentSearchQuery = "";
+    private final Set<Integer> collapsedComponentStages = new HashSet<>();
     private static final int COMPONENT_LIST_PAGE_SIZE = 12;
     private EditBox blueprintId, blueprintName, component, px, py, pz, facing, stage;
     private float cameraYaw = 0.65f;
@@ -1704,12 +1705,12 @@ public final class VehicleAssemblyScreen extends Screen {
         catalogOpen = false;
     }
 
-    private List<Integer> componentListIndices() {
+    private List<Integer> componentIndicesForStage(int stageIndex) {
         List<Integer> indices = new ArrayList<>();
         String query = componentSearchQuery.trim().toLowerCase(java.util.Locale.ROOT);
         for (int i = 0; i < preview.size(); i++) {
             PreviewPart part = preview.get(i);
-            if (visibleStage >= 0 && part.stage != visibleStage) continue;
+            if (part.stage != stageIndex || (visibleStage >= 0 && part.stage != visibleStage)) continue;
             if (!query.isEmpty()) {
                 String searchable = (i + 1) + " " + part.name + " " + part.x + " " + part.y + " " + part.z
                         + " " + part.stage + " s" + part.stage + " " + part.facing;
@@ -1720,8 +1721,30 @@ public final class VehicleAssemblyScreen extends Screen {
         return indices;
     }
 
+    /**
+     * Builds a stable stage/component tree for the overlay. Searching temporarily
+     * expands matching stages so a collapsed group never hides a search result.
+     */
+    private List<ComponentListRow> componentListRows() {
+        List<ComponentListRow> rows = new ArrayList<>();
+        String query = componentSearchQuery.trim();
+        for (int stageIndex = 0; stageIndex <= 7; stageIndex++) {
+            if (visibleStage >= 0 && stageIndex != visibleStage) continue;
+            List<Integer> stageParts = componentIndicesForStage(stageIndex);
+            if (stageParts.isEmpty()) continue;
+            rows.add(new ComponentListRow(stageIndex, -1, stageParts.size()));
+            boolean collapsed = query.isEmpty() && collapsedComponentStages.contains(stageIndex);
+            if (!collapsed) {
+                for (int partIndex : stageParts) {
+                    rows.add(new ComponentListRow(stageIndex, partIndex, 0));
+                }
+            }
+        }
+        return rows;
+    }
+
     private int componentListPageCount() {
-        return Math.max(1, (componentListIndices().size() + COMPONENT_LIST_PAGE_SIZE - 1)
+        return Math.max(1, (componentListRows().size() + COMPONENT_LIST_PAGE_SIZE - 1)
                 / COMPONENT_LIST_PAGE_SIZE);
     }
 
@@ -1735,7 +1758,7 @@ public final class VehicleAssemblyScreen extends Screen {
             componentListOpen = false;
             return;
         }
-        syncMessage = "Список компонентов: выбери деталь, чтобы выделить её в сборке.";
+        syncMessage = "Дерево компонентов: ступени можно сворачивать, Ctrl+клик выделяет ступень целиком.";
     }
 
     private void drawComponentListOverlay(GuiGraphics g, int mouseX, int mouseY) {
@@ -1744,21 +1767,24 @@ public final class VehicleAssemblyScreen extends Screen {
         int panelWidth = viewRight - viewLeft - 24;
         int panelHeight = 342;
         int rowHeight = 18;
-        List<Integer> indices = componentListIndices();
-        int pages = Math.max(1, (indices.size() + COMPONENT_LIST_PAGE_SIZE - 1) / COMPONENT_LIST_PAGE_SIZE);
+        List<ComponentListRow> rows = componentListRows();
+        int pages = Math.max(1, (rows.size() + COMPONENT_LIST_PAGE_SIZE - 1) / COMPONENT_LIST_PAGE_SIZE);
+        int matchingParts = (int) rows.stream().filter(row -> !row.isStageHeader()).count();
+        int stageGroups = (int) rows.stream().filter(ComponentListRow::isStageHeader).count();
         componentListPage = Math.max(0, Math.min(componentListPage, pages - 1));
         g.fill(x, y, x + panelWidth, y + panelHeight, 0xF0202D3A);
         g.fill(x, y, x + panelWidth, y + 24, 0xFF101820);
-        g.drawString(font, "СПИСОК КОМПОНЕНТОВ", x + 8, y + 8, ACCENT, false);
+        g.drawString(font, "ДЕРЕВО КОМПОНЕНТОВ", x + 8, y + 8, ACCENT, false);
         String filter = visibleStage < 0 ? "все ступени" : "ступень " + visibleStage;
-        g.drawString(font, "Найдено: " + indices.size() + " · выбрано: " + multiSelection.size() + " · " + filter,
+        g.drawString(font, "Деталей: " + matchingParts + " · ступеней: " + stageGroups
+                        + " · выбрано: " + multiSelection.size() + " · " + filter,
                 x + 8, y + 30, MUTED, false);
         g.fill(x + 8, y + 48, x + panelWidth - 8, y + 68, 0xFF101820);
         g.drawString(font, componentSearchQuery.isBlank()
-                ? "Поиск: введи название, координаты или S0–S7"
+                ? "Поиск: название, координаты или S0–S7"
                 : "Поиск: " + componentSearchQuery,
                 x + 14, y + 54, componentSearchQuery.isBlank() ? MUTED : 0xFFEAF4FA, false);
-        if (indices.isEmpty()) {
+        if (rows.isEmpty()) {
             g.drawString(font, componentSearchQuery.isBlank()
                     ? "В этом чертеже пока нет компонентов."
                     : "По запросу ничего не найдено. Backspace — исправить.",
@@ -1766,27 +1792,43 @@ public final class VehicleAssemblyScreen extends Screen {
         } else {
             int listTop = y + 74;
             int start = componentListPage * COMPONENT_LIST_PAGE_SIZE;
-            int end = Math.min(indices.size(), start + COMPONENT_LIST_PAGE_SIZE);
+            int end = Math.min(rows.size(), start + COMPONENT_LIST_PAGE_SIZE);
             for (int row = 0; row < end - start; row++) {
-                int index = indices.get(start + row);
-                PreviewPart part = preview.get(index);
+                ComponentListRow entry = rows.get(start + row);
                 int itemY = listTop + row * rowHeight;
                 boolean hovered = mouseX >= x + 6 && mouseX <= x + panelWidth - 6
                         && mouseY >= itemY - 2 && mouseY < itemY + rowHeight - 2;
-                boolean inGroup = multiSelection.contains(index);
-                if (index == selected) {
-                    g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF285063);
-                } else if (inGroup) {
-                    g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF243F50);
-                } else if (hovered) {
-                    g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF304A59);
+                if (entry.isStageHeader()) {
+                    boolean collapsed = componentSearchQuery.isBlank()
+                            && collapsedComponentStages.contains(entry.stageIndex());
+                    if (hovered) {
+                        g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF304A59);
+                    } else {
+                        g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF263B49);
+                    }
+                    String marker = collapsed ? "▶" : "▼";
+                    String label = marker + "  СТУПЕНЬ S" + entry.stageIndex()
+                            + "  ·  " + entry.partCount() + " деталей";
+                    g.drawString(font, fitOverlayText(label, panelWidth - 18),
+                            x + 8, itemY + 2, ACCENT, false);
+                } else {
+                    int index = entry.partIndex();
+                    PreviewPart part = preview.get(index);
+                    boolean inGroup = multiSelection.contains(index);
+                    if (index == selected) {
+                        g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF285063);
+                    } else if (inGroup) {
+                        g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF243F50);
+                    } else if (hovered) {
+                        g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF304A59);
+                    }
+                    String label = String.format(java.util.Locale.ROOT,
+                            "    %s #%03d  %s   [%d, %d, %d]   %s",
+                            inGroup ? "✓" : " ", index + 1, part.name, part.x, part.y, part.z,
+                            part.facing.toUpperCase(java.util.Locale.ROOT));
+                    g.drawString(font, fitOverlayText(label, panelWidth - 18),
+                            x + 8, itemY + 2, index == selected ? ACCENT : inGroup ? 0xFF8DDCFF : 0xFFEAF4FA, false);
                 }
-                String label = String.format(java.util.Locale.ROOT,
-                        "%s #%03d  %s   [%d, %d, %d]   S%d   %s",
-                        inGroup ? "✓" : " ", index + 1, part.name, part.x, part.y, part.z,
-                        part.stage, part.facing.toUpperCase(java.util.Locale.ROOT));
-                g.drawString(font, fitOverlayText(label, panelWidth - 18),
-                        x + 8, itemY + 2, index == selected ? ACCENT : inGroup ? 0xFF8DDCFF : 0xFFEAF4FA, false);
             }
         }
         int navY = y + 306;
@@ -1796,7 +1838,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Вперёд ›", x + panelWidth - 84, navY + 6, 0xFFEAF4FA, false);
         g.drawString(font, "Страница " + (componentListPage + 1) + "/" + pages + " · колесо листает",
                 x + 122, navY + 6, MUTED, false);
-        g.drawString(font, fitOverlayText("Печатай для поиска · Backspace удалить · Ctrl+A очистить · Ctrl+ЛКМ: группа · Esc закрыть",
+        g.drawString(font, fitOverlayText("Клик по ступени: свернуть/раскрыть · Ctrl+клик: выделить ступень целиком",
                 panelWidth - 16), x + 8, y + 329, MUTED, false);
     }
 
@@ -1820,15 +1862,38 @@ public final class VehicleAssemblyScreen extends Screen {
                 return;
             }
         }
-        List<Integer> indices = componentListIndices();
+        List<ComponentListRow> rows = componentListRows();
         int listTop = y + 74;
         int rowHeight = 18;
         boolean insideRowArea = mouseX >= x + 6 && mouseX <= x + panelWidth - 6
                 && mouseY >= listTop && mouseY < listTop + COMPONENT_LIST_PAGE_SIZE * rowHeight;
         int row = insideRowArea ? (int) ((mouseY - listTop) / rowHeight) : -1;
         int indexInList = componentListPage * COMPONENT_LIST_PAGE_SIZE + row;
-        if (insideRowArea && indexInList >= 0 && indexInList < indices.size()) {
-            int clickedIndex = indices.get(indexInList);
+        if (insideRowArea && indexInList >= 0 && indexInList < rows.size()) {
+            ComponentListRow entry = rows.get(indexInList);
+            if (entry.isStageHeader()) {
+                int stageIndex = entry.stageIndex();
+                if (hasControlDown()) {
+                    List<Integer> stageParts = componentIndicesForStage(stageIndex);
+                    if (!stageParts.isEmpty()) {
+                        multiSelection.clear();
+                        multiSelection.addAll(stageParts);
+                        selected = stageParts.get(0);
+                        refreshSelectedFields();
+                        syncMessage = "Выделена целиком ступень S" + stageIndex
+                                + ": " + stageParts.size() + " деталей.";
+                    }
+                } else if (!collapsedComponentStages.add(stageIndex)) {
+                    collapsedComponentStages.remove(stageIndex);
+                    syncMessage = "Ступень S" + stageIndex + " раскрыта.";
+                } else {
+                    syncMessage = "Ступень S" + stageIndex + " свёрнута.";
+                }
+                componentListPage = Math.min(componentListPage, componentListPageCount() - 1);
+                return;
+            }
+
+            int clickedIndex = entry.partIndex();
             if (hasControlDown()) {
                 if (multiSelection.add(clickedIndex)) {
                     selected = clickedIndex;
@@ -1839,7 +1904,7 @@ public final class VehicleAssemblyScreen extends Screen {
                     }
                 }
                 if (selected >= 0 && selected < preview.size()) refreshSelectedFields();
-                syncMessage = "Группа в списке компонентов: " + multiSelection.size()
+                syncMessage = "Группа в дереве компонентов: " + multiSelection.size()
                         + " деталей. Ctrl+ЛКМ добавляет или снимает выделение.";
             } else {
                 selected = clickedIndex;
@@ -2486,6 +2551,12 @@ public final class VehicleAssemblyScreen extends Screen {
     }
 
     @Override public boolean isPauseScreen(){return false;}
+
+    private record ComponentListRow(int stageIndex, int partIndex, int partCount) {
+        private boolean isStageHeader() {
+            return partIndex < 0;
+        }
+    }
 
     private record PreviewMirror(int index, int x, int z, String facing, int rollDegrees) {
     }
