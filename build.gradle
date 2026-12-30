@@ -107,12 +107,14 @@ dependencies {
     compatibilityCheck "maven.modrinth:${compat_propulsion_project_id}:${compat_propulsion_version_id}"
 }
 
-tasks.register('verifyCompatibilityArtifacts') {
-    group = 'verification'
-    description = 'Resolves the exact Stage 2 Create ecosystem artifacts without adding them to the mod runtime.'
+abstract class VerifyCompatibilityArtifacts extends DefaultTask {
+    @org.gradle.api.tasks.InputFiles
+    @org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NONE)
+    abstract org.gradle.api.file.ConfigurableFileCollection getArtifacts()
 
-    doLast {
-        def resolvedFiles = configurations.compatibilityCheck.resolve()
+    @org.gradle.api.tasks.TaskAction
+    void verifyArtifacts() {
+        def resolvedFiles = artifacts.files
         if (resolvedFiles.size() != 4) {
             throw new GradleException("Expected 4 compatibility artifacts, resolved ${resolvedFiles.size()}.")
         }
@@ -124,6 +126,12 @@ tasks.register('verifyCompatibilityArtifacts') {
             logger.lifecycle("Compatibility artifact resolved: ${artifact.name} (${artifact.length()} bytes)")
         }
     }
+}
+
+tasks.register('verifyCompatibilityArtifacts', VerifyCompatibilityArtifacts) {
+    group = 'verification'
+    description = 'Resolves the exact Stage 2 Create ecosystem artifacts without adding them to the mod runtime.'
+    artifacts.from(configurations.compatibilityCheck)
 }
 
 def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
