@@ -137,6 +137,11 @@ public final class VehicleAssemblyScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Сохранить имя"), b -> renameBlueprint())
                 .bounds(left + 12, top + 182, 160, 20).build());
 
+        addRenderableWidget(Button.builder(Component.literal("Группа -90°"), b -> rotateGroupY(-1))
+                .bounds(left + 12, top + 468, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Группа +90°"), b -> rotateGroupY(1))
+                .bounds(left + 94, top + 468, 78, 20).build());
+
         addRenderableWidget(Button.builder(Component.literal("Добавить"), b -> addPart())
                 .bounds(left + 666, top + 222, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Удалить выбранную"), b -> removeSelected())
@@ -505,6 +510,98 @@ public final class VehicleAssemblyScreen extends Screen {
         syncMessage = "Крен компонента: " + next + "°.";
     }
 
+    private void rotateGroupY(int quarterTurns) {
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
+            syncMessage = "Выбери опорную деталь для поворота группы.";
+            return;
+        }
+        final List<Integer> indices = multiSelection.size() > 1 && multiSelection.contains(selected)
+                ? multiSelection.stream().filter(i -> i >= 0 && i < preview.size()).sorted().toList()
+                : List.of(selected);
+        final PreviewPart pivot = preview.get(selected);
+        final int turns = Math.floorMod(quarterTurns, 4);
+        if (turns == 0) return;
+
+        final Set<Integer> selectedIndices = new HashSet<>(indices);
+        final Set<String> destinationCells = new HashSet<>();
+        final List<PreviewRotation> rotations = new ArrayList<>();
+        for (int index : indices) {
+            PreviewPart part = preview.get(index);
+            int relativeX = part.x - pivot.x;
+            int relativeZ = part.z - pivot.z;
+            String nextFacing = part.facing;
+            int nextRoll = part.rollDegrees;
+            for (int turn = 0; turn < turns; turn++) {
+                int nextX = -relativeZ;
+                relativeZ = relativeX;
+                relativeX = nextX;
+                nextFacing = rotateFacingClockwise(nextFacing);
+                if ("up".equals(nextFacing)) nextRoll = Math.floorMod(nextRoll - 90, 360);
+                else if ("down".equals(nextFacing)) nextRoll = Math.floorMod(nextRoll + 90, 360);
+            }
+            int x = pivot.x + relativeX;
+            int y = part.y;
+            int z = pivot.z + relativeZ;
+            if (x < -64 || x > 64 || y < -64 || y > 64 || z < -64 || z > 64) {
+                syncMessage = "Поворот отменён: группа выходит за границы чертежа.";
+                return;
+            }
+            String targetKey = positionKey(x, y, z);
+            if (!destinationCells.add(targetKey)) {
+                syncMessage = "Поворот отменён: детали совпадут по координатам.";
+                return;
+            }
+            boolean blocked = false;
+            for (int otherIndex = 0; otherIndex < preview.size(); otherIndex++) {
+                if (selectedIndices.contains(otherIndex)) continue;
+                PreviewPart other = preview.get(otherIndex);
+                if (positionKey(other.x, other.y, other.z).equals(targetKey)) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (blocked) {
+                syncMessage = "Поворот отменён: целевая клетка занята невыбранной деталью.";
+                return;
+            }
+            rotations.add(new PreviewRotation(index, x, y, z, nextFacing, nextRoll));
+        }
+
+        pushUndo();
+        String positions = indices.stream().map(preview::get)
+                .map(part -> part.x + "," + part.y + "," + part.z)
+                .collect(java.util.stream.Collectors.joining(";"));
+        send("orbital blueprint rotate-group " + id() + " " + quarterTurns + " "
+                + pivot.x + " " + pivot.y + " " + pivot.z + " " + positions);
+        for (PreviewRotation rotation : rotations) {
+            PreviewPart part = preview.get(rotation.index());
+            part.x = rotation.x();
+            part.y = rotation.y();
+            part.z = rotation.z();
+            part.facing = rotation.facing();
+            part.rollDegrees = rotation.rollDegrees();
+            part.commitDragOrigin();
+        }
+        refreshSelectedFields();
+        showValidation = false;
+        syncMessage = "Группа из " + rotations.size() + " деталей повёрнута на "
+                + (quarterTurns > 0 ? "+" : "") + (quarterTurns * 90) + "° вокруг выбранной опоры.";
+    }
+
+    private static String positionKey(int x, int y, int z) {
+        return x + ":" + y + ":" + z;
+    }
+
+    private static String rotateFacingClockwise(String facing) {
+        return switch (facing) {
+            case "north" -> "east";
+            case "east" -> "south";
+            case "south" -> "west";
+            case "west" -> "north";
+            default -> facing;
+        };
+    }
+
     private void rotateSelected(int direction) {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
             syncMessage = "Выбери деталь для поворота.";
@@ -540,6 +637,8 @@ public final class VehicleAssemblyScreen extends Screen {
             case GLFW.GLFW_KEY_D -> duplicateSelected();
             case GLFW.GLFW_KEY_Q -> rotateSelected(-1);
             case GLFW.GLFW_KEY_E -> rotateSelected(1);
+            case GLFW.GLFW_KEY_Z -> rotateGroupY(-1);
+            case GLFW.GLFW_KEY_X -> rotateGroupY(1);
             case GLFW.GLFW_KEY_F -> rotateRoll(-90);
             case GLFW.GLFW_KEY_R -> rotateRoll(90);
             default -> {
@@ -577,7 +676,7 @@ public final class VehicleAssemblyScreen extends Screen {
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
         g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+перетаскивание: рамка · колесо: масштаб",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
-        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E ориентация",
+        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Z/X поворот группы",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
 
         g.fill(left + 658, top + 46, left + 852, top + 474, PANEL_2);
@@ -1634,6 +1733,9 @@ public final class VehicleAssemblyScreen extends Screen {
     }
 
     @Override public boolean isPauseScreen(){return false;}
+
+    private record PreviewRotation(int index, int x, int y, int z, String facing, int rollDegrees) {
+    }
 
     private static final class PreviewPart {
         private final String name;

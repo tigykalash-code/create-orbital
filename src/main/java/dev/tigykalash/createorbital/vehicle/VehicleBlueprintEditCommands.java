@@ -93,6 +93,15 @@ public final class VehicleBlueprintEditCommands {
                                 .then(Commands.argument("positions", greedyString())
                                         .executes(VehicleBlueprintEditCommands::stageGroup))));
 
+        final var rotateGroup = Commands.literal("rotate-group")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("turns", integer(-3, 3))
+                                .then(Commands.argument("pivotX", integer(-64, 64))
+                                        .then(Commands.argument("pivotY", integer(-64, 64))
+                                                .then(Commands.argument("pivotZ", integer(-64, 64))
+                                                        .then(Commands.argument("positions", greedyString())
+                                                                .executes(VehicleBlueprintEditCommands::rotateGroup)))))));
+
         final var rename = Commands.literal("rename")
                 .then(Commands.argument("id", word())
                         .then(Commands.argument("name", greedyString())
@@ -116,6 +125,7 @@ public final class VehicleBlueprintEditCommands {
                 .then(roll)
                 .then(stage)
                 .then(stageGroup)
+                .then(rotateGroup)
                 .then(rename)
                 .then(clear)
                 .then(starterTemplate);
@@ -222,6 +232,30 @@ public final class VehicleBlueprintEditCommands {
         final int stageIndex = getInteger(context, "stage");
         return edit(context, blueprint -> VehicleBlueprintEditor.setStageGroup(blueprint, positions, stageIndex),
                 "Ступень назначена выбранной группе деталей.");
+    }
+
+    private static int rotateGroup(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final List<BlueprintPosition> positions = new java.util.ArrayList<>();
+        try {
+            for (String entry : getString(context, "positions").split(";")) {
+                String[] xyz = entry.trim().split(",");
+                if (xyz.length != 3) throw new IllegalArgumentException("Positions must use x,y,z;x,y,z format.");
+                positions.add(new BlueprintPosition(Integer.parseInt(xyz[0].trim()),
+                        Integer.parseInt(xyz[1].trim()), Integer.parseInt(xyz[2].trim())));
+            }
+            if (positions.size() > VehicleBlueprintEditor.MAX_PARTS) {
+                throw new IllegalArgumentException("Too many selected components.");
+            }
+        } catch (NumberFormatException exception) {
+            return fail(context, "Invalid group position coordinates.");
+        } catch (IllegalArgumentException exception) {
+            return fail(context, exception.getMessage());
+        }
+        final int turns = getInteger(context, "turns");
+        final BlueprintPosition pivot = new BlueprintPosition(getInteger(context, "pivotX"),
+                getInteger(context, "pivotY"), getInteger(context, "pivotZ"));
+        return edit(context, blueprint -> VehicleBlueprintEditor.rotateGroupAroundY(
+                blueprint, positions, pivot, turns), "Группа деталей повёрнута вокруг опорной детали.");
     }
 
     private static int rename(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

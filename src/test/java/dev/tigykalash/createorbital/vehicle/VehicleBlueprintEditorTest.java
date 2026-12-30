@@ -111,6 +111,49 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void rotatesGroupAroundSelectedPivotAndPreservesOrientation() {
+        final BlueprintPosition pivot = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint original = new VehicleBlueprint(UUID.randomUUID(), "Rotation test", List.of(
+                new VehicleBlueprint.PartPlacement(COMMAND, pivot, VehicleFacing.UP, 0),
+                new VehicleBlueprint.PartPlacement(TANK, new BlueprintPosition(1, 0, 0), VehicleFacing.NORTH, 1),
+                new VehicleBlueprint.PartPlacement(ENGINE, new BlueprintPosition(0, 0, 1), VehicleFacing.DOWN, 2)
+        ));
+        final VehicleBlueprint rotated = VehicleBlueprintEditor.rotateGroupAroundY(original,
+                List.of(pivot, new BlueprintPosition(1, 0, 0), new BlueprintPosition(0, 0, 1)), pivot, 1);
+
+        assertEquals(pivot, rotated.parts().get(0).localPosition());
+        assertEquals(270, rotated.parts().get(0).rollDegrees());
+        assertEquals(new BlueprintPosition(0, 0, 1), rotated.parts().get(1).localPosition());
+        assertEquals(VehicleFacing.EAST, rotated.parts().get(1).facing());
+        assertEquals(new BlueprintPosition(-1, 0, 0), rotated.parts().get(2).localPosition());
+        assertEquals(VehicleFacing.DOWN, rotated.parts().get(2).facing());
+        assertEquals(90, rotated.parts().get(2).rollDegrees());
+        assertEquals(new BlueprintPosition(1, 0, 0), original.parts().get(1).localPosition());
+    }
+
+    @Test
+    void groupRotationRejectsInvalidPivotCollisionsAndOutOfBounds() {
+        final BlueprintPosition pivot = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint collision = new VehicleBlueprint(UUID.randomUUID(), "Collision test", List.of(
+                new VehicleBlueprint.PartPlacement(COMMAND, pivot, VehicleFacing.UP, 0),
+                new VehicleBlueprint.PartPlacement(TANK, new BlueprintPosition(1, 0, 0), VehicleFacing.NORTH, 0),
+                new VehicleBlueprint.PartPlacement(ENGINE, new BlueprintPosition(0, 0, 1), VehicleFacing.DOWN, 0)
+        ));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.rotateGroupAroundY(
+                collision, List.of(pivot, new BlueprintPosition(1, 0, 0)), pivot, 1));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.rotateGroupAroundY(
+                collision, List.of(new BlueprintPosition(1, 0, 0)), new BlueprintPosition(1, 0, 0), 1));
+
+        final BlueprintPosition edgePivot = new BlueprintPosition(64, 0, 64);
+        final VehicleBlueprint edge = new VehicleBlueprint(UUID.randomUUID(), "Edge test", List.of(
+                new VehicleBlueprint.PartPlacement(COMMAND, edgePivot, VehicleFacing.UP, 0),
+                new VehicleBlueprint.PartPlacement(TANK, new BlueprintPosition(64, 0, 63), VehicleFacing.NORTH, 0)
+        ));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.rotateGroupAroundY(
+                edge, List.of(edgePivot, new BlueprintPosition(64, 0, 63)), edgePivot, 1));
+    }
+
+    @Test
     void changesFacingAndStage() {
         final VehicleBlueprint rotated = VehicleBlueprintEditor.setFacing(
                 sample(), new BlueprintPosition(0, 0, 0), VehicleFacing.NORTH

@@ -105,6 +105,80 @@ public final class VehicleBlueprintEditor {
         }
         return copyWithParts(blueprint, moved);
     }
+    /**
+     * Rotates a selected group around the vertical Y axis in clockwise
+     * quarter-turns, using a selected component as the fixed pivot.
+     */
+    public static VehicleBlueprint rotateGroupAroundY(final VehicleBlueprint blueprint,
+            final List<BlueprintPosition> sources, final BlueprintPosition pivot, final int quarterTurns) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(sources, "sources");
+        Objects.requireNonNull(pivot, "pivot");
+        validateCoordinate(pivot);
+        if (sources.isEmpty()) throw new IllegalArgumentException("Select at least one component.");
+        final java.util.Set<BlueprintPosition> selected = new java.util.HashSet<>(sources);
+        if (selected.size() != sources.size()) {
+            throw new IllegalArgumentException("Selected positions contain duplicates.");
+        }
+        if (!selected.contains(pivot)) {
+            throw new IllegalArgumentException("The rotation pivot must be part of the selected group.");
+        }
+        for (BlueprintPosition source : selected) {
+            if (indexAt(blueprint.parts(), source) < 0) {
+                throw new IllegalArgumentException("A selected component no longer exists at " + source + ".");
+            }
+        }
+
+        final int turns = Math.floorMod(quarterTurns, 4);
+        if (turns == 0) return blueprint;
+        final java.util.Map<BlueprintPosition, VehicleBlueprint.PartPlacement> rotated = new java.util.HashMap<>();
+        final java.util.Set<BlueprintPosition> destinations = new java.util.HashSet<>();
+        for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
+            if (!selected.contains(part.localPosition())) continue;
+            final BlueprintPosition source = part.localPosition();
+            int relativeX = source.x() - pivot.x();
+            int relativeZ = source.z() - pivot.z();
+            VehicleFacing facing = part.facing();
+            int roll = part.rollDegrees();
+            for (int turn = 0; turn < turns; turn++) {
+                final int nextX = -relativeZ;
+                relativeZ = relativeX;
+                relativeX = nextX;
+                facing = rotateFacingClockwise(facing);
+                if (facing == VehicleFacing.UP) roll = Math.floorMod(roll - 90, 360);
+                else if (facing == VehicleFacing.DOWN) roll = Math.floorMod(roll + 90, 360);
+            }
+            final BlueprintPosition target = new BlueprintPosition(
+                    pivot.x() + relativeX, source.y(), pivot.z() + relativeZ);
+            validateCoordinate(target);
+            if (!destinations.add(target)) {
+                throw new IllegalArgumentException("Group rotation creates duplicate destination cells.");
+            }
+            if (containsPosition(blueprint.parts(), target) && !selected.contains(target)) {
+                throw new IllegalArgumentException("Group rotation would collide with an unselected component at " + target + ".");
+            }
+            rotated.put(source, new VehicleBlueprint.PartPlacement(
+                    part.componentId(), target, facing, part.stageIndex(), roll));
+        }
+
+        final List<VehicleBlueprint.PartPlacement> updated = new ArrayList<>(blueprint.parts().size());
+        for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
+            updated.add(selected.contains(part.localPosition()) ? rotated.get(part.localPosition()) : part);
+        }
+        return copyWithParts(blueprint, updated);
+    }
+
+    private static VehicleFacing rotateFacingClockwise(final VehicleFacing facing) {
+        return switch (facing) {
+            case NORTH -> VehicleFacing.EAST;
+            case EAST -> VehicleFacing.SOUTH;
+            case SOUTH -> VehicleFacing.WEST;
+            case WEST -> VehicleFacing.NORTH;
+            case UP -> VehicleFacing.UP;
+            case DOWN -> VehicleFacing.DOWN;
+        };
+    }
+
     public static VehicleBlueprint setFacing(
             final VehicleBlueprint blueprint,
             final BlueprintPosition position,
