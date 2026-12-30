@@ -29,6 +29,10 @@ public final class VehicleAssemblyScreen extends Screen {
     private static final int ACCENT = 0xFF58C6E5;
     private static final int MUTED = 0xFF9BAFBE;
     private static final int GRID = 0xFF344653;
+    private static final int[][] CUBOID_FACES = {
+            {0,1,2,3}, {4,7,6,5}, {0,4,5,1},
+            {3,2,6,7}, {0,3,7,4}, {1,5,6,2}
+    };
     private static final CatalogEntry[] COMPONENT_CATALOG = {
             new CatalogEntry("command_module", "Командный модуль"),
             new CatalogEntry("structural_fuselage", "Фюзеляж"),
@@ -477,6 +481,18 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Ориентация / ступень", left + 666, top + 168, MUTED, false);
         g.drawString(font, "Выбрано: " + (selected >= 0 && selected < preview.size()
                 ? preview.get(selected).name : "ничего"), left + 666, top + 274, 0xFFEAF4FA, false);
+        if (selected >= 0 && selected < preview.size()) {
+            PreviewPart part = preview.get(selected);
+            Bounds size = boundsFor(part);
+            g.drawString(font, "Габарит: " + formatExtent(size.maxX() - size.minX()) + " × "
+                    + formatExtent(size.maxY() - size.minY()) + " × "
+                    + formatExtent(size.maxZ() - size.minZ()), left + 666, top + 292, MUTED, false);
+            g.drawString(font, "Направление: " + part.facing.toUpperCase(java.util.Locale.ROOT),
+                    left + 666, top + 308, MUTED, false);
+            g.drawString(font, "Ступень: S" + part.stage, left + 666, top + 324, MUTED, false);
+            g.drawString(font, "Геометрия: " + (BlockbenchPreviewLibrary.modelFor(part.name).isEmpty()
+                    ? "схематичная" : "Blockbench"), left + 666, top + 340, MUTED, false);
+        }
         int visibleCount = visibleStage < 0 ? preview.size() : (int) preview.stream().filter(p -> p.stage == visibleStage).count();
         g.drawString(font, "В предпросмотре: " + preview.size() + " деталей", left + 666, top + 354, MUTED, false);
         g.drawString(font, "Видимых: " + visibleCount + " · ступень: " + (visibleStage < 0 ? "все" : visibleStage), left + 666, top + 370, MUTED, false);
@@ -513,7 +529,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
-        g.drawString(font, "Dev 32 · shaded Blockbench meshes", left + 14, top + 490, MUTED, false);
+        g.drawString(font, "Dev 33 · geometry picking + 6-way orientation", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -672,27 +688,19 @@ public final class VehicleAssemblyScreen extends Screen {
                 {cuboid.minX(), cuboid.maxY(), cuboid.maxZ()}
         };
         int[][] edges = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
-        int[][] faceIndices = {
-                {0,1,2,3}, {4,7,6,5}, {0,4,5,1},
-                {3,2,6,7}, {0,3,7,4}, {1,5,6,2}
-        };
         double[] faceBrightness = {0.62, 0.80, 0.52, 1.00, 0.68, 0.86};
 
         for (int i = 0; i < local.length; i++) {
             double lx = (local[i][0] - 8.0) / 16.0;
             double ly = local[i][1] / 16.0;
             double lz = (local[i][2] - 8.0) / 16.0;
-            double rx = lx, rz = lz;
-            if ("north".equals(part.facing)) { rx = -lz; rz = lx; }
-            else if ("south".equals(part.facing)) { rx = lz; rz = -lx; }
-            else if ("west".equals(part.facing)) { rx = -lx; rz = -lz; }
-            worldCorners[i] = new double[]{part.x + rx, part.y + ly, part.z + rz};
+            worldCorners[i] = transformLocal(part, lx, ly, lz);
             screenCorners[i] = project(worldCorners[i][0], worldCorners[i][1], worldCorners[i][2]);
         }
 
         List<ProjectedFace> faces = new ArrayList<>();
-        for (int faceIndex = 0; faceIndex < faceIndices.length; faceIndex++) {
-            int[] indices = faceIndices[faceIndex];
+        for (int faceIndex = 0; faceIndex < CUBOID_FACES.length; faceIndex++) {
+            int[] indices = CUBOID_FACES[faceIndex];
             double[][] polygon = new double[indices.length][2];
             double depth = 0.0;
             for (int vertex = 0; vertex < indices.length; vertex++) {
@@ -714,6 +722,98 @@ public final class VehicleAssemblyScreen extends Screen {
             line(g, (int) screenCorners[edge[0]][0], (int) screenCorners[edge[0]][1],
                     (int) screenCorners[edge[1]][0], (int) screenCorners[edge[1]][1], color);
         }
+    }
+
+    /**
+     * Applies the six supported component orientations to normalized Blockbench
+     * coordinates. Local +Y is the component's default forward axis.
+     */
+    private double[] transformLocal(PreviewPart part, double lx, double ly, double lz) {
+        double rx, ry, rz;
+        switch (part.facing) {
+            case "down" -> { rx = lx; ry = -ly; rz = -lz; }
+            case "north" -> { rx = lx; ry = -lz; rz = ly; }
+            case "south" -> { rx = lx; ry = lz; rz = -ly; }
+            case "east" -> { rx = ly; ry = -lx; rz = lz; }
+            case "west" -> { rx = -ly; ry = lx; rz = lz; }
+            default -> { rx = lx; ry = ly; rz = lz; }
+        }
+        return new double[]{part.x + rx, part.y + ry, part.z + rz};
+    }
+
+    private String formatExtent(double extent) {
+        return String.format(java.util.Locale.ROOT, "%.1f", extent);
+    }
+
+    /**
+     * Selects the topmost part whose projected mesh contains the mouse point.
+     * Components using schematic fallback geometry retain an anchor hit radius.
+     */
+    private int hitTestPart(double mouseX, double mouseY) {
+        for (int i = preview.size() - 1; i >= 0; i--) {
+            PreviewPart part = preview.get(i);
+            if (visibleStage >= 0 && part.stage != visibleStage) continue;
+            if (containsProjectedGeometry(part, mouseX, mouseY)) return i;
+        }
+        return -1;
+    }
+
+    private boolean containsProjectedGeometry(PreviewPart part, double mouseX, double mouseY) {
+        List<BlockbenchPreviewLibrary.Cuboid> mesh = BlockbenchPreviewLibrary.modelFor(part.name);
+        if (mesh.isEmpty()) {
+            double[] anchor = project(part.x, part.y, part.z);
+            double dx = anchor[0] - mouseX;
+            double dy = anchor[1] - mouseY;
+            return dx * dx + dy * dy <= 22.0 * 22.0;
+        }
+        for (BlockbenchPreviewLibrary.Cuboid cuboid : mesh) {
+            double[][] corners = projectedCuboidCorners(part, cuboid);
+            for (int[] face : CUBOID_FACES) {
+                double[][] polygon = new double[face.length][2];
+                for (int vertex = 0; vertex < face.length; vertex++) {
+                    polygon[vertex] = corners[face[vertex]];
+                }
+                if (pointInPolygon(mouseX, mouseY, polygon)) return true;
+            }
+        }
+        return false;
+    }
+
+    private double[][] projectedCuboidCorners(PreviewPart part,
+                                               BlockbenchPreviewLibrary.Cuboid cuboid) {
+        double[][] local = {
+                {cuboid.minX(), cuboid.minY(), cuboid.minZ()},
+                {cuboid.maxX(), cuboid.minY(), cuboid.minZ()},
+                {cuboid.maxX(), cuboid.maxY(), cuboid.minZ()},
+                {cuboid.minX(), cuboid.maxY(), cuboid.minZ()},
+                {cuboid.minX(), cuboid.minY(), cuboid.maxZ()},
+                {cuboid.maxX(), cuboid.minY(), cuboid.maxZ()},
+                {cuboid.maxX(), cuboid.maxY(), cuboid.maxZ()},
+                {cuboid.minX(), cuboid.maxY(), cuboid.maxZ()}
+        };
+        double[][] screenCorners = new double[8][2];
+        for (int i = 0; i < local.length; i++) {
+            double lx = (local[i][0] - 8.0) / 16.0;
+            double ly = local[i][1] / 16.0;
+            double lz = (local[i][2] - 8.0) / 16.0;
+            double[] world = transformLocal(part, lx, ly, lz);
+            screenCorners[i] = project(world[0], world[1], world[2]);
+        }
+        return screenCorners;
+    }
+
+    private boolean pointInPolygon(double x, double y, double[][] polygon) {
+        boolean inside = false;
+        for (int i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+            double xi = polygon[i][0], yi = polygon[i][1];
+            double xj = polygon[j][0], yj = polygon[j][1];
+            boolean crosses = (yi > y) != (yj > y);
+            if (crosses) {
+                double intersectionX = (xj - xi) * (y - yi) / (yj - yi) + xi;
+                if (x < intersectionX) inside = !inside;
+            }
+        }
+        return inside;
     }
 
     private int shadeColor(int color, double brightness) {
@@ -788,11 +888,8 @@ public final class VehicleAssemblyScreen extends Screen {
                 double lx = (((mask & 1) == 0 ? cuboid.minX() : cuboid.maxX()) - 8.0) / 16.0;
                 double ly = ((mask & 2) == 0 ? cuboid.minY() : cuboid.maxY()) / 16.0;
                 double lz = (((mask & 4) == 0 ? cuboid.minZ() : cuboid.maxZ()) - 8.0) / 16.0;
-                double rx = lx, rz = lz;
-                if ("north".equals(part.facing)) { rx = -lz; rz = lx; }
-                else if ("south".equals(part.facing)) { rx = lz; rz = -lx; }
-                else if ("west".equals(part.facing)) { rx = -lx; rz = -lz; }
-                double wx = part.x + rx, wy = part.y + ly, wz = part.z + rz;
+                double[] world = transformLocal(part, lx, ly, lz);
+                double wx = world[0], wy = world[1], wz = world[2];
                 minX = Math.min(minX, wx); minY = Math.min(minY, wy); minZ = Math.min(minZ, wz);
                 maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy); maxZ = Math.max(maxZ, wz);
             }
@@ -1199,13 +1296,7 @@ public final class VehicleAssemblyScreen extends Screen {
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
-            int nearest = -1; double best = 22 * 22;
-            for (int i=0;i<preview.size();i++) {
-                if (visibleStage >= 0 && preview.get(i).stage != visibleStage) continue;
-                double[] q=project(preview.get(i).x,preview.get(i).y,preview.get(i).z);
-                double dx=q[0]-mouseX, dy=q[1]-mouseY, d=dx*dx+dy*dy;
-                if(d<best){best=d;nearest=i;}
-            }
+            int nearest = hitTestPart(mouseX, mouseY);
             if(nearest>=0){selected=nearest; PreviewPart p=preview.get(nearest);
                 px.setValue(Integer.toString(p.x));py.setValue(Integer.toString(p.y));pz.setValue(Integer.toString(p.z));
                 component.setValue(p.name);stage.setValue(Integer.toString(p.stage));facing.setValue(p.facing);}
