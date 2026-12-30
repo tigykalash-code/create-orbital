@@ -277,13 +277,57 @@ public final class VehicleAssemblyScreen extends Screen {
         }
     }
 
+    /**
+     * Preview-only 3D intersection hint. Bounds are derived from the actual
+     * Blockbench cuboids when available, transformed by the part's horizontal
+     * facing. Components without a model use a one-block fallback footprint.
+     */
     private boolean collides(PreviewPart part, int ownIndex) {
+        Bounds bounds = boundsFor(part);
         for (int i = 0; i < preview.size(); i++) {
             if (i == ownIndex) continue;
-            PreviewPart other = preview.get(i);
-            if (part.x == other.x && part.y == other.y && part.z == other.z) return true;
+            if (bounds.intersects(boundsFor(preview.get(i)))) return true;
         }
         return false;
+    }
+
+    private Bounds boundsFor(PreviewPart part) {
+        List<BlockbenchPreviewLibrary.Cuboid> mesh = BlockbenchPreviewLibrary.modelFor(part.name);
+        if (mesh.isEmpty()) {
+            return new Bounds(part.x - 0.5, part.y, part.z - 0.5,
+                    part.x + 0.5, part.y + 1.0, part.z + 0.5);
+        }
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        for (BlockbenchPreviewLibrary.Cuboid cuboid : mesh) {
+            for (int mask = 0; mask < 8; mask++) {
+                double lx = (((mask & 1) == 0 ? cuboid.minX() : cuboid.maxX()) - 8.0) / 16.0;
+                double ly = ((mask & 2) == 0 ? cuboid.minY() : cuboid.maxY()) / 16.0;
+                double lz = (((mask & 4) == 0 ? cuboid.minZ() : cuboid.maxZ()) - 8.0) / 16.0;
+                double rx = lx, rz = lz;
+                if ("north".equals(part.facing)) { rx = -lz; rz = lx; }
+                else if ("south".equals(part.facing)) { rx = lz; rz = -lx; }
+                else if ("west".equals(part.facing)) { rx = -lx; rz = -lz; }
+                double wx = part.x + rx, wy = part.y + ly, wz = part.z + rz;
+                minX = Math.min(minX, wx); minY = Math.min(minY, wy); minZ = Math.min(minZ, wz);
+                maxX = Math.max(maxX, wx); maxY = Math.max(maxY, wy); maxZ = Math.max(maxZ, wz);
+            }
+        }
+        if (!Double.isFinite(minX)) {
+            return new Bounds(part.x - 0.5, part.y, part.z - 0.5,
+                    part.x + 0.5, part.y + 1.0, part.z + 0.5);
+        }
+        return new Bounds(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private record Bounds(double minX, double minY, double minZ,
+                          double maxX, double maxY, double maxZ) {
+        private boolean intersects(Bounds other) {
+            // Touching faces are valid; only positive-volume intersections warn.
+            return minX < other.maxX - 1.0e-4 && maxX > other.minX + 1.0e-4
+                    && minY < other.maxY - 1.0e-4 && maxY > other.minY + 1.0e-4
+                    && minZ < other.maxZ - 1.0e-4 && maxZ > other.minZ + 1.0e-4;
+        }
     }
 
     private double[] project(double x, double y, double z) {

@@ -56,3 +56,12 @@ Viewport пока рисует схематичные изометрически
 - Component placement, camera rotation, zoom, selection, stage tint and move mode remain available.
 - The model files are geometry-only and intentionally contain no raster textures. The viewport currently draws their mesh edges; textured shaded rendering and more component mappings are later tasks.
 - Unknown component IDs continue to use the simple fallback schematic.
+
+
+## Dev.16 — геометрические подсказки пересечений
+
+- Красная подсветка в окне VAB теперь проверяет пересечение трёхмерных ограничивающих объёмов, а не только совпадение координат опорных точек.
+- Для трёх подключённых Blockbench-моделей границы рассчитываются по их кубоидам и учитывают горизонтальную ориентацию детали.
+- Для компонентов без собственной геометрии используется условный объём размером в один блок.
+- Касание граней не считается пересечением; красным отмечается только пересечение объёмов с ненулевой глубиной.
+- Это визуальная подсказка клиента. Серверная проверка чертежа пока продолжает проверять совпадение координат; физическая проверка формы и стыковки будет отдельным этапом.
