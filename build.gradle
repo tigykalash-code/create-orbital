@@ -1,0 +1,189 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.moddev' version '2.0.152'
+    id 'idea'
+}
+
+tasks.named('wrapper', Wrapper).configure {
+    distributionType = Wrapper.DistributionType.BIN
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+sourceSets.main.resources {
+    srcDir('src/generated/resources')
+    exclude('src/generated/**/.cache')
+}
+
+repositories {
+    mavenCentral()
+
+    // Used only by the Stage 2 artifact-resolution check.
+    maven {
+        name = 'Modrinth Maven'
+        url = 'https://api.modrinth.com/maven'
+        content {
+            includeGroup('maven.modrinth')
+        }
+    }
+}
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        client {
+            client()
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            data()
+            programArguments.addAll(
+                    '--mod', project.mod_id,
+                    '--all',
+                    '--output', file('src/generated/resources/').getAbsolutePath(),
+                    '--existing', file('src/main/resources/').getAbsolutePath()
+            )
+        }
+
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.INFO
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+configurations {
+    runtimeClasspath.extendsFrom localRuntime
+
+    compatibilityCheck {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+}
+
+dependencies {
+    // External mods are not runtime dependencies yet. Stage 2 pins their exact
+    // published files and verifies that Gradle can resolve them from Modrinth.
+    compatibilityCheck "maven.modrinth:${compat_create_project_id}:${compat_create_version_id}"
+    compatibilityCheck "maven.modrinth:${compat_sable_project_id}:${compat_sable_version_id}"
+    compatibilityCheck "maven.modrinth:${compat_aeronautics_project_id}:${compat_aeronautics_version_id}"
+    compatibilityCheck "maven.modrinth:${compat_propulsion_project_id}:${compat_propulsion_version_id}"
+
+    // Unit tests cover blueprint validation without requiring a running game.
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+abstract class VerifyCompatibilityArtifacts extends DefaultTask {
+    @org.gradle.api.tasks.InputFiles
+    @org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NONE)
+    abstract org.gradle.api.file.ConfigurableFileCollection getArtifacts()
+
+    @org.gradle.api.tasks.TaskAction
+    void verifyArtifacts() {
+        def resolvedFiles = artifacts.files
+        if (resolvedFiles.size() != 4) {
+            throw new GradleException("Expected 4 compatibility artifacts, resolved ${resolvedFiles.size()}.")
+        }
+
+        resolvedFiles.each { artifact ->
+            if (!artifact.isFile() || artifact.length() == 0L) {
+                throw new GradleException("Compatibility artifact is missing or empty: ${artifact}")
+            }
+            logger.lifecycle("Compatibility artifact resolved: ${artifact.name} (${artifact.length()} bytes)")
+        }
+    }
+}
+
+tasks.register('verifyCompatibilityArtifacts', VerifyCompatibilityArtifacts) {
+    group = 'verification'
+    description = 'Resolves the exact Stage 2 Create ecosystem artifacts without adding them to the mod runtime.'
+    artifacts.from(configurations.compatibilityCheck)
+}
+
+def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    def replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license             : mod_license,
+            mod_version             : mod_version
+    ]
+
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from 'src/main/templates'
+    into 'build/generated/sources/modMetadata'
+}
+
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url = uri("${project.projectDir}/repo")
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
+
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
