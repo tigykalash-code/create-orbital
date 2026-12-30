@@ -35,6 +35,8 @@ public final class VehicleAssemblyScreen extends Screen {
     private boolean moveMode;
     private boolean draggingPart;
     private Button moveModeButton;
+    private Button layerButton;
+    private int visibleStage = -1;
     private double lastMouseX, lastMouseY;
     private double dragAccumX, dragAccumZ;
     private int dragStartX, dragStartZ;
@@ -108,6 +110,12 @@ public final class VehicleAssemblyScreen extends Screen {
         addRenderableWidget(moveModeButton);
         addRenderableWidget(Button.builder(Component.literal("Переместить выбранную"), b -> moveSelected())
                 .bounds(left + 666, top + 418, 180, 20).build());
+        layerButton = Button.builder(Component.literal("Слои: все"), b -> {
+            visibleStage = visibleStage < 7 ? visibleStage + 1 : -1;
+            layerButton.setMessage(Component.literal(visibleStage < 0 ? "Слои: все" : "Слой: ступень " + visibleStage));
+            if (selected >= 0 && selected < preview.size() && visibleStage >= 0 && preview.get(selected).stage != visibleStage) selected = -1;
+        }).bounds(left + 666, top + 474, 180, 20).build();
+        addRenderableWidget(layerButton);
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 666, top + 390, 180, 20).build());
     }
@@ -201,7 +209,9 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Ориентация / ступень", left + 666, top + 168, MUTED, false);
         g.drawString(font, "Выбрано: " + (selected >= 0 && selected < preview.size()
                 ? preview.get(selected).name : "ничего"), left + 666, top + 274, 0xFFEAF4FA, false);
+        int visibleCount = visibleStage < 0 ? preview.size() : (int) preview.stream().filter(p -> p.stage == visibleStage).count();
         g.drawString(font, "В предпросмотре: " + preview.size() + " деталей", left + 666, top + 354, MUTED, false);
+        g.drawString(font, "Видимых: " + visibleCount + " · ступень: " + (visibleStage < 0 ? "все" : visibleStage), left + 666, top + 370, MUTED, false);
         g.drawString(font, "ЧЕРТЁЖ СЕРВЕРА", left + 14, top + 202, ACCENT, false);
         g.drawString(font, "UUID вставляется вручную из чата", left + 14, top + 222, MUTED, false);
         g.drawString(font, "Сервер сохраняет каждое изменение", left + 14, top + 244, MUTED, false);
@@ -209,7 +219,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "если для компонента есть модель.", left + 14, top + 298, MUTED, false);
         g.drawString(font, "Красный контур = совпали координаты.", left + 14, top + 314, MUTED, false);
         g.drawString(font, syncMessage, left + 14, top + 460, MUTED, false);
-        g.drawString(font, "Dev 15 · Blockbench geometry preview", left + 14, top + 478, MUTED, false);
+        g.drawString(font, "Dev 20 · stage layer isolation", left + 14, top + 478, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -227,6 +237,7 @@ public final class VehicleAssemblyScreen extends Screen {
     private void drawRocket(GuiGraphics g) {
         for (int i = 0; i < preview.size(); i++) {
             PreviewPart part = preview.get(i);
+            if (visibleStage >= 0 && part.stage != visibleStage) continue;
             int color = collides(part, i) ? 0xFFFF5B62
                     : i == selected ? 0xFFFFD36A : stageColor(part.stage);
             List<BlockbenchPreviewLibrary.Cuboid> mesh = BlockbenchPreviewLibrary.modelFor(part.name);
@@ -398,6 +409,7 @@ public final class VehicleAssemblyScreen extends Screen {
                 && mouseY >= viewTop && mouseY <= viewBottom) {
             int nearest = -1; double best = 22 * 22;
             for (int i=0;i<preview.size();i++) {
+                if (visibleStage >= 0 && preview.get(i).stage != visibleStage) continue;
                 double[] q=project(preview.get(i).x,preview.get(i).y,preview.get(i).z);
                 double dx=q[0]-mouseX, dy=q[1]-mouseY, d=dx*dx+dy*dy;
                 if(d<best){best=d;nearest=i;}
