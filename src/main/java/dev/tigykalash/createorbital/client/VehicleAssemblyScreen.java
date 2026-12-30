@@ -254,11 +254,7 @@ public final class VehicleAssemblyScreen extends Screen {
         int x = Math.max(-64, Math.min(64, integer(px)));
         int y = Math.max(-64, Math.min(64, integer(py)));
         int z = Math.max(-64, Math.min(64, integer(pz)));
-        send("orbital blueprint move " + id() + " " + p.x + " " + p.y + " " + p.z
-                + " " + x + " " + y + " " + z);
-        p.x = x; p.y = y; p.z = z;
-        p.commitDragOrigin();
-        showValidation = false;
+        movePartTo(p, x, y, z);
     }
     private void setStage() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
@@ -266,6 +262,106 @@ public final class VehicleAssemblyScreen extends Screen {
         send("orbital blueprint stage " + id() + " " + p.x + " " + p.y + " " + p.z + " " + Math.max(0, Math.min(7, integer(stage))));
         p.stage = Math.max(0, Math.min(7, integer(stage)));
         showValidation = false;
+    }
+
+    private void moveSelectedBy(int dx, int dy, int dz) {
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
+            syncMessage = "Выбери деталь, чтобы переместить её.";
+            return;
+        }
+        PreviewPart part = preview.get(selected);
+        movePartTo(part,
+                Math.max(-64, Math.min(64, part.x + dx)),
+                Math.max(-64, Math.min(64, part.y + dy)),
+                Math.max(-64, Math.min(64, part.z + dz)));
+    }
+
+    private void movePartTo(PreviewPart part, int x, int y, int z) {
+        if (part.x == x && part.y == y && part.z == z) return;
+        int fromX = part.x, fromY = part.y, fromZ = part.z;
+        send("orbital blueprint move " + id() + " " + fromX + " " + fromY + " " + fromZ
+                + " " + x + " " + y + " " + z);
+        part.x = x;
+        part.y = y;
+        part.z = z;
+        part.commitDragOrigin();
+        px.setValue(Integer.toString(x));
+        py.setValue(Integer.toString(y));
+        pz.setValue(Integer.toString(z));
+        showValidation = false;
+        syncMessage = "Перемещение отправлено на сервер.";
+    }
+
+    private void duplicateSelected() {
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
+            syncMessage = "Выбери деталь для копирования.";
+            return;
+        }
+        PreviewPart source = preview.get(selected);
+        int[][] offsets = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        for (int[] offset : offsets) {
+            int x = source.x + offset[0];
+            int y = source.y + offset[1];
+            int z = source.z + offset[2];
+            if (x < -64 || x > 64 || y < -64 || y > 64 || z < -64 || z > 64) continue;
+            boolean occupied = preview.stream().anyMatch(part ->
+                    part.x == x && part.y == y && part.z == z);
+            if (occupied) continue;
+            component.setValue(componentAlias(source.name));
+            px.setValue(Integer.toString(x));
+            py.setValue(Integer.toString(y));
+            pz.setValue(Integer.toString(z));
+            facing.setValue(source.facing);
+            stage.setValue(Integer.toString(source.stage));
+            addPart();
+            syncMessage = "Копия детали добавлена рядом с оригиналом.";
+            return;
+        }
+        syncMessage = "Рядом нет свободной клетки для копии.";
+    }
+
+    private void rotateSelected(int direction) {
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
+            syncMessage = "Выбери деталь для поворота.";
+            return;
+        }
+        PreviewPart part = preview.get(selected);
+        String[] horizontal = {"north", "east", "south", "west"};
+        int current = java.util.Arrays.asList(horizontal).indexOf(part.facing);
+        if (current < 0) current = 0;
+        String next = horizontal[Math.floorMod(current + direction, horizontal.length)];
+        facing.setValue(next);
+        setFacing();
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (getFocused() instanceof EditBox || catalogOpen || listOpen) {
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+        int step = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? 5 : 1;
+        switch (keyCode) {
+            case GLFW.GLFW_KEY_LEFT -> moveSelectedBy(-step, 0, 0);
+            case GLFW.GLFW_KEY_RIGHT -> moveSelectedBy(step, 0, 0);
+            case GLFW.GLFW_KEY_UP -> moveSelectedBy(0, 0, -step);
+            case GLFW.GLFW_KEY_DOWN -> moveSelectedBy(0, 0, step);
+            case GLFW.GLFW_KEY_PAGE_UP -> moveSelectedBy(0, step, 0);
+            case GLFW.GLFW_KEY_PAGE_DOWN -> moveSelectedBy(0, -step, 0);
+            case GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_BACKSPACE -> removeSelected();
+            case GLFW.GLFW_KEY_D -> duplicateSelected();
+            case GLFW.GLFW_KEY_Q -> rotateSelected(-1);
+            case GLFW.GLFW_KEY_E -> rotateSelected(1);
+            default -> {
+                if (keyCode >= GLFW.GLFW_KEY_0 && keyCode <= GLFW.GLFW_KEY_7
+                        && selected >= 0 && selected < preview.size()) {
+                    stage.setValue(Integer.toString(keyCode - GLFW.GLFW_KEY_0));
+                    setStage();
+                } else {
+                    return super.keyPressed(keyCode, scanCode, modifiers);
+                }
+            }
+        }
+        return true;
     }
 
     @Override
@@ -286,8 +382,10 @@ public final class VehicleAssemblyScreen extends Screen {
         drawRocket(g);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
-        g.drawString(font, "ЛКМ по детали — выбрать · зажать и вести — вращать · колесо — масштаб",
-                viewLeft + 8, viewBottom - 16, MUTED, false);
+        g.drawString(font, fitOverlayText("ЛКМ выбрать · в режиме перемещения зажать и вести · колесо: масштаб",
+                viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
+        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E поворот",
+                viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
 
         g.fill(left + 658, top + 46, left + 852, top + 474, PANEL_2);
         g.drawString(font, "ДЕТАЛИ / СВОЙСТВА", left + 666, top + 50, ACCENT, false);
@@ -855,11 +953,11 @@ public final class VehicleAssemblyScreen extends Screen {
             dragging = false;
             if (draggingPart && selected >= 0 && selected < preview.size()) {
                 PreviewPart p = preview.get(selected);
-                if (requireBlueprint()) {
+                if (requireBlueprint() && (p.originalX != p.x || p.originalY != p.y || p.originalZ != p.z)) {
                     send("orbital blueprint move " + id() + " " + p.originalX + " " + p.originalY + " " + p.originalZ
                             + " " + p.x + " " + p.y + " " + p.z);
+                    p.commitDragOrigin();
                 }
-                p.commitDragOrigin();
             }
             draggingPart = false;
         }
