@@ -2368,7 +2368,8 @@ public final class VehicleAssemblyScreen extends Screen {
                     : snapshot.message();
             return;
         }
-        final boolean historyRestore = snapshot.message().startsWith("История редактора:");
+        final boolean historyRestore = snapshot.message().startsWith("История редактора:")
+                || snapshot.message().startsWith("Настройки компонента:");
         screen.preview.clear();
         screen.multiSelection.clear();
         screen.newPartRollDegrees = 0;

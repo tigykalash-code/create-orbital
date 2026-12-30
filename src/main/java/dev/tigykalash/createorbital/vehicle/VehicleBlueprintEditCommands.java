@@ -333,19 +333,19 @@ public final class VehicleBlueprintEditCommands {
     private static int thrustLimit(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         final int percent = getInteger(context, "percent");
         return edit(context, blueprint -> VehicleBlueprintEditor.setThrustLimit(
-                blueprint, position(context), percent), "Ограничение тяги установлено: " + percent + "%.");
+                blueprint, position(context), percent), "Настройки компонента: предел тяги установлен на " + percent + "%.");
     }
 
     private static int fuelFill(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         final int percent = getInteger(context, "percent");
         return edit(context, blueprint -> VehicleBlueprintEditor.setFuelFill(
-                blueprint, position(context), percent), "Начальное заполнение бака установлено: " + percent + "%.");
+                blueprint, position(context), percent), "Настройки компонента: заполнение бака установлено на " + percent + "%.");
     }
 
     private static int separationDelay(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         final int ticks = getInteger(context, "ticks");
         return edit(context, blueprint -> VehicleBlueprintEditor.setSeparationDelay(
-                blueprint, position(context), ticks), "Задержка разделения установлена: " + ticks + " тиков.");
+                blueprint, position(context), ticks), "Настройки компонента: задержка разделения установлена на " + ticks + " тиков.");
     }
 
     private static int stage(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
