@@ -1037,7 +1037,6 @@ public final class VehicleAssemblyScreen extends Screen {
         return super.charTyped(codePoint, modifiers);
     }
 
-    @Override
     private List<dev.tigykalash.createorbital.vehicle.VehicleBlueprintStageAnalyzer.StageSummary>
             analyzePreviewStages() {
         final List<dev.tigykalash.createorbital.vehicle.VehicleBlueprint.PartPlacement> placements =
@@ -1073,6 +1072,7 @@ public final class VehicleAssemblyScreen extends Screen {
         return Long.toString(Math.round(value));
     }
 
+    @Override
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         g.fill(0, 0, width, height, BG);
         int left = Math.max(8, (width - 860) / 2), top = Math.max(8, (height - 500) / 2);
