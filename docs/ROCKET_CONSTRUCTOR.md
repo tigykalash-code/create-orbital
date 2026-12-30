@@ -47,3 +47,12 @@ Viewport пока рисует схематичные изометрически
 - Parts occupying the same X/Y/Z coordinate are highlighted in red as an overlap warning.
 - Camera rotation remains available when move mode is disabled.
 - This remains a schematic viewport: actual Blockbench mesh rendering is not yet implemented.
+
+
+## Dev.15 — Blockbench geometry in the VAB viewport
+
+- Approved geometry is now loaded from the original Blockbench source assets at runtime.
+- The command capsule, stage separator and payload fairing render their individual cuboid elements in the isometric viewport instead of a single generic placeholder.
+- Component placement, camera rotation, zoom, selection, stage tint and move mode remain available.
+- The model files are geometry-only and intentionally contain no raster textures. The viewport currently draws their mesh edges; textured shaded rendering and more component mappings are later tasks.
+- Unknown component IDs continue to use the simple fallback schematic.

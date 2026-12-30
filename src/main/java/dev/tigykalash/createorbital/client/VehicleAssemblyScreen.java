@@ -205,11 +205,11 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "ЧЕРТЁЖ СЕРВЕРА", left + 14, top + 202, ACCENT, false);
         g.drawString(font, "UUID вставляется вручную из чата", left + 14, top + 222, MUTED, false);
         g.drawString(font, "Сервер сохраняет каждое изменение", left + 14, top + 244, MUTED, false);
-        g.drawString(font, "Важно: предпросмотр показывает детали,", left + 14, top + 282, MUTED, false);
-        g.drawString(font, "добавленные в текущем сеансе GUI.", left + 14, top + 298, MUTED, false);
-        g.drawString(font, "Красный контур = совпадают координаты.", left + 14, top + 314, MUTED, false);
+        g.drawString(font, "Геометрия: модели Blockbench из файлов,", left + 14, top + 282, MUTED, false);
+        g.drawString(font, "если для компонента есть модель.", left + 14, top + 298, MUTED, false);
+        g.drawString(font, "Красный контур = совпали координаты.", left + 14, top + 314, MUTED, false);
         g.drawString(font, syncMessage, left + 14, top + 460, MUTED, false);
-        g.drawString(font, "Dev 14 · drag placement + collision hints", left + 14, top + 478, MUTED, false);
+        g.drawString(font, "Dev 15 · Blockbench geometry preview", left + 14, top + 478, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -226,18 +226,54 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private void drawRocket(GuiGraphics g) {
         for (int i = 0; i < preview.size(); i++) {
-            PreviewPart p = preview.get(i);
-            double[] center = project(p.x, p.y, p.z);
-            int x = (int) center[0], y = (int) center[1];
-            int color = collides(p, i) ? 0xFFFF5B62 : i == selected ? 0xFFFFD36A : stageColor(p.stage);
-            int half = p.name.contains("tank") ? 10 : p.name.contains("thruster") ? 8 : 9;
-            int height = p.name.contains("command") ? 17 : p.name.contains("fairing") ? 15 : 12;
-            drawBox(g, x, y, half, height, color);
-            if (p.name.contains("command")) {
-                line(g, x - half, y - height, x, y - height - 12, color);
-                line(g, x, y - height - 12, x + half, y - height, color);
+            PreviewPart part = preview.get(i);
+            int color = collides(part, i) ? 0xFFFF5B62
+                    : i == selected ? 0xFFFFD36A : stageColor(part.stage);
+            List<BlockbenchPreviewLibrary.Cuboid> mesh = BlockbenchPreviewLibrary.modelFor(part.name);
+            if (mesh.isEmpty()) {
+                double[] center = project(part.x, part.y, part.z);
+                int half = part.name.contains("tank") ? 10 : part.name.contains("thruster") ? 8 : 9;
+                int height = part.name.contains("command") ? 17 : part.name.contains("fairing") ? 15 : 12;
+                drawBox(g, (int) center[0], (int) center[1], half, height, color);
+            } else {
+                for (BlockbenchPreviewLibrary.Cuboid cuboid : mesh) {
+                    drawModelCuboid(g, part, cuboid, color);
+                }
             }
-            if (i == selected) g.drawString(font, p.name, x + 12, y - height, 0xFFFFFFFF, false);
+            double[] label = project(part.x, part.y + 1.2, part.z);
+            if (i == selected) {
+                g.drawString(font, part.name, (int) label[0] + 10, (int) label[1], 0xFFFFFFFF, false);
+            }
+        }
+    }
+
+    private void drawModelCuboid(GuiGraphics g, PreviewPart part,
+                                 BlockbenchPreviewLibrary.Cuboid cuboid, int color) {
+        double[][] corners = new double[8][3];
+        double[][] local = {
+                {cuboid.minX(), cuboid.minY(), cuboid.minZ()},
+                {cuboid.maxX(), cuboid.minY(), cuboid.minZ()},
+                {cuboid.maxX(), cuboid.maxY(), cuboid.minZ()},
+                {cuboid.minX(), cuboid.maxY(), cuboid.minZ()},
+                {cuboid.minX(), cuboid.minY(), cuboid.maxZ()},
+                {cuboid.maxX(), cuboid.minY(), cuboid.maxZ()},
+                {cuboid.maxX(), cuboid.maxY(), cuboid.maxZ()},
+                {cuboid.minX(), cuboid.maxY(), cuboid.maxZ()}
+        };
+        int[][] edges = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        for (int i = 0; i < local.length; i++) {
+            double lx = (local[i][0] - 8.0) / 16.0;
+            double ly = local[i][1] / 16.0;
+            double lz = (local[i][2] - 8.0) / 16.0;
+            double rx = lx, rz = lz;
+            if ("north".equals(part.facing)) { rx = -lz; rz = lx; }
+            else if ("south".equals(part.facing)) { rx = lz; rz = -lx; }
+            else if ("west".equals(part.facing)) { rx = -lx; rz = -lz; }
+            corners[i] = project(part.x + rx, part.y + ly, part.z + rz);
+        }
+        for (int[] edge : edges) {
+            line(g, (int) corners[edge[0]][0], (int) corners[edge[0]][1],
+                    (int) corners[edge[1]][0], (int) corners[edge[1]][1], color);
         }
     }
 
