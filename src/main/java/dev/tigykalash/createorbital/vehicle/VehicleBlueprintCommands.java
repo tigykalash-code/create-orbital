@@ -61,7 +61,9 @@ public final class VehicleBlueprintCommands {
                 .then(Commands.literal("stages")
                         .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::stages)))
                 .then(Commands.literal("structure")
-                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::structure)));
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::structure)))
+                .then(Commands.literal("connections")
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::connections)));
 
         event.getDispatcher().register(Commands.literal("orbital")
                 .then(Commands.literal("parts").executes(VehicleBlueprintCommands::listParts))
@@ -385,6 +387,59 @@ public final class VehicleBlueprintCommands {
                 false
         );
         return report.connectedGroupCount();
+    }
+
+    private static int connections(final CommandContext<CommandSourceStack> context)
+            throws CommandSyntaxException {
+        final ServerPlayer player = context.getSource().getPlayerOrException();
+        final UUID id = parseId(context);
+        if (id == null) {
+            context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
+            return 0;
+        }
+        final VehicleBlueprintRegistry.BlueprintRecord record = getOwnedRecord(player, id);
+        if (record == null) {
+            context.getSource().sendFailure(Component.literal(
+                    "Чертёж не найден или принадлежит другому игроку."));
+            return 0;
+        }
+
+        final VehicleBlueprintConnectionAnalyzer.Report report =
+                VehicleBlueprintConnectionAnalyzer.analyze(record.blueprint());
+        context.getSource().sendSuccess(() -> Component.literal(
+                "Проверка стыков «" + record.blueprint().name() + "»: "
+                        + report.structuralConnectionCount() + " структурных соединений, "
+                        + report.propellantConnectionCount() + " топливных интерфейсов, "
+                        + report.connectedGroupCount() + " групп, "
+                        + report.unmatchedContacts().size() + " несовпадающих контактов."),
+                false);
+
+        for (final VehicleBlueprintConnectionAnalyzer.UnmatchedContact contact
+                : report.unmatchedContacts().stream().limit(12).toList()) {
+            final VehicleBlueprint.PartPlacement first =
+                    record.blueprint().parts().get(contact.firstPartIndex());
+            final VehicleBlueprint.PartPlacement second =
+                    record.blueprint().parts().get(contact.secondPartIndex());
+            context.getSource().sendFailure(Component.literal(
+                    "Нет общего структурного стыка: " + first.componentId()
+                            + " " + first.localPosition() + " (" + contact.directionFromFirst() + ") ↔ "
+                            + second.componentId() + " " + second.localPosition() + "."));
+        }
+        if (report.unmatchedContacts().size() > 12) {
+            context.getSource().sendSuccess(() -> Component.literal(
+                    "И ещё " + (report.unmatchedContacts().size() - 12)
+                            + " несовпадающих контактов; подробности доступны в отчёте редактора."),
+                    false);
+        }
+        if (report.duplicatePositionCount() > 0) {
+            context.getSource().sendFailure(Component.literal(
+                    "Занято несколько одинаковых координат: " + report.duplicatePositionCount() + "."));
+        }
+        context.getSource().sendSuccess(() -> Component.literal(
+                "Порты — логическая модель конструктора на сетке 1×1; реальные формы блоков "
+                        + "и возможности физической сборки здесь пока не проверяются."),
+                false);
+        return report.structuralConnectionCount();
     }
 
     private static VehicleBlueprintRegistry.BlueprintRecord getOwnedRecord(

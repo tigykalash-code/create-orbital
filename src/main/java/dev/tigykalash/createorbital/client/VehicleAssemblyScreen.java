@@ -2117,9 +2117,33 @@ public final class VehicleAssemblyScreen extends Screen {
         if (stages.size() > 1 && separatorCount == 0) {
             addValidationWarning("Нет разделителя ступеней");
         }
-        int connectedGroups = countConnectedGroups();
-        if (connectedGroups > 1) {
-            addValidationWarning("Конструкция разорвана: групп " + connectedGroups);
+        final VehicleBlueprintConnectionAnalyzer.Report connectionReport =
+                VehicleBlueprintConnectionAnalyzer.analyze(preview.stream()
+                        .map(part -> new dev.tigykalash.createorbital.vehicle.VehicleBlueprint.PartPlacement(
+                                dev.tigykalash.createorbital.vehicle.ComponentId.parse(componentIdFor(part.name)),
+                                new dev.tigykalash.createorbital.vehicle.BlueprintPosition(part.x, part.y, part.z),
+                                dev.tigykalash.createorbital.vehicle.VehicleFacing.valueOf(
+                                        part.facing.toUpperCase(java.util.Locale.ROOT)),
+                                part.stage,
+                                part.rollDegrees))
+                        .toList());
+        if (connectionReport.duplicatePositionCount() > 0) {
+            addValidationError("Повторяющиеся координаты: " + connectionReport.duplicatePositionCount());
+        }
+        if (!connectionReport.unmatchedContacts().isEmpty()) {
+            addValidationWarning("Соседние детали без общего стыка: "
+                    + connectionReport.unmatchedContacts().size());
+        }
+        if (connectionReport.connectedGroupCount() > 1) {
+            addValidationWarning("Нет единой конструкции: групп "
+                    + connectionReport.connectedGroupCount());
+        }
+        validationMessages.add("Стыки: " + connectionReport.structuralConnectionCount()
+                + " структурных · " + connectionReport.propellantConnectionCount() + " топливных");
+        if (preview.stream().anyMatch(part -> isTank(part.name))
+                && preview.stream().anyMatch(part -> isEngine(part.name))
+                && connectionReport.propellantConnectionCount() == 0) {
+            addValidationWarning("Нет совместимого топливного интерфейса бак↔двигатель");
         }
         if (validationMessages.isEmpty()) {
             validationMessages.add("Проверка не нашла проблем");
