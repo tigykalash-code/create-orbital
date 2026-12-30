@@ -109,16 +109,22 @@ public final class BlueprintSyncPayload {
             return;
         }
 
-        final UUID blueprintId;
-        try {
-            blueprintId = UUID.fromString(request.blueprintId());
-        } catch (IllegalArgumentException exception) {
-            PacketDistributor.sendToPlayer(player, new Snapshot(request.blueprintId(), "", List.of()));
-            return;
+        VehicleBlueprintSavedData savedData = VehicleBlueprintSavedData.get(player.serverLevel());
+        VehicleBlueprintRegistry.BlueprintRecord record;
+        if (request.blueprintId().isBlank()) {
+            // Empty ID means "load my most recently updated blueprint".
+            record = savedData.listOwnedBy(player.getUUID()).stream().findFirst().orElse(null);
+        } else {
+            final UUID blueprintId;
+            try {
+                blueprintId = UUID.fromString(request.blueprintId());
+            } catch (IllegalArgumentException exception) {
+                PacketDistributor.sendToPlayer(player, new Snapshot(request.blueprintId(), "", List.of()));
+                return;
+            }
+            record = savedData.find(blueprintId).orElse(null);
         }
 
-        VehicleBlueprintRegistry.BlueprintRecord record =
-                VehicleBlueprintSavedData.get(player.serverLevel()).find(blueprintId).orElse(null);
         if (record == null || !record.ownerId().equals(player.getUUID())) {
             PacketDistributor.sendToPlayer(player, new Snapshot(request.blueprintId(), "", List.of()));
             return;
