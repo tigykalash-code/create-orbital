@@ -119,7 +119,7 @@ class VehicleBlueprintEditorTest {
         assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.mirrorGroup(
                 collision, List.of(pivot, new BlueprintPosition(1, 0, 0)), pivot, "x"));
         assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.mirrorGroup(
-                collision, List.of(new BlueprintPosition(1, 0, 0)), new BlueprintPosition(1, 0, 0), "x"));
+                collision, List.of(new BlueprintPosition(1, 0, 0)), pivot, "x"));
         assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.mirrorGroup(
                 collision, List.of(pivot), pivot, "y"));
 
