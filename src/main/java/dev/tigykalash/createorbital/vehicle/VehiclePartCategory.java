@@ -8,6 +8,7 @@ public enum VehiclePartCategory {
     STRUCTURE,
     FUEL_TANK,
     ENGINE,
+    ATTITUDE_CONTROL,
     DECOUPLER,
     PAYLOAD,
     LANDING_GEAR

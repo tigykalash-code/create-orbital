@@ -5,8 +5,9 @@ import java.util.Objects;
 /**
  * Static gameplay properties of a buildable vehicle component.
  *
- * Mass and fuel capacity use mod-defined game units; they are not real-world
- * engineering specifications.
+ * Mass and fixed fuel capacity use mod-defined game units, not real-world
+ * engineering specifications. An external FUEL_TANK may use capacity 0 to
+ * indicate that its capacity is read dynamically from a fluid capability.
  */
 public record VehiclePartDefinition(
         ComponentId id,
@@ -24,11 +25,12 @@ public record VehiclePartDefinition(
         if (fuelCapacityUnits < 0) {
             throw new IllegalArgumentException("Fuel capacity cannot be negative.");
         }
-        if (category == VehiclePartCategory.FUEL_TANK && fuelCapacityUnits == 0) {
-            throw new IllegalArgumentException("A fuel tank must have a positive capacity.");
-        }
         if (category != VehiclePartCategory.FUEL_TANK && fuelCapacityUnits != 0) {
             throw new IllegalArgumentException("Only fuel-tank components can define fuel capacity.");
         }
+    }
+
+    public boolean hasDynamicFuelCapacity() {
+        return category == VehiclePartCategory.FUEL_TANK && fuelCapacityUnits == 0;
     }
 }

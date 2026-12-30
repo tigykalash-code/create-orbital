@@ -4,6 +4,8 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.NeoForge;
@@ -20,7 +22,7 @@ import static com.mojang.brigadier.arguments.StringArgumentType.getString;
 import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
 import static com.mojang.brigadier.arguments.StringArgumentType.word;
 
-/** Temporary command interface for testing the server-side blueprint workflow. */
+/** Temporary command interface for testing the server-side blueprint workflow and external capabilities. */
 public final class VehicleBlueprintCommands {
     private VehicleBlueprintCommands() {
     }
@@ -54,23 +56,63 @@ public final class VehicleBlueprintCommands {
 
         event.getDispatcher().register(Commands.literal("orbital")
                 .then(Commands.literal("parts").executes(VehicleBlueprintCommands::listParts))
+                .then(Commands.literal("tank")
+                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                .executes(VehicleBlueprintCommands::inspectTank)))
                 .then(blueprintCommands));
     }
 
     private static int listParts(final CommandContext<CommandSourceStack> context) {
         context.getSource().sendSuccess(() -> Component.literal("Каталог деталей Create: Orbital:"), false);
         for (final VehiclePartDefinition definition : VehiclePartCatalog.sortedDefinitions()) {
+            final String fuelText = definition.category() == VehiclePartCategory.FUEL_TANK
+                    ? (definition.hasDynamicFuelCapacity()
+                            ? " | ёмкость: считывается из бака"
+                            : " | топливо: " + definition.fuelCapacityUnits())
+                    : "";
             context.getSource().sendSuccess(
-                    () -> Component.literal(definition.id().path()
+                    () -> Component.literal(definition.id()
                             + " | " + definition.category()
                             + " | масса: " + definition.dryMassUnits()
-                            + (definition.fuelCapacityUnits() > 0
-                                    ? " | топливо: " + definition.fuelCapacityUnits()
-                                    : "")),
+                            + fuelText),
                     false
             );
         }
+        context.getSource().sendSuccess(
+                () -> Component.literal("Внешние блоки используют свои модели и текстуры; Orbital не создаёт им копии."),
+                false
+        );
         return VehiclePartCatalog.definitions().size();
+    }
+
+    private static int inspectTank(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final ServerPlayer player = context.getSource().getPlayerOrException();
+        final BlockPos position = BlockPosArgument.getLoadedBlockPos(context, "pos");
+        final var snapshot = FluidTankCapabilityReader.read(player.level(), position, null);
+        if (snapshot.isEmpty()) {
+            context.getSource().sendFailure(Component.literal(
+                    "По этой позиции не найден доступный FluidHandler. Проверь, что бак загружен и имеет Fluid capability."
+            ));
+            return 0;
+        }
+
+        final FluidSourceSnapshot fluidSource = snapshot.orElseThrow();
+        context.getSource().sendSuccess(
+                () -> Component.literal("Жидкостная система на " + position.toShortString()
+                        + ": " + fluidSource.totalAmountMb() + " / "
+                        + fluidSource.totalCapacityMb() + " mB; отсеков: "
+                        + fluidSource.compartments().size()),
+                false
+        );
+        for (final FluidSourceSnapshot.TankCompartment compartment : fluidSource.compartments()) {
+            final String fluidName = compartment.isEmpty() ? "пусто" : compartment.fluidId();
+            context.getSource().sendSuccess(
+                    () -> Component.literal(fluidName + " — " + compartment.amountMb()
+                            + " / " + compartment.capacityMb() + " mB"),
+                    false
+            );
+        }
+        return 1;
     }
 
     private static int create(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
@@ -141,8 +183,8 @@ public final class VehicleBlueprintCommands {
                 () -> Component.literal("Чертёж: " + record.blueprint().name()
                         + " | Деталей: " + record.blueprint().parts().size()
                         + " | Сухая масса: " + report.dryMassUnits()
-                        + " | Вместимость топлива: " + report.fuelCapacityUnits()
-                        + " | ID: " + record.blueprint().id()),
+                        + " | Статическая ёмкость топлива: " + report.fuelCapacityUnits()
+                        + " | Внешние баки читаются отдельно | ID: " + record.blueprint().id()),
                 false
         );
         return 1;
@@ -163,24 +205,24 @@ public final class VehicleBlueprintCommands {
             return 0;
         }
 
-        final ComponentId componentId;
+        final VehiclePartDefinition definition = VehiclePartCatalog.findByAlias(getString(context, "component"))
+                .orElse(null);
         final VehicleFacing facing;
         try {
-            componentId = ComponentId.parse("create_orbital:" + getString(context, "component"));
             facing = VehicleFacing.valueOf(getString(context, "facing").toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException exception) {
-            context.getSource().sendFailure(Component.literal("Неизвестная деталь или направление. Используй /orbital parts."));
+            context.getSource().sendFailure(Component.literal("Неизвестное направление. Используй north/south/east/west/up/down."));
             return 0;
         }
 
-        if (VehiclePartCatalog.find(componentId).isEmpty()) {
-            context.getSource().sendFailure(Component.literal("Этой детали нет в каталоге. Используй /orbital parts."));
+        if (definition == null) {
+            context.getSource().sendFailure(Component.literal("Неизвестная деталь. Используй /orbital parts для списка коротких имён."));
             return 0;
         }
 
         final List<VehicleBlueprint.PartPlacement> updatedParts = new ArrayList<>(record.blueprint().parts());
         updatedParts.add(new VehicleBlueprint.PartPlacement(
-                componentId,
+                definition.id(),
                 new BlueprintPosition(
                         getInteger(context, "x"),
                         getInteger(context, "y"),
@@ -202,7 +244,7 @@ public final class VehicleBlueprintCommands {
         }
 
         context.getSource().sendSuccess(
-                () -> Component.literal("Добавлена " + componentId.path()
+                () -> Component.literal("Добавлена " + definition.id()
                         + " в чертёж " + updated.name()
                         + " на координаты " + getInteger(context, "x") + ", "
                         + getInteger(context, "y") + ", " + getInteger(context, "z")
@@ -232,7 +274,8 @@ public final class VehicleBlueprintCommands {
                         + " Деталей: " + report.partCount()
                         + "; ступеней: " + report.stageCount()
                         + "; сухая масса: " + report.dryMassUnits()
-                        + "; топливо: " + report.fuelCapacityUnits()),
+                        + "; статическая ёмкость: " + report.fuelCapacityUnits()
+                        + "; внешние баки читаются через /orbital tank <x y z>."),
                 false
         );
         for (final String error : report.errors()) {

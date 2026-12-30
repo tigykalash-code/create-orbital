@@ -1,61 +1,63 @@
 # Каталог и команды ракетных компонентов
 
-Текущий прототип: 0.1.0-dev.6.
+Текущий прототип: 0.1.0-dev.7.
 
 ## Важное уточнение
 
-В первом тестовом каталоге использовались логические записи `fuel_tank` и `engine` только для проверки расчётов. Это не означает, что финальная версия будет содержать собственные блоки-дубликаты.
+Каталог разделяет собственные Orbital-компоненты и внешние блоки. Внешние блоки сохраняются в чертеже по их полному registry ID и используют свои штатные модели/текстуры — мы их не копируем.
 
-Новая интеграционная схема:
+## Внешние компоненты из текущей сборки
 
-- Create Fluid Tank (`create:fluid_tank`) — стандартное жидкостное хранилище.
-- Create pipes, pumps и valves — подача топлива.
-- Create Propulsion: Simulated — жидкостные, векторные, RCS, ионные и твердотопливные двигатели.
-- Create Crafts & Additions — готовая FE-инфраструктура.
-- Create Diesel Generators — существующее производство совместимых топлив.
-- Create casings и Copycats+ — строительная оболочка ракеты.
+| Короткое имя команды | Registry ID | Роль |
+|---|---|---|
+| `create_fluid_tank` | `create:fluid_tank` | Жидкостный бак Create |
+| `propulsion_fluid_tank` | `createpropulsion:platinum_fluid_tank` | Бак Propulsion |
+| `propulsion_fluid_vessel` | `createpropulsion:platinum_fluid_vessel` | Резервуар Propulsion |
+| `propulsion_thruster` | `createpropulsion:thruster` | Жидкостный двигатель |
+| `propulsion_vector_thruster` | `createpropulsion:vector_thruster` | Векторный двигатель |
+| `propulsion_liquid_vector_thruster` | `createpropulsion:liquid_vector_thruster` | Жидкостный векторный двигатель |
+| `propulsion_ion_thruster` | `createpropulsion:ion_thruster` | Ионный двигатель |
+| `propulsion_solid_fuel_thruster` | `createpropulsion:solid_fuel_thruster` | Твердотопливный двигатель |
+| `propulsion_rcs_thruster` | `createpropulsion:rcs_thruster` | Система ориентации |
+| `propulsion_single_rcs_thruster` | `createpropulsion:single_rcs_thruster` | Малый RCS |
 
-Ёмкость Create Tank будет считываться из FluidHandler capability, а не задаваться фиксированным числом: на неё влияют размер резервуара и конфигурация Create.
+Внешние резервуары имеют динамическую ёмкость: значение запрашивается из FluidHandler capability. В каталоге для них не задаётся выдуманный фиксированный объём. Propulsion RCS помечается как система ориентации, а не как основной двигатель.
 
-## Планируемые собственные компоненты
+## Собственные Orbital-компоненты
 
-| Компонент | План |
+| Короткое имя | Роль |
 |---|---|
 | `command_module` | Своя кабина, дисплеи, приборы и полётный компьютер |
-| `structural_fuselage` | Логическая роль для корпуса; физически можно использовать Create casings, Copycats+ и обычные блоки |
-| `decoupler` | Собственный блок, если отдельная механика ступеней не покрывается существующими системами |
-| `payload_bay` | Специализированный модуль полезной нагрузки, если он нужен для игровых миссий |
-| `landing_gear` | После проверки блоков Aeronautics/Offroad |
+| `structural_fuselage` | Логическая роль корпуса; физически можно использовать Create casings, Copycats+ и обычные блоки |
+| `decoupler` | Собственный блок, если механика отделения не покрывается штатной системой |
+| `payload_bay` | Специализированный модуль полезной нагрузки |
+| `landing_gear` | Собственные опоры после проверки блоков Aeronautics |
 
-## Внешние компоненты
+## Как работает считывание жидкости
 
-| Компонент | Источник |
-|---|---|
-| Топливное хранилище | Create Fluid Tank |
-| Трубы, насосы, клапаны | Create |
-| Жидкостные и векторные двигатели | Create Propulsion: Simulated |
-| Ионные двигатели | Create Propulsion: Simulated + Forge Energy |
-| RCS | Create Propulsion: Simulated |
-| Твердотопливные ускорители | Create Propulsion: Simulated |
-| Аккумуляторы, провода, моторы, alternator | Create Crafts & Additions |
-| Топливное производство | Create Diesel Generators |
-| Обшивка и декор | Create, Copycats+ и другие строительные блоки |
+Orbital использует универсальную NeoForge `Capabilities.FluidHandler.BLOCK`, а не внутренние классы Create/Propulsion. Один вызов считывает capability по одной позиции блока и получает список отсеков, Fluid ID, текущий объём и вместимость.
 
-Внешние registry IDs и API повторно сверяются с точными установленными версиями до прямого подключения кода.
+У многоблочного Create Tank capability контроллера уже отражает общую ёмкость резервуара. Поэтому один и тот же многоблочный бак нужно включать в расчёт один раз — не суммировать каждую его секцию.
 
-## Команды текущего прототипа
+Для проверки в игре доступна команда:
+
+`/orbital tank <x> <y> <z>`
+
+Она выводит жидкости, объём и вместимость FluidHandler по выбранной загруженной позиции.
+
+## Команды чертежей
 
 - `/orbital parts` — показать доступные компоненты.
 - `/orbital blueprint create <name>` — создать чертёж.
 - `/orbital blueprint list` — вывести свои чертежи.
 - `/orbital blueprint info <uuid>` — посмотреть состав и расчёты чертежа.
-- `/orbital blueprint add <uuid> <component> <x> <y> <z> <facing> <stage>` — добавить деталь в чертёж.
+- `/orbital blueprint add <uuid> <component> <x> <y> <z> <facing> <stage>` — добавить компонент по короткому имени из каталога.
 - `/orbital blueprint validate <uuid>` — проверить чертёж.
 - `/orbital blueprint delete <uuid>` — удалить свой чертёж.
 
 Направления: `north`, `south`, `east`, `west`, `up`, `down`.
-Команды пока используют упрощённый каталог Dev.6. Следующее изменение разделит собственные Orbital-компоненты и внешние block IDs.
+Команды пока являются прототипом редактора. Графический ангар, визуальное размещение и физическая сборка через Physical Assembler будут сделаны отдельно.
 
 ## Модели и текстуры
 
-Собственная командная кабина получит отдельную Blockbench-модель и текстуры. Её геометрия будет показана пользователю до добавления в мод. Для блоков Create/Propulsion используем штатные модели и текстуры, не копируя их в Orbital.
+Собственная командная кабина получит отдельную Blockbench-модель и оригинальные текстуры. Её геометрия будет показана пользователю до добавления в мод. Внешние блоки Create и Propulsion используют штатные модели и текстуры.

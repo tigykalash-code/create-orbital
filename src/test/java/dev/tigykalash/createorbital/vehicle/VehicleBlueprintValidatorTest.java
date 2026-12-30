@@ -43,6 +43,26 @@ class VehicleBlueprintValidatorTest {
     }
 
     @Test
+    void recognizesCreateTankAndPropulsionThrusterAsExternalParts() {
+        final VehicleBlueprint blueprint = new VehicleBlueprint(
+                UUID.randomUUID(),
+                "Create fuel rocket",
+                List.of(
+                        new PartPlacement(VehiclePartCatalog.COMMAND_MODULE, new BlueprintPosition(0, 0, 0), VehicleFacing.UP, 0),
+                        new PartPlacement(VehiclePartCatalog.CREATE_FLUID_TANK, new BlueprintPosition(0, 1, 0), VehicleFacing.UP, 0),
+                        new PartPlacement(VehiclePartCatalog.PROPULSION_THRUSTER, new BlueprintPosition(0, -1, 0), VehicleFacing.DOWN, 0),
+                        new PartPlacement(VehiclePartCatalog.PROPULSION_RCS_THRUSTER, new BlueprintPosition(1, 0, 0), VehicleFacing.EAST, 0)
+                )
+        );
+
+        final Report report = VehicleBlueprintValidator.validate(blueprint, VehiclePartCatalog.definitions());
+
+        assertTrue(report.valid(), report.errors().toString());
+        assertEquals(0L, report.fuelCapacityUnits(),
+                "External tank capacity is read dynamically after the rocket is assembled.");
+    }
+
+    @Test
     void reportsMissingEngine() {
         final VehicleBlueprint blueprint = new VehicleBlueprint(
                 UUID.randomUUID(),

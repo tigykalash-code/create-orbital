@@ -108,3 +108,19 @@ Source references:
 - [Create block registrations](https://github.com/Creators-of-Create/Create/blob/mc1.21.1/dev/src/main/java/com/simibubi/create/AllBlocks.java)
 - [Propulsion source and fuel datapack schema](https://github.com/Propulsion-Team/create-propulsion-simulated)
 - [C&A content](https://modrinth.com/mod/createaddition)
+
+
+## Проверено по исходникам блоков
+
+- Create `create:fluid_tank` регистрирует `Capabilities.FluidHandler.BLOCK` для FluidTankBlockEntity. Capability возвращает handler контроллера многоблочного бака; объём зависит от размера и настроек Create.
+- Create Propulsion регистрирует жидкостный, векторный, жидкостный векторный, ионный, RCS, single-RCS и твердотопливный thrusters, а также `platinum_fluid_tank` и `platinum_fluid_vessel`.
+- Блоки Propulsion используют собственный Sable force adapter. Create: Orbital не применяет дополнительную силу к тем же двигателям.
+- Dev.7 читает резервуары через общий NeoForge FluidHandler, поэтому код не линкуется напрямую с optional-классами Create или Propulsion.
+
+Исходники, сверенные для модели capability/registry:
+- [Create FluidTankBlockEntity](https://github.com/Creators-of-Create/Create/blob/mc1.21.1/dev/src/main/java/com/simibubi/create/content/fluids/tank/FluidTankBlockEntity.java)
+- [Create AllBlocks registration](https://github.com/Creators-of-Create/Create/blob/mc1.21.1/dev/src/main/java/com/simibubi/create/AllBlocks.java)
+- [PropulsionBlocks registry](https://github.com/Propulsion-Team/create-propulsion-simulated/blob/main/src/main/java/dev/propulsionteam/propulsionsimulated/registries/PropulsionBlocks.java)
+- [Propulsion PlatinumFluidTankBlockEntity](https://github.com/Propulsion-Team/create-propulsion-simulated/blob/main/src/main/java/dev/propulsionteam/propulsionsimulated/content/platinum/PlatinumFluidTankBlockEntity.java)
+
+Эти ссылки подтверждают архитектуру и registry IDs из исходников, но не заменяют финальный runtime-тест на установленном pinned JAR и внутри Physical Assembler.

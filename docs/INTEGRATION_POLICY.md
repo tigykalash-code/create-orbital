@@ -8,7 +8,7 @@
 
 | Задача | Предпочтительный источник | Наш вклад |
 |---|---|---|
-| Жидкое топливо | Create Fluid Tank | Чтение через FluidHandler, маркировка резервуара в чертеже |
+| Жидкое топливо | Create Fluid Tank, Propulsion Platinum Tank/Vessel | Чтение через FluidHandler и включение в чертёж |
 | Подача топлива | Create pipes, pumps, valves | Проверка и индикация заправки |
 | Основная тяга | Propulsion fluid thruster | Выбор двигателя, режимы и телеметрия |
 | Векторная тяга | Propulsion vector thruster | Управление ориентацией |
@@ -20,26 +20,34 @@
 | Физическая конструкция | Aeronautics / Simulated / Sable | Идентификатор аппарата, ступени, состояние полёта |
 | Декоративная оболочка | Create casings, Copycats+ | Правила построения и проверки сборки |
 
-## Резервуары
+## Уже реализованный слой FluidHandler
 
-Create Fluid Tank регистрируется как `create:fluid_tank`. Его block entity предоставляет NeoForge FluidHandler capability. Ёмкость зависит от объёма сформированного многоблочного резервуара и конфигурации Create.
+В Dev.7 добавлен универсальный считыватель `Capabilities.FluidHandler.BLOCK`. Он не ссылается на Java-классы Create или Propulsion, поэтому optional-моды остаются необязательными для загрузки Orbital.
 
-Orbital должен:
-1. Находить FluidHandler capability по позиции блока.
-2. Получать содержимое, количество и вместимость через capability.
-3. Учитывать многоблочный резервуар один раз, не суммируя каждую секцию повторно.
-4. Не обращаться к внутренним классам Create в общем игровом коде.
-5. Проверить сохранение capability и содержимого после Physical Assembler, перемещения и перезагрузки.
+Считыватель получает:
+- число отсеков FluidHandler;
+- Fluid registry ID каждого отсека;
+- текущий объём в mB;
+- вместимость каждого отсека;
+- суммарный объём и ёмкость одного выбранного handler.
 
-Create имеет собственные movement/mounted-storage механизмы для танков, но это ещё не доказывает совместимость с путём сборки Aeronautics/Sable. Этот тест обязателен.
+Один вызов читает одну позицию. Для Create multi-block tank нужно использовать позицию controller/представителя и не суммировать остальные секции того же резервуара повторно.
+
+Команда проверки в мире: `/orbital tank <x> <y> <z>`.
+
+## Проверка конкретных блоков
+
+- Create `create:fluid_tank` регистрирует `Capabilities.FluidHandler.BLOCK` для FluidTankBlockEntity и выдаёт capability контроллера; его capacity зависит от размера multiblock и конфигурации Create.
+- Propulsion `createpropulsion:platinum_fluid_tank` и `createpropulsion:platinum_fluid_vessel` используют FluidTankBlockEntity/FluidHandler.
+- Propulsion registry в просмотренном upstream source регистрирует жидкостный, векторный, жидкостный векторный, ионный, RCS, single-RCS и твердотопливный thrusters. Их thrust остаётся под управлением Propulsion + Sable.
 
 ## Двигатели и топливо
 
 Propulsion: Simulated уже предоставляет жидкостные, векторные, RCS, ионные и твердотопливные двигатели и применяет тягу через Sable/Aeronautics. Orbital не добавляет второе ускорение той же конструкции.
 
-Жидкости для Propulsion должны быть явно объявлены в datapack под `data/<namespace>/thruster_fuels/<path>.json`. Запись содержит Fluid ID, множители тяги/расхода и при необходимости `required_mod`. Нельзя считать произвольную жидкость топливом автоматически.
+Жидкости для Propulsion должны быть явно объявлены в datapack под `data/<namespace>/thruster_fuels/<path>.json`. Неизвестная жидкость не становится топливом автоматически. Для записи может быть задан `required_mod`.
 
-Для Create Diesel Generators в Propulsion уже присутствуют профили Diesel и Biodiesel. Другие жидкости из аддонов разрешаются только после проверки их registry ID и поддержки точной версии.
+Source main является справкой по API и registry, но не автоматически равен pinned release 2.1. Прямые Java-ссылки на Propulsion пока не добавляем; каталог использует registry IDs, а топливные уровни читаются через общий NeoForge capability.
 
 ## Электричество
 
