@@ -2,7 +2,7 @@
 
 **Target:** Minecraft 1.21.1 · NeoForge 21.1.269 · Java 21
 
-This file records the exact stable mod files selected for the first integration baseline. The CI task `verifyCompatibilityArtifacts` checks that Gradle can resolve these exact published files. It does **not** claim that the full group has already passed a Minecraft client/server launch test.
+The first integration baseline is pinned to exact published files. CI resolves these exact files through Modrinth Maven and builds the mod. This does **not** claim that a combined Minecraft client/server launch test has passed yet.
 
 ## Pinned baseline
 
@@ -13,39 +13,72 @@ This file records the exact stable mod files selected for the first integration 
 | Create Aeronautics | 1.3.3+mc1.21.1 | NeoForge | `maven.modrinth:oWaK0Q19:demX2roU` |
 | Create Propulsion: Simulated | 2.1 | NeoForge | `maven.modrinth:ApkoHNO9:wejNGLcX` |
 
-## Compatibility evidence
+All four selected releases are listed for Minecraft 1.21.1 and NeoForge. Create Aeronautics requires Create 6.0.10 or newer and Sable in the `[2.0.0, 3.0.0)` range; Sable 2.0.7 is inside that range. Propulsion: Simulated 2.1 is listed as a NeoForge 1.21.1 build and its release notes state that the minimum Sable/Aeronautics requirements were lowered.
 
-- All four selected releases are published for Minecraft 1.21.1 and NeoForge.
-- Create Aeronautics' published metadata requires Create 6.0.10 or newer and Sable in the `[2.0.0, 3.0.0)` range. Sable 2.0.7 is inside that range.
-- The Aeronautics source build for 1.3.3 uses NeoForge 21.1.247 as its baseline. The project targets 21.1.269, which is newer.
-- The Sable 2.0.7 release build uses NeoForge 21.1.228 and Create 6.0.10. The project target is newer than the Sable baseline.
-- Propulsion: Simulated describes itself as the NeoForge 1.21.1 addon for the Sable + Aeronautics ecosystem. Its 2.1 release notes mention lowering the minimum Sable and Aeronautics requirements.
+## Automated verification
 
-These points make the selected versions a reasonable first test set. They do not replace an actual launch test; especially, the precise Propulsion 2.1 dependency range must be confirmed by loading the combined set.
+GitHub Actions run [52648624656](https://github.com/tigykalash-code/create-orbital/actions/runs/52648624656) completed successfully on 2026-12-30.
 
-## Integration boundaries
+The `verifyCompatibilityArtifacts` task resolved all four non-empty files:
 
-1. Sable remains the physics engine. Create: Orbital must not implement a competing block-physics simulation.
-2. Aeronautics/Simulated remains responsible for assembling and managing physical contraptions. Our adapter layer will talk to its supported assembly and contraption APIs.
-3. Propulsion: Simulated is the first candidate source for thruster behavior. We will wrap its supported propulsion integration rather than copy its implementation.
-4. Create provides machinery, rotational power, logistics, and fluid transport. Its APIs are accessed through a separate compatibility adapter.
-5. Third-party mods are **not** added to the published mod's required dependencies in this step. We first validate the development runtime, then make dependency policy explicit when the first feature actually needs it.
+- `LNytGWDc-UjX6dr61.jar` — 19,123,767 bytes
+- `T9PomCSv-vmXpTRHT.jar` — 13,035,732 bytes
+- `oWaK0Q19-demX2roU.jar` — 33,133,981 bytes
+- `ApkoHNO9-wejNGLcX.jar` — 2,185,379 bytes
 
-## Required Stage 2 tests
+The same run completed the Create: Orbital Gradle build and uploaded its development JAR. This verifies artifact availability and our build; it does not replace the live client/server smoke test below.
 
-- Resolve all four exact artifacts from the Modrinth Maven repository.
+## Source-level integration findings
+
+### Create Aeronautics / Simulated
+
+The inspected Simulated source contains `dev.simulated_team.simulated.index.SimBlockMovementChecks`, with public registration hooks:
+
+- `registerAttachedCheck(...)` lets a custom block describe whether it is attached to a neighboring block for assembly.
+- `registerAdditionalBlocks(...)` lets a custom block add connected positions to Simulated's assembly search.
+
+These are the first extension points to validate against the pinned release when adding rocket-part blocks. The intended route remains the normal Physical Assembler flow. We should not copy or call internal assembly implementation classes such as `SimAssemblyHelper`, nor subclass the Physical Assembler block entity.
+
+### Sable
+
+Sable remains the physics owner for moving block structures. Orbital gameplay code should store vehicle-specific state separately and attach it to the resulting physical structure through supported Sable/Aeronautics extension points. It must not create a second block-physics engine.
+
+### Create Propulsion: Simulated
+
+The selected 2.1 release is explicitly the NeoForge 1.21.1 port with Sable/Aeronautics support. The upstream source tree exposes a thruster system with fluid-backed fuel behavior and a Sable force adapter. That is the intended basis for in-game thrust; the mod should not independently push the physical structure with a second physics implementation.
+
+The current upstream source tree may be newer than the pinned 2.1 release. Exact class and method signatures, plus the liquid-fuel datapack schema, must be checked against the 2.1 artifact before writing an adapter or adding fuel data. Do not bind gameplay code to an unverified signature.
+
+### Optional integration detection
+
+Create: Orbital now logs whether these mod IDs are present at startup:
+
+- `create`
+- `sable`
+- `simulated`
+- `aeronautics`
+- `createpropulsion`
+
+These mods remain optional at this stage. Missing integrations are reported in the log rather than causing an intentional hard dependency failure.
+
+## Remaining Stage 2 tests
+
 - Launch a clean NeoForge 1.21.1 client with all four mods installed.
 - Launch a dedicated server with the same mod set.
-- Create and save a Sable/Aeronautics contraption; exit and reload the world.
-- Verify that propulsion blocks load and that the combined stack reports no missing or conflicting dependencies.
-- Record any API packages/classes used by the adapter before adding gameplay code.
+- Verify that the Physical Assembler can create a Sable/Aeronautics structure.
+- Save the world, exit, reload, and confirm that the structure remains intact.
+- Verify that Propulsion blocks load and their fluid tanks remain functional.
+- Confirm that the combined stack reports no missing or conflicting dependencies.
+- Record API packages/classes from the pinned versions before writing adapter code.
+
+Stage 2 is not complete until these runtime checks have been performed.
 
 ## Source references
 
-- Create 6.0.10 release: https://modrinth.com/mod/create/version/UjX6dr61
-- Sable 2.0.7 release: https://modrinth.com/mod/sable/version/2.0.7%2Bmc1.21.1
-- Sable 2.0.7 NeoForge source tag: https://github.com/ryanhcode/sable/releases/tag/mc1.21.1-2.0.7-neoforge
-- Create Aeronautics 1.3.3 release: https://modrinth.com/mod/oWaK0Q19/version/1.3.3%2Bmc1.21.1
-- Create Propulsion: Simulated 2.1 release: https://modrinth.com/mod/create-propulsion-simulated/version/wejNGLcX
-- Create Aeronautics dependency/API project: https://github.com/Creators-of-Aeronautics/Simulated-Project
-- Create Propulsion: Simulated source: https://github.com/Propulsion-Team/create-propulsion-simulated
+- [Create 6.0.10 release](https://modrinth.com/mod/create/version/UjX6dr61)
+- [Sable 2.0.7 release](https://modrinth.com/mod/sable/version/2.0.7%2Bmc1.21.1)
+- [Sable 2.0.7 NeoForge source tag](https://github.com/ryanhcode/sable/releases/tag/mc1.21.1-2.0.7-neoforge)
+- [Create Aeronautics 1.3.3 release](https://modrinth.com/mod/oWaK0Q19/version/1.3.3%2Bmc1.21.1)
+- [Create Propulsion: Simulated 2.1 release](https://modrinth.com/mod/create-propulsion-simulated/version/wejNGLcX)
+- [Create Aeronautics / Simulated source](https://github.com/Creators-of-Aeronautics/Simulated-Project)
+- [Create Propulsion: Simulated source](https://github.com/Propulsion-Team/create-propulsion-simulated)

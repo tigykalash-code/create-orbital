@@ -1,14 +1,16 @@
 package dev.tigykalash.createorbital;
 
 import com.mojang.logging.LogUtils;
+import dev.tigykalash.createorbital.compat.IntegrationStatus;
 import net.neoforged.fml.common.Mod;
 import org.slf4j.Logger;
 
 /**
  * Main entry point for Create: Orbital.
  *
- * Stage 1 intentionally contains only the mod bootstrap. Registries,
- * integrations, and gameplay systems will be added in later milestones.
+ * Stage 2 adds optional-mod diagnostics without making the Create ecosystem
+ * a hard dependency. Gameplay systems and adapters are introduced only after
+ * their target APIs have been verified.
  */
 @Mod(CreateOrbital.MOD_ID)
 public final class CreateOrbital {
@@ -17,5 +19,6 @@ public final class CreateOrbital {
 
     public CreateOrbital() {
         LOGGER.info("Create: Orbital bootstrap initialized.");
+        IntegrationStatus.logDetectedMods(LOGGER);
     }
 }
