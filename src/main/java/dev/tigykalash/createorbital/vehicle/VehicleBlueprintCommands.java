@@ -9,14 +9,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
-/**
- * Temporary command interface for managing saved blueprint drafts.
- * A graphical Vehicle Assembly Building screen will replace this interface
- * later, while using the same server-side storage API.
- */
+import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
+import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
+import static com.mojang.brigadier.arguments.StringArgumentType.getString;
+import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
+import static com.mojang.brigadier.arguments.StringArgumentType.word;
+
+/** Temporary command interface for testing the server-side blueprint workflow. */
 public final class VehicleBlueprintCommands {
     private VehicleBlueprintCommands() {
     }
@@ -26,25 +30,52 @@ public final class VehicleBlueprintCommands {
     }
 
     private static void onRegisterCommands(final RegisterCommandsEvent event) {
+        final var addArguments = Commands.argument("id", word())
+                .then(Commands.argument("component", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("facing", word())
+                                                        .then(Commands.argument("stage", integer(0, 7))
+                                                                .executes(VehicleBlueprintCommands::addPart)))))));
+
+        final var blueprintCommands = Commands.literal("blueprint")
+                .then(Commands.literal("create")
+                        .then(Commands.argument("name", greedyString())
+                                .executes(VehicleBlueprintCommands::create)))
+                .then(Commands.literal("list").executes(VehicleBlueprintCommands::list))
+                .then(Commands.literal("info")
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::info)))
+                .then(Commands.literal("delete")
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::delete)))
+                .then(Commands.literal("add").then(addArguments))
+                .then(Commands.literal("validate")
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::validate)));
+
         event.getDispatcher().register(Commands.literal("orbital")
-                .then(Commands.literal("blueprint")
-                        .then(Commands.literal("create")
-                                .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                                        .executes(VehicleBlueprintCommands::create)))
-                        .then(Commands.literal("list")
-                                .executes(VehicleBlueprintCommands::list))
-                        .then(Commands.literal("info")
-                                .then(Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                        .executes(VehicleBlueprintCommands::info)))
-                        .then(Commands.literal("delete")
-                                .then(Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                        .executes(VehicleBlueprintCommands::delete)))));
+                .then(Commands.literal("parts").executes(VehicleBlueprintCommands::listParts))
+                .then(blueprintCommands));
+    }
+
+    private static int listParts(final CommandContext<CommandSourceStack> context) {
+        context.getSource().sendSuccess(() -> Component.literal("Каталог деталей Create: Orbital:"), false);
+        for (final VehiclePartDefinition definition : VehiclePartCatalog.sortedDefinitions()) {
+            context.getSource().sendSuccess(
+                    () -> Component.literal(definition.id().path()
+                            + " | " + definition.category()
+                            + " | масса: " + definition.dryMassUnits()
+                            + (definition.fuelCapacityUnits() > 0
+                                    ? " | топливо: " + definition.fuelCapacityUnits()
+                                    : "")),
+                    false
+            );
+        }
+        return VehiclePartCatalog.definitions().size();
     }
 
     private static int create(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         final ServerPlayer player = context.getSource().getPlayerOrException();
-        final String name = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "name").trim();
-
+        final String name = getString(context, "name").trim();
         final VehicleBlueprint blueprint;
         try {
             blueprint = new VehicleBlueprint(UUID.randomUUID(), name, List.of());
@@ -74,16 +105,12 @@ public final class VehicleBlueprintCommands {
 
         if (records.isEmpty()) {
             context.getSource().sendSuccess(
-                    () -> Component.literal("У тебя пока нет сохранённых чертежей. Создай первый: /orbital blueprint create Starter Rocket"),
+                    () -> Component.literal("Пока нет чертежей. Создай первый: /orbital blueprint create Starter Rocket"),
                     false
             );
             return 0;
         }
-
-        context.getSource().sendSuccess(
-                () -> Component.literal("Твои чертежи (" + records.size() + "):"),
-                false
-        );
+        context.getSource().sendSuccess(() -> Component.literal("Твои чертежи (" + records.size() + "):"), false);
         for (final VehicleBlueprintRegistry.BlueprintRecord record : records) {
             context.getSource().sendSuccess(
                     () -> Component.literal(record.blueprint().name()
@@ -102,21 +129,125 @@ public final class VehicleBlueprintCommands {
             context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
             return 0;
         }
-
-        final VehicleBlueprintRegistry.BlueprintRecord record =
-                VehicleBlueprintSavedData.get(player.serverLevel()).find(id).orElse(null);
-        if (record == null || !record.ownerId().equals(player.getUUID())) {
+        final VehicleBlueprintRegistry.BlueprintRecord record = getOwnedRecord(player, id);
+        if (record == null) {
             context.getSource().sendFailure(Component.literal("Чертёж не найден или принадлежит другому игроку."));
             return 0;
         }
 
+        final VehicleBlueprintValidator.Report report =
+                VehicleBlueprintValidator.validate(record.blueprint(), VehiclePartCatalog.definitions());
         context.getSource().sendSuccess(
                 () -> Component.literal("Чертёж: " + record.blueprint().name()
                         + " | Деталей: " + record.blueprint().parts().size()
+                        + " | Сухая масса: " + report.dryMassUnits()
+                        + " | Вместимость топлива: " + report.fuelCapacityUnits()
                         + " | ID: " + record.blueprint().id()),
                 false
         );
         return 1;
+    }
+
+    private static int addPart(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final ServerPlayer player = context.getSource().getPlayerOrException();
+        final UUID id = parseId(context);
+        if (id == null) {
+            context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
+            return 0;
+        }
+
+        final VehicleBlueprintSavedData data = VehicleBlueprintSavedData.get(player.serverLevel());
+        final VehicleBlueprintRegistry.BlueprintRecord record = getOwnedRecord(player, id);
+        if (record == null) {
+            context.getSource().sendFailure(Component.literal("Чертёж не найден или принадлежит другому игроку."));
+            return 0;
+        }
+
+        final ComponentId componentId;
+        final VehicleFacing facing;
+        try {
+            componentId = ComponentId.parse("create_orbital:" + getString(context, "component"));
+            facing = VehicleFacing.valueOf(getString(context, "facing").toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            context.getSource().sendFailure(Component.literal("Неизвестная деталь или направление. Используй /orbital parts."));
+            return 0;
+        }
+
+        if (VehiclePartCatalog.find(componentId).isEmpty()) {
+            context.getSource().sendFailure(Component.literal("Этой детали нет в каталоге. Используй /orbital parts."));
+            return 0;
+        }
+
+        final List<VehicleBlueprint.PartPlacement> updatedParts = new ArrayList<>(record.blueprint().parts());
+        updatedParts.add(new VehicleBlueprint.PartPlacement(
+                componentId,
+                new BlueprintPosition(
+                        getInteger(context, "x"),
+                        getInteger(context, "y"),
+                        getInteger(context, "z")
+                ),
+                facing,
+                getInteger(context, "stage")
+        ));
+
+        final VehicleBlueprint updated = new VehicleBlueprint(
+                record.blueprint().id(),
+                record.blueprint().name(),
+                updatedParts
+        );
+        final VehicleBlueprintRegistry.SaveResult result = data.saveBlueprint(updated, player.getUUID());
+        if (result != VehicleBlueprintRegistry.SaveResult.UPDATED) {
+            context.getSource().sendFailure(Component.literal("Не удалось добавить деталь: " + result.name()));
+            return 0;
+        }
+
+        context.getSource().sendSuccess(
+                () -> Component.literal("Добавлена " + componentId.path()
+                        + " в чертёж " + updated.name()
+                        + " на координаты " + getInteger(context, "x") + ", "
+                        + getInteger(context, "y") + ", " + getInteger(context, "z")
+                        + "; ступень " + getInteger(context, "stage") + "."),
+                false
+        );
+        return 1;
+    }
+
+    private static int validate(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final ServerPlayer player = context.getSource().getPlayerOrException();
+        final UUID id = parseId(context);
+        if (id == null) {
+            context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
+            return 0;
+        }
+        final VehicleBlueprintRegistry.BlueprintRecord record = getOwnedRecord(player, id);
+        if (record == null) {
+            context.getSource().sendFailure(Component.literal("Чертёж не найден или принадлежит другому игроку."));
+            return 0;
+        }
+
+        final VehicleBlueprintValidator.Report report =
+                VehicleBlueprintValidator.validate(record.blueprint(), VehiclePartCatalog.definitions());
+        context.getSource().sendSuccess(
+                () -> Component.literal((report.valid() ? "Чертёж прошёл проверку." : "В чертеже найдены проблемы.")
+                        + " Деталей: " + report.partCount()
+                        + "; ступеней: " + report.stageCount()
+                        + "; сухая масса: " + report.dryMassUnits()
+                        + "; топливо: " + report.fuelCapacityUnits()),
+                false
+        );
+        for (final String error : report.errors()) {
+            context.getSource().sendFailure(Component.literal("• " + error));
+        }
+        return report.valid() ? 1 : 0;
+    }
+
+    private static VehicleBlueprintRegistry.BlueprintRecord getOwnedRecord(
+            final ServerPlayer player,
+            final UUID blueprintId
+    ) {
+        final VehicleBlueprintRegistry.BlueprintRecord record =
+                VehicleBlueprintSavedData.get(player.serverLevel()).find(blueprintId).orElse(null);
+        return record != null && record.ownerId().equals(player.getUUID()) ? record : null;
     }
 
     private static int delete(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
@@ -126,22 +257,19 @@ public final class VehicleBlueprintCommands {
             context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
             return 0;
         }
-
         final boolean deleted = VehicleBlueprintSavedData.get(player.serverLevel())
                 .deleteBlueprint(id, player.getUUID());
         if (!deleted) {
             context.getSource().sendFailure(Component.literal("Чертёж не найден или принадлежит другому игроку."));
             return 0;
         }
-
         context.getSource().sendSuccess(() -> Component.literal("Чертёж удалён."), false);
         return 1;
     }
 
     private static UUID parseId(final CommandContext<CommandSourceStack> context) {
-        final String value = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "id");
         try {
-            return UUID.fromString(value);
+            return UUID.fromString(getString(context, "id"));
         } catch (IllegalArgumentException exception) {
             return null;
         }
