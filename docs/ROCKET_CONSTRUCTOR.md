@@ -1,59 +1,33 @@
 # Vehicle Assembly Building — конструктор ракет
 
-Prototype: 0.1.0-dev.9.
+Прототип: 0.1.0-dev.10.
 
-## What works in the current builder
+## Интерфейс
 
-Blueprints are server-authoritative and saved in world SavedData. Each design has an owner, UUID, name, ordered stage assignments and local coordinates.
+Клавиша **K** открывает инженерную панель VAB. Экран оформлен как приборная панель с зонами:
+- чертёж: имя, создание стартового шаблона или пустого проекта, список чертежей;
+- размещение: alias компонента и координаты X/Y/Z;
+- ориентация и ступени: направление и номер ступени;
+- действия: добавить/удалить компонент, показать состав, очистить чертёж и проверить конструкцию.
 
-Editing operations:
-- Create a new blueprint or generate the starter rocket template.
-- Add parts from the native/external component catalog.
-- List all placements and inspect each placement.
-- Move components to another local coordinate.
-- Change the facing of an individual component.
-- Assign components to stages 0–7.
-- Remove a component by local coordinate.
-- Clear the complete blueprint.
-- Validate required command module, engine, overlapping coordinates and consecutive stage numbering.
-- Read a tank's real amount/capacity via the generic NeoForge FluidHandler capability.
+Экран является GUI-управлением над существующими серверными командами. Все изменения выполняются сервером и сохраняются в SavedData. После создания шаблона UUID нужно скопировать из чата в поле UUID. Для доступных внешних компонентов используй `/orbital parts`.
 
-All edits validate coordinates and occupancy and are saved immediately. Blueprint changes do not mutate the source object, and multiplayer ownership is checked server-side.
+## Полный проверяемый цикл
 
-## In-game commands
+1. Нажать K.
+2. Ввести имя и нажать «Стартовый шаблон».
+3. Скопировать UUID из чата в поле UUID.
+4. Нажать «Показать состав» и проверить детали.
+5. Добавить компонент, например `propulsion_rcs_thruster`, в свободную позицию.
+6. Нажать «Проверить» и прочитать отчёт в чате.
+7. Выйти из мира, войти снова и проверить, что чертёж сохранился.
 
-- `/orbital blueprint template starter <name>` — create an eight-part starter rocket plan.
-- `/orbital blueprint create <name>` — create an empty design.
-- `/orbital parts` — show native and external parts.
-- `/orbital blueprint add <uuid> <component> <x> <y> <z> <facing> <stage>` — place a part.
-- `/orbital blueprint show <uuid>` — inspect all placed components.
-- `/orbital blueprint move <uuid> <x> <y> <z> <toX> <toY> <toZ>` — move a placed part.
-- `/orbital blueprint facing <uuid> <x> <y> <z> <direction>` — rotate its facing.
-- `/orbital blueprint stage <uuid> <x> <y> <z> <0..7>` — change its stage.
-- `/orbital blueprint remove <uuid> <x> <y> <z>` — remove a part.
-- `/orbital blueprint clear <uuid>` — clear the design.
-- `/orbital blueprint validate <uuid>` — run the preflight checks.
-- `/orbital blueprint info <uuid>` — summary and calculations.
-- `/orbital blueprint list` — list owned blueprints.
-- `/orbital blueprint delete <uuid>` — delete a design.
-- `/orbital tank <x> <y> <z>` — inspect a selected fluid capability.
+## Ограничения текущего GUI
 
-Directions: `north`, `south`, `east`, `west`, `up`, `down`.
-The blueprint coordinate volume is -64..64 per axis. The stage range is 0..7. The maximum is 4096 placements per blueprint.
+Это рабочая управляющая панель, но пока не полноценный 3D drag-and-drop редактор: нет вращаемого 3D-предпросмотра, привязки мышью и ghost-модели. Поля направления и ступени применяются при добавлении компонента; изменение уже размещённого компонента пока удобнее выполнять командами `/orbital blueprint facing` и `/orbital blueprint stage`.
 
-## Blockbench assets
+Физическая сборка пока не включена. Следующий этап — проверить реальные API Physical Assembler Aeronautics/Sable на закреплённых версиях, затем сделать preflight, сборку физической структуры и тестовый запуск. Нельзя считать сохранённый чертёж готовой физической ракетой.
 
-Editable `.bbmodel` files are in `designs/blockbench`:
+## Модели
 
-- `components/command_capsule.bbmodel`
-- `components/stage_separator.bbmodel`
-- `components/payload_fairing.bbmodel`
-- `rockets/starter_launcher.bbmodel`
-- `rockets/heavy_launcher.bbmodel`
-- `rockets/probe_launcher.bbmodel`
-
-The models contain editable cuboid geometry and group labels. No generated images or raster textures were created for this iteration. For the three rocket layout models, Create tank and Propulsion thruster shapes are explicitly marked as external layout proxies: their geometry is for arrangement review only and must not be registered as replacement blocks. Only Orbital-owned components are candidates for custom models.
-
-## Not claimed complete yet
-
-This is a usable server-side blueprint builder, not a finished graphical VAB. It does not yet render a live 3D ghost or automatically turn a blueprint into an Aeronautics/Sable physical assembly. Those steps require a dedicated screen/preview renderer and a runtime-tested assembly adapter against the exact installed Aeronautics 1.3.3 / Sable 2.0.7 / Simulated 2.1 stack.
+Редактируемые Blockbench-модели находятся в `designs/blockbench`. В этой итерации изображения и растровые текстуры не создавались.
