@@ -92,6 +92,9 @@ public final class VehicleAssemblyScreen extends Screen {
     private int dragStartX, dragStartZ;
     private int selected = -1;
     private final Set<Integer> multiSelection = new HashSet<>();
+    private boolean marqueeDragging;
+    private boolean marqueeAdditive;
+    private double marqueeStartX, marqueeStartY, marqueeCurrentX, marqueeCurrentY;
     private int viewLeft, viewTop, viewRight, viewBottom;
     private String syncMessage = "Чертёж ещё не загружен";
 
@@ -569,9 +572,10 @@ public final class VehicleAssemblyScreen extends Screen {
         drawGrid(g);
         drawRocket(g);
         drawMoveGizmo(g);
+        if (marqueeDragging) drawSelectionMarquee(g);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
-        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · стрелки: двигать · Ступень: назначить группе · колесо: масштаб",
+        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+перетаскивание: рамка · колесо: масштаб",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
         g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E ориентация",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
@@ -703,6 +707,101 @@ public final class VehicleAssemblyScreen extends Screen {
         double z = part.z + (axis == 2 ? 1 : 0);
         double[] end = project(x, y, z);
         return new double[]{end[0] - origin[0], end[1] - origin[1]};
+    }
+
+    private void beginMarquee(double mouseX, double mouseY) {
+        marqueeDragging = true;
+        marqueeAdditive = hasControlDown();
+        marqueeStartX = clampToViewportX(mouseX);
+        marqueeStartY = clampToViewportY(mouseY);
+        marqueeCurrentX = marqueeStartX;
+        marqueeCurrentY = marqueeStartY;
+        dragging = false;
+        draggingPart = false;
+        showValidation = false;
+        syncMessage = marqueeAdditive
+                ? "Рамочное выделение: новые детали добавятся к текущей группе."
+                : "Рамочное выделение деталей…";
+    }
+
+    private double clampToViewportX(double x) {
+        return Math.max(viewLeft, Math.min(viewRight, x));
+    }
+
+    private double clampToViewportY(double y) {
+        return Math.max(viewTop, Math.min(viewBottom, y));
+    }
+
+    private void finishMarqueeSelection() {
+        double left = Math.min(marqueeStartX, marqueeCurrentX);
+        double right = Math.max(marqueeStartX, marqueeCurrentX);
+        double top = Math.min(marqueeStartY, marqueeCurrentY);
+        double bottom = Math.max(marqueeStartY, marqueeCurrentY);
+        marqueeDragging = false;
+
+        if (right - left < 3.0 || bottom - top < 3.0) {
+            syncMessage = "Рамочное выделение отменено: слишком маленькая область.";
+            return;
+        }
+
+        if (!marqueeAdditive) {
+            multiSelection.clear();
+            selected = -1;
+        }
+        int added = 0;
+        for (int i = 0; i < preview.size(); i++) {
+            PreviewPart part = preview.get(i);
+            if (visibleStage >= 0 && part.stage != visibleStage) continue;
+            if (intersectsProjectedPartBounds(part, left, top, right, bottom)) {
+                if (multiSelection.add(i)) added++;
+                selected = i;
+            }
+        }
+        if (selected >= 0 && selected < preview.size()) {
+            refreshSelectedFields();
+        }
+        syncMessage = "Рамкой выделено деталей: " + multiSelection.size()
+                + " · добавлено: " + added + (marqueeAdditive ? " · режим добавления" : "");
+    }
+
+    private boolean intersectsProjectedPartBounds(PreviewPart part,
+                                                    double left, double top,
+                                                    double right, double bottom) {
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        List<BlockbenchPreviewLibrary.Cuboid> mesh = BlockbenchPreviewLibrary.modelFor(part.name);
+        if (mesh.isEmpty()) {
+            double[] anchor = project(part.x, part.y, part.z);
+            minX = anchor[0] - 22.0;
+            maxX = anchor[0] + 22.0;
+            minY = anchor[1] - 22.0;
+            maxY = anchor[1] + 22.0;
+        } else {
+            for (BlockbenchPreviewLibrary.Cuboid cuboid : mesh) {
+                for (double[] corner : projectedCuboidCorners(part, cuboid)) {
+                    minX = Math.min(minX, corner[0]);
+                    minY = Math.min(minY, corner[1]);
+                    maxX = Math.max(maxX, corner[0]);
+                    maxY = Math.max(maxY, corner[1]);
+                }
+            }
+        }
+        return maxX >= left && minX <= right && maxY >= top && minY <= bottom;
+    }
+
+    private void drawSelectionMarquee(GuiGraphics g) {
+        int left = (int) Math.floor(Math.min(marqueeStartX, marqueeCurrentX));
+        int right = (int) Math.ceil(Math.max(marqueeStartX, marqueeCurrentX));
+        int top = (int) Math.floor(Math.min(marqueeStartY, marqueeCurrentY));
+        int bottom = (int) Math.ceil(Math.max(marqueeStartY, marqueeCurrentY));
+        g.fill(left, top, right, bottom, 0x3858C6E5);
+        int border = 0xFF58C6E5;
+        line(g, left, top, right, top, border);
+        line(g, right, top, right, bottom, border);
+        line(g, right, bottom, left, bottom, border);
+        line(g, left, bottom, left, top, border);
     }
 
     private int hitTestMoveGizmo(double mouseX, double mouseY) {
@@ -1420,6 +1519,10 @@ public final class VehicleAssemblyScreen extends Screen {
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
             int nearest = hitTestPart(mouseX, mouseY);
+            if (hasShiftDown() && nearest < 0) {
+                beginMarquee(mouseX, mouseY);
+                return true;
+            }
             if (nearest >= 0) {
                 if (hasControlDown()) {
                     if (!multiSelection.add(nearest)) multiSelection.remove(nearest);
@@ -1451,6 +1554,10 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && marqueeDragging) {
+            finishMarqueeSelection();
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingGizmo) {
             draggingGizmo = false;
             if (selected >= 0 && selected < preview.size()) {
@@ -1487,6 +1594,11 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && marqueeDragging) {
+            marqueeCurrentX = clampToViewportX(mouseX);
+            marqueeCurrentY = clampToViewportY(mouseY);
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingGizmo) {
             updateGizmoDrag(mouseX, mouseY);
             return true;
