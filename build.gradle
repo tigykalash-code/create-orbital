@@ -107,6 +107,8 @@ dependencies {
 
     // Unit tests cover blueprint validation without requiring a running game.
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    // Gson is provided by Minecraft at mod runtime; tests need it explicitly on their isolated classpath.
+    testImplementation 'com.google.code.gson:gson:2.10.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
 }
 
