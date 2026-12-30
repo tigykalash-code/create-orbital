@@ -279,11 +279,11 @@ public final class VehicleAssemblyScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX,double mouseY,double delta) {
+    public boolean mouseScrolled(double mouseX,double mouseY,double scrollX,double scrollY) {
         if(mouseX>=viewLeft && mouseX<=viewRight && mouseY>=viewTop && mouseY<=viewBottom){
-            zoom=Math.max(5f,Math.min(30f,zoom+(float)delta));return true;
+            zoom=Math.max(5f,Math.min(30f,zoom+(float)scrollY));return true;
         }
-        return super.mouseScrolled(mouseX,mouseY,delta);
+        return super.mouseScrolled(mouseX,mouseY,scrollX,scrollY);
     }
 
     @Override public boolean isPauseScreen(){return false;}
