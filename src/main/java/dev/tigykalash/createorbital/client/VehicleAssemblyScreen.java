@@ -1038,6 +1038,41 @@ public final class VehicleAssemblyScreen extends Screen {
     }
 
     @Override
+    private List<dev.tigykalash.createorbital.vehicle.VehicleBlueprintStageAnalyzer.StageSummary>
+            analyzePreviewStages() {
+        final List<dev.tigykalash.createorbital.vehicle.VehicleBlueprint.PartPlacement> placements =
+                preview.stream().map(part -> new dev.tigykalash.createorbital.vehicle.VehicleBlueprint.PartPlacement(
+                        dev.tigykalash.createorbital.vehicle.ComponentId.parse(componentIdFor(part.name)),
+                        new dev.tigykalash.createorbital.vehicle.BlueprintPosition(part.x, part.y, part.z),
+                        dev.tigykalash.createorbital.vehicle.VehicleFacing.valueOf(
+                                part.facing.toUpperCase(java.util.Locale.ROOT)),
+                        part.stage, part.rollDegrees, part.thrustLimitPercent,
+                        part.fuelFillPercent, part.separationDelayTicks)).toList();
+        return dev.tigykalash.createorbital.vehicle.VehicleBlueprintStageAnalyzer.analyze(
+                placements, dev.tigykalash.createorbital.vehicle.VehiclePartCatalog.definitions());
+    }
+
+    private String stageSummaryLabel(int stageIndex, long parts, long engines, long separators,
+            dev.tigykalash.createorbital.vehicle.VehicleBlueprintStageAnalyzer.StageSummary summary) {
+        if (summary == null || parts == 0) return "S" + stageIndex + " —";
+        final String thrust = summary.profiledEngineCount() == 0
+                ? (summary.enginesWithoutProfileCount() > 0 ? "?" : "0")
+                : formatStageValue(summary.configuredThrustUnits())
+                        + (summary.enginesWithoutProfileCount() > 0 ? "+?" : "");
+        final String fuel = summary.plannedFuelUnits() == 0 && summary.dynamicTankCount() > 0
+                ? "?"
+                : Long.toString(summary.plannedFuelUnits())
+                        + (summary.dynamicTankCount() > 0 ? "+?" : "");
+        return "S" + stageIndex + " " + parts + "д " + engines + "дв "
+                + thrust + "T " + fuel + "F"
+                + (separators > 0 ? " " + separators + "р" : "");
+    }
+
+    private static String formatStageValue(double value) {
+        if (!Double.isFinite(value) || value < 0.0d) return "?";
+        return Long.toString(Math.round(value));
+    }
+
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         g.fill(0, 0, width, height, BG);
         int left = Math.max(8, (width - 860) / 2), top = Math.max(8, (height - 500) / 2);
@@ -1108,7 +1143,9 @@ public final class VehicleAssemblyScreen extends Screen {
                         left + 14, top + 444, MUTED, false);
             }
         } else {
-            g.drawString(font, "СОСТАВ СТУПЕНЕЙ · клик: выбрать · Ctrl: добавить", left + 14, top + 340, ACCENT, false);
+            g.drawString(font, "СТУПЕНИ · детали / двигатели / тяга / топливо", left + 14, top + 340, ACCENT, false);
+            final List<dev.tigykalash.createorbital.vehicle.VehicleBlueprintStageAnalyzer.StageSummary>
+                    stageSummaries = analyzePreviewStages();
             for (int st = 0; st < 8; st++) {
                 final int stageIndex = st;
                 long parts = preview.stream().filter(p -> p.stage == stageIndex).count();
@@ -1121,7 +1158,10 @@ public final class VehicleAssemblyScreen extends Screen {
                     g.fill(left + 10, rowY - 2, left + 174, rowY + 11, 0xFF304A59);
                 }
                 int rowColor = parts == 0 ? MUTED : stageColor(st);
-                g.drawString(font, "S" + st + "  " + parts + " дет.  " + engines + " двиг.  " + separators + " разд.",
+                final var summary = stageSummaries.stream()
+                        .filter(value -> value.stageIndex() == stageIndex)
+                        .findFirst().orElse(null);
+                g.drawString(font, fitLeftPanelText(stageSummaryLabel(st, parts, engines, separators, summary)),
                         left + 14, rowY, rowColor, false);
             }
         }
