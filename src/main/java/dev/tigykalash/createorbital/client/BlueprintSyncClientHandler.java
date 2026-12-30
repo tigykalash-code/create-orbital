@@ -19,5 +19,9 @@ public final class BlueprintSyncClientHandler {
                 BlueprintSyncPayload.Snapshot.TYPE,
                 BlueprintSyncPayload.Snapshot.STREAM_CODEC,
                 (payload, context) -> VehicleAssemblyScreen.acceptSnapshot(payload));
+        event.registrar("1").playToClient(
+                BlueprintSyncPayload.ListSnapshot.TYPE,
+                BlueprintSyncPayload.ListSnapshot.STREAM_CODEC,
+                (payload, context) -> VehicleAssemblyScreen.acceptListSnapshot(payload));
     }
 }

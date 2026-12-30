@@ -51,9 +51,11 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private final List<PreviewPart> preview = new ArrayList<>();
     private final List<String> validationMessages = new ArrayList<>();
+    private List<BlueprintSyncPayload.BlueprintEntry> savedBlueprints = List.of();
     private boolean showValidation;
     private boolean validationHasErrors;
     private boolean catalogOpen;
+    private boolean listOpen;
     private EditBox blueprintId, blueprintName, component, px, py, pz, facing, stage;
     private float cameraYaw = 0.65f;
     private float cameraPitch = 0.28f;
@@ -101,10 +103,8 @@ public final class VehicleAssemblyScreen extends Screen {
                 .bounds(left + 12, top + 132, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Пустой"), b -> createBlueprint("empty"))
                 .bounds(left + 94, top + 132, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Список"), b -> {
-            send("orbital blueprint list");
-            syncMessage = "Список чертежей отправлен в чат.";
-        }).bounds(left + 12, top + 160, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Список"), b -> requestBlueprintList())
+                .bounds(left + 12, top + 160, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Каталог"), b -> {
             catalogOpen = !catalogOpen;
             syncMessage = catalogOpen ? "Выбери деталь в открывшемся каталоге." : "Каталог закрыт.";
@@ -279,6 +279,7 @@ public final class VehicleAssemblyScreen extends Screen {
         drawGrid(g);
         drawRocket(g);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
+        if (listOpen) drawBlueprintListOverlay(g, mx, my);
         g.drawString(font, "ЛКМ по детали — выбрать · зажать и вести — вращать · колесо — масштаб",
                 viewLeft + 8, viewBottom - 16, MUTED, false);
 
@@ -537,6 +538,91 @@ public final class VehicleAssemblyScreen extends Screen {
         catalogOpen = false;
     }
 
+    private void drawBlueprintListOverlay(GuiGraphics g, int mouseX, int mouseY) {
+        int x = viewLeft + 12;
+        int y = viewTop + 12;
+        int panelWidth = viewRight - viewLeft - 24;
+        int panelHeight = 226;
+        int rowHeight = 27;
+        int columnWidth = (panelWidth - 20) / 2;
+        g.fill(x, y, x + panelWidth, y + panelHeight, 0xF0202D3A);
+        g.fill(x, y, x + panelWidth, y + 24, 0xFF101820);
+        g.drawString(font, "СОХРАНЁННЫЕ ЧЕРТЕЖИ", x + 8, y + 8, ACCENT, false);
+        g.drawString(font, savedBlueprints.isEmpty()
+                ? "Список пуст" : "Нажми на ракету, чтобы загрузить её", x + 8, y + 29, MUTED, false);
+        if (savedBlueprints.isEmpty()) {
+            g.drawString(font, "Создай шаблон или пустой чертёж слева.", x + 8, y + 84, 0xFFEAF4FA, false);
+            return;
+        }
+        int listTop = y + 49;
+        int shown = Math.min(12, savedBlueprints.size());
+        for (int i = 0; i < shown; i++) {
+            BlueprintSyncPayload.BlueprintEntry entry = savedBlueprints.get(i);
+            int column = i / 6;
+            int row = i % 6;
+            int itemX = x + 8 + column * columnWidth;
+            int itemY = listTop + row * rowHeight;
+            boolean hovered = mouseX >= itemX && mouseX < itemX + columnWidth - 8
+                    && mouseY >= itemY - 3 && mouseY < itemY + rowHeight - 3;
+            if (hovered) g.fill(itemX - 3, itemY - 3, itemX + columnWidth - 8, itemY + rowHeight - 3, 0xFF304A59);
+            String label = entry.name() + " · " + entry.partCount() + " дет.";
+            g.drawString(font, fitOverlayText(label, columnWidth - 18),
+                    itemX, itemY + 2, hovered ? 0xFFFFFFFF : 0xFFEAF4FA, false);
+        }
+        if (savedBlueprints.size() > shown) {
+            g.drawString(font, "Показаны последние " + shown + " из " + savedBlueprints.size(),
+                    x + 8, y + 215, MUTED, false);
+        }
+    }
+
+    private String fitOverlayText(String text, int maxWidth) {
+        String fitted = text;
+        while (fitted.length() > 1 && font.width(fitted) > maxWidth) {
+            fitted = fitted.substring(0, fitted.length() - 1);
+        }
+        return fitted.equals(text) ? fitted : fitted + "…";
+    }
+
+    private void requestBlueprintList() {
+        listOpen = true;
+        catalogOpen = false;
+        syncMessage = "Запрашиваю сохранённые чертежи…";
+        PacketDistributor.sendToServer(new BlueprintSyncPayload.ListRequest());
+    }
+
+    private void selectSavedBlueprint(double mouseX, double mouseY) {
+        int x = viewLeft + 12;
+        int y = viewTop + 12;
+        int panelWidth = viewRight - viewLeft - 24;
+        int columnWidth = (panelWidth - 20) / 2;
+        int listTop = y + 49;
+        int rowHeight = 27;
+        int column = mouseX < x + 8 + columnWidth ? 0 : 1;
+        int row = (int) ((mouseY - listTop) / rowHeight);
+        int index = column * 6 + row;
+        int itemX = x + 8 + column * columnWidth;
+        int itemY = listTop + row * rowHeight;
+        boolean insideEntry = mouseX >= itemX && mouseX < itemX + columnWidth - 8
+                && mouseY >= itemY - 3 && mouseY < itemY + rowHeight - 3;
+        if (insideEntry && row >= 0 && row < 6
+                && index >= 0 && index < savedBlueprints.size()) {
+            blueprintId.setValue(savedBlueprints.get(index).id());
+            listOpen = false;
+            requestBlueprint();
+        } else if (savedBlueprints.isEmpty()) {
+            listOpen = false;
+        }
+    }
+
+    public static void acceptListSnapshot(BlueprintSyncPayload.ListSnapshot snapshot) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!(minecraft.screen instanceof VehicleAssemblyScreen screen)) return;
+        screen.savedBlueprints = snapshot.entries();
+        screen.listOpen = true;
+        screen.catalogOpen = false;
+        screen.syncMessage = snapshot.message();
+    }
+
     private void runPreviewValidation() {
         validationMessages.clear();
         validationHasErrors = false;
@@ -702,6 +788,7 @@ public final class VehicleAssemblyScreen extends Screen {
         screen.selected = -1;
         screen.showValidation = false;
         screen.catalogOpen = false;
+        screen.listOpen = false;
         screen.blueprintId.setValue(snapshot.blueprintId());
         screen.blueprintName.setValue(snapshot.blueprintName());
         for (BlueprintSyncPayload.PartData part : snapshot.parts()) {
@@ -715,6 +802,15 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && listOpen
+                && mouseX >= viewLeft && mouseX <= viewRight
+                && mouseY >= viewTop && mouseY <= viewBottom) {
+            selectSavedBlueprint(mouseX, mouseY);
+            return true;
+        }
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && listOpen) {
+            listOpen = false;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && catalogOpen
                 && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {

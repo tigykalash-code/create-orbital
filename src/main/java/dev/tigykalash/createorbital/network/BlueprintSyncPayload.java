@@ -67,6 +67,64 @@ public final class BlueprintSyncPayload {
         }
     }
 
+    public record ListRequest() implements CustomPacketPayload {
+        public static final Type<ListRequest> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "blueprint_list_request"));
+        public static final StreamCodec<ByteBuf, ListRequest> STREAM_CODEC =
+                StreamCodec.of((buffer, request) -> { }, buffer -> new ListRequest());
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record BlueprintEntry(String id, String name, int partCount) {
+    }
+
+    public record ListSnapshot(List<BlueprintEntry> entries, String message)
+            implements CustomPacketPayload {
+        public static final Type<ListSnapshot> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "blueprint_list_snapshot"));
+        public static final StreamCodec<ByteBuf, ListSnapshot> STREAM_CODEC = StreamCodec.of(
+                (buffer, snapshot) -> {
+                    ByteBufCodecs.VAR_INT.encode(buffer, snapshot.entries().size());
+                    for (BlueprintEntry entry : snapshot.entries()) {
+                        ByteBufCodecs.STRING_UTF8.encode(buffer, entry.id());
+                        ByteBufCodecs.STRING_UTF8.encode(buffer, entry.name());
+                        ByteBufCodecs.VAR_INT.encode(buffer, entry.partCount());
+                    }
+                    ByteBufCodecs.STRING_UTF8.encode(buffer, snapshot.message());
+                },
+                buffer -> {
+                    int count = ByteBufCodecs.VAR_INT.decode(buffer);
+                    if (count < 0 || count > 256) {
+                        throw new DecoderException("Invalid blueprint list size: " + count);
+                    }
+                    List<BlueprintEntry> entries = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        entries.add(new BlueprintEntry(
+                                ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer)));
+                    }
+                    return new ListSnapshot(entries, ByteBufCodecs.STRING_UTF8.decode(buffer));
+                });
+
+        public ListSnapshot {
+            entries = List.copyOf(entries);
+            message = message == null ? "" : message;
+            if (entries.size() > 256) {
+                throw new IllegalArgumentException("Blueprint list exceeds the world limit.");
+            }
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public record PartData(String component, int x, int y, int z, String facing, int stage) {
     }
 
@@ -127,6 +185,24 @@ public final class BlueprintSyncPayload {
     public static void register(final RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, BlueprintSyncPayload::handleRequest);
+        registrar.playToServer(ListRequest.TYPE, ListRequest.STREAM_CODEC, BlueprintSyncPayload::handleListRequest);
+    }
+
+    private static void handleListRequest(final ListRequest request, final IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) {
+            return;
+        }
+        final List<BlueprintEntry> entries = VehicleBlueprintSavedData.get(player.serverLevel())
+                .listOwnedBy(player.getUUID()).stream()
+                .map(record -> new BlueprintEntry(
+                        record.blueprint().id().toString(),
+                        record.blueprint().name(),
+                        record.blueprint().parts().size()))
+                .toList();
+        final String message = entries.isEmpty()
+                ? "У тебя пока нет сохранённых чертежей."
+                : "Выбери чертёж, чтобы загрузить его в редактор.";
+        PacketDistributor.sendToPlayer(player, new ListSnapshot(entries, message));
     }
 
     private static void handleRequest(final Request request, final IPayloadContext context) {
