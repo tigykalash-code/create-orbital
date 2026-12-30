@@ -10,8 +10,12 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -25,8 +29,31 @@ public final class VehicleAssemblyScreen extends Screen {
     private static final int ACCENT = 0xFF58C6E5;
     private static final int MUTED = 0xFF9BAFBE;
     private static final int GRID = 0xFF344653;
+    private static final CatalogEntry[] COMPONENT_CATALOG = {
+            new CatalogEntry("command_module", "Командный модуль"),
+            new CatalogEntry("structural_fuselage", "Фюзеляж"),
+            new CatalogEntry("fuel_tank", "Топливный бак Orbital"),
+            new CatalogEntry("engine", "Двигатель Orbital"),
+            new CatalogEntry("decoupler", "Разделитель ступеней"),
+            new CatalogEntry("payload_bay", "Отсек нагрузки"),
+            new CatalogEntry("landing_gear", "Посадочные опоры"),
+            new CatalogEntry("create_fluid_tank", "Бак Create"),
+            new CatalogEntry("propulsion_fluid_tank", "Бак Propulsion"),
+            new CatalogEntry("propulsion_fluid_vessel", "Ёмкость Propulsion"),
+            new CatalogEntry("propulsion_thruster", "Тяговый двигатель"),
+            new CatalogEntry("propulsion_vector_thruster", "Векторный двигатель"),
+            new CatalogEntry("propulsion_liquid_vector_thruster", "Жидкостный векторный"),
+            new CatalogEntry("propulsion_ion_thruster", "Ионный двигатель"),
+            new CatalogEntry("propulsion_solid_fuel_thruster", "Твердотопливный двигатель"),
+            new CatalogEntry("propulsion_rcs_thruster", "RCS-двигатель"),
+            new CatalogEntry("propulsion_single_rcs_thruster", "Малый RCS")
+    };
 
     private final List<PreviewPart> preview = new ArrayList<>();
+    private final List<String> validationMessages = new ArrayList<>();
+    private boolean showValidation;
+    private boolean validationHasErrors;
+    private boolean catalogOpen;
     private EditBox blueprintId, blueprintName, component, px, py, pz, facing, stage;
     private float cameraYaw = 0.65f;
     private float cameraPitch = 0.28f;
@@ -79,8 +106,8 @@ public final class VehicleAssemblyScreen extends Screen {
             syncMessage = "Список чертежей отправлен в чат.";
         }).bounds(left + 12, top + 160, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Каталог"), b -> {
-            send("orbital parts");
-            syncMessage = "Каталог деталей отправлен в чат.";
+            catalogOpen = !catalogOpen;
+            syncMessage = catalogOpen ? "Выбери деталь в открывшемся каталоге." : "Каталог закрыт.";
         }).bounds(left + 94, top + 160, 78, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("Добавить"), b -> addPart())
@@ -95,11 +122,15 @@ public final class VehicleAssemblyScreen extends Screen {
             if (requireBlueprint()) send("orbital blueprint show " + id());
         }).bounds(left + 666, top + 294, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Проверка"), b -> {
-            if (requireBlueprint()) send("orbital blueprint validate " + id());
+            if (requireBlueprint()) {
+                runPreviewValidation();
+                send("orbital blueprint validate " + id());
+            }
         }).bounds(left + 758, top + 294, 88, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Очистить"), b -> {
             if (!requireBlueprint()) return;
-            preview.clear(); selected = -1; send("orbital blueprint clear " + id());
+            preview.clear(); selected = -1; showValidation = false;
+            send("orbital blueprint clear " + id());
             syncMessage = "Чертёж очищен.";
         }).bounds(left + 666, top + 326, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Загрузить последний / UUID"), b -> requestBlueprint())
@@ -156,6 +187,8 @@ public final class VehicleAssemblyScreen extends Screen {
     private void createBlueprint(String mode) {
         preview.clear();
         selected = -1;
+        showValidation = false;
+        catalogOpen = false;
         blueprintId.setValue("");
         syncMessage = mode.equals("starter")
                 ? "Создаю стартовый шаблон на сервере…"
@@ -173,16 +206,18 @@ public final class VehicleAssemblyScreen extends Screen {
     private void addPart() {
         if (!requireBlueprint()) return;
         int x = integer(px), y = integer(py), z = integer(pz), st = Math.max(0, Math.min(7, integer(stage)));
-        String part = clean(component), dir = clean(facing);
+        String part = componentAlias(component.getValue()), dir = clean(facing);
         if (part.isBlank()) return;
         preview.add(new PreviewPart(part, x, y, z, st, dir));
         selected = preview.size() - 1;
+        showValidation = false;
         send("orbital blueprint add " + id() + " " + part + " " + x + " " + y + " " + z + " " + dir + " " + st);
     }
     private void removeSelected() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.remove(selected);
         selected = -1;
+        showValidation = false;
         send("orbital blueprint remove " + id() + " " + p.x + " " + p.y + " " + p.z);
     }
     private void setFacing() {
@@ -191,6 +226,7 @@ public final class VehicleAssemblyScreen extends Screen {
         String direction = clean(facing);
         send("orbital blueprint facing " + id() + " " + p.x + " " + p.y + " " + p.z + " " + direction);
         p.facing = direction;
+        showValidation = false;
     }
 
     private void moveSelected() {
@@ -203,12 +239,14 @@ public final class VehicleAssemblyScreen extends Screen {
                 + " " + x + " " + y + " " + z);
         p.x = x; p.y = y; p.z = z;
         p.commitDragOrigin();
+        showValidation = false;
     }
     private void setStage() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.get(selected);
         send("orbital blueprint stage " + id() + " " + p.x + " " + p.y + " " + p.z + " " + Math.max(0, Math.min(7, integer(stage))));
         p.stage = Math.max(0, Math.min(7, integer(stage)));
+        showValidation = false;
     }
 
     @Override
@@ -220,13 +258,14 @@ public final class VehicleAssemblyScreen extends Screen {
         g.fill(left, top + 38, left + 860, top + 40, ACCENT);
         g.drawString(font, "CREATE: ORBITAL  //  VEHICLE ASSEMBLY BUILDING", left + 14, top + 14, 0xFFEAF4FA, false);
 
-        g.fill(left + 8, top + 46, left + 180, top + 440, PANEL_2);
+        g.fill(left + 8, top + 46, left + 180, top + 496, PANEL_2);
         g.drawString(font, "ЧЕРТЁЖ", left + 14, top + 48, ACCENT, false);
         g.drawString(font, "Создать или выбрать", left + 14, top + 82, MUTED, false);
         g.drawString(font, "3D СБОРКА", left + 200, top + 46, ACCENT, false);
         g.fill(viewLeft, viewTop, viewRight, viewBottom, 0xFF101820);
         drawGrid(g);
         drawRocket(g);
+        if (catalogOpen) drawCatalogOverlay(g, mx, my);
         g.drawString(font, "ЛКМ по детали — выбрать · зажать и вести — вращать · колесо — масштаб",
                 viewLeft + 8, viewBottom - 16, MUTED, false);
 
@@ -241,25 +280,39 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "В предпросмотре: " + preview.size() + " деталей", left + 666, top + 354, MUTED, false);
         g.drawString(font, "Видимых: " + visibleCount + " · ступень: " + (visibleStage < 0 ? "все" : visibleStage), left + 666, top + 370, MUTED, false);
         g.drawString(font, "ЧЕРТЁЖ СЕРВЕРА", left + 14, top + 202, ACCENT, false);
-        g.drawString(font, "UUID вставляется вручную из чата", left + 14, top + 222, MUTED, false);
-        g.drawString(font, "Сервер сохраняет каждое изменение", left + 14, top + 244, MUTED, false);
+        g.drawString(font, "Новая ракета загружается автоматически", left + 14, top + 222, MUTED, false);
+        g.drawString(font, "Изменения сохраняются на сервере", left + 14, top + 244, MUTED, false);
         g.drawString(font, "Геометрия: модели Blockbench из файлов,", left + 14, top + 282, MUTED, false);
         g.drawString(font, "если для компонента есть модель.", left + 14, top + 298, MUTED, false);
         g.drawString(font, "Красный контур = геометрия пересекается.", left + 14, top + 314, MUTED, false);
-        g.drawString(font, "СОСТАВ СТУПЕНЕЙ", left + 14, top + 340, ACCENT, false);
-        for (int st = 0; st < 8; st++) {
-            final int stageIndex = st;
-            long parts = preview.stream().filter(p -> p.stage == stageIndex).count();
-            long engines = preview.stream().filter(p -> p.stage == stageIndex && isEngine(p.name)).count();
-            long separators = preview.stream().filter(p -> p.stage == stageIndex && isSeparator(p.name)).count();
-            int rowY = top + 358 + st * 13;
-            if (visibleStage == st) g.fill(left + 10, rowY - 2, left + 174, rowY + 11, 0xFF304A59);
-            int rowColor = parts == 0 ? MUTED : stageColor(st);
-            g.drawString(font, "S" + st + "  " + parts + " дет.  " + engines + " двиг.  " + separators + " разд.",
-                    left + 14, rowY, rowColor, false);
+        if (showValidation) {
+            g.drawString(font, "РЕЗУЛЬТАТ ПРОВЕРКИ", left + 14, top + 340, ACCENT, false);
+            for (int i = 0; i < Math.min(6, validationMessages.size()); i++) {
+                String message = validationMessages.get(i);
+                int color = message.startsWith("ОШИБКА") ? 0xFFFF7777
+                        : message.startsWith("ВНИМАНИЕ") ? 0xFFFFD36A : 0xFF8FD6A0;
+                g.drawString(font, fitLeftPanelText(message), left + 14, top + 358 + i * 14, color, false);
+            }
+            if (validationMessages.size() > 6) {
+                g.drawString(font, "И ещё " + (validationMessages.size() - 6) + " замеч.",
+                        left + 14, top + 444, MUTED, false);
+            }
+        } else {
+            g.drawString(font, "СОСТАВ СТУПЕНЕЙ", left + 14, top + 340, ACCENT, false);
+            for (int st = 0; st < 8; st++) {
+                final int stageIndex = st;
+                long parts = preview.stream().filter(p -> p.stage == stageIndex).count();
+                long engines = preview.stream().filter(p -> p.stage == stageIndex && isEngine(p.name)).count();
+                long separators = preview.stream().filter(p -> p.stage == stageIndex && isSeparator(p.name)).count();
+                int rowY = top + 358 + st * 13;
+                if (visibleStage == st) g.fill(left + 10, rowY - 2, left + 174, rowY + 11, 0xFF304A59);
+                int rowColor = parts == 0 ? MUTED : stageColor(st);
+                g.drawString(font, "S" + st + "  " + parts + " дет.  " + engines + " двиг.  " + separators + " разд.",
+                        left + 14, rowY, rowColor, false);
+            }
         }
         g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
-        g.drawString(font, "Dev 21 · stage composition panel", left + 14, top + 490, MUTED, false);
+        g.drawString(font, "Dev 23 · catalog + validation", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -412,7 +465,8 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private static boolean isEngine(String name) {
         String id = name.toLowerCase(java.util.Locale.ROOT);
-        return id.contains("thruster") || id.contains("engine") || id.contains("motor");
+        return (id.contains("thruster") && !id.contains("rcs"))
+                || id.contains("engine") || id.contains("motor");
     }
 
     private static boolean isSeparator(String name) {
@@ -424,6 +478,194 @@ public final class VehicleAssemblyScreen extends Screen {
         int[] colors = {0xFF7FC5D9,0xFF91B7E8,0xFF9EC98C,0xFFE3B46B,
                 0xFFCA9BDA,0xFFD58C8C,0xFFB0B7C1,0xFFDBD5B4};
         return colors[Math.max(0, Math.min(colors.length - 1, stage))];
+    }
+
+    private void drawCatalogOverlay(GuiGraphics g, int mouseX, int mouseY) {
+        int x = viewLeft + 12;
+        int y = viewTop + 12;
+        int width = viewRight - viewLeft - 24;
+        int rowHeight = 20;
+        int columnWidth = (width - 16) / 2;
+        g.fill(x, y, x + width, y + 226, 0xF0202D3A);
+        g.fill(x, y, x + width, y + 24, 0xFF101820);
+        g.drawString(font, "КАТАЛОГ КОМПОНЕНТОВ", x + 8, y + 8, ACCENT, false);
+        g.drawString(font, "Нажми на деталь, чтобы выбрать её", x + 8, y + 29, MUTED, false);
+        int listTop = y + 48;
+        for (int i = 0; i < COMPONENT_CATALOG.length; i++) {
+            int column = i / 9;
+            int row = i % 9;
+            int itemX = x + 8 + column * columnWidth;
+            int itemY = listTop + row * rowHeight;
+            boolean hovered = mouseX >= itemX && mouseX < itemX + columnWidth - 4
+                    && mouseY >= itemY - 2 && mouseY < itemY + rowHeight - 2;
+            if (hovered) g.fill(itemX - 3, itemY - 3, itemX + columnWidth - 6, itemY + rowHeight - 3, 0xFF304A59);
+            g.drawString(font, (i + 1) + ". " + COMPONENT_CATALOG[i].label(),
+                    itemX, itemY + 2, hovered ? 0xFFFFFFFF : 0xFFEAF4FA, false);
+        }
+    }
+
+    private void selectCatalogEntry(double mouseX, double mouseY) {
+        int x = viewLeft + 12;
+        int y = viewTop + 12;
+        int width = viewRight - viewLeft - 24;
+        int columnWidth = (width - 16) / 2;
+        int listTop = y + 48;
+        int rowHeight = 20;
+        int column = mouseX < x + 8 + columnWidth ? 0 : 1;
+        int row = (int) ((mouseY - listTop) / rowHeight);
+        int index = column * 9 + row;
+        if (mouseX >= x + 8 && mouseX < x + width - 8 && row >= 0 && row < 9
+                && index >= 0 && index < COMPONENT_CATALOG.length) {
+            component.setValue(COMPONENT_CATALOG[index].alias());
+            syncMessage = "Выбрано: " + COMPONENT_CATALOG[index].label();
+        } else {
+            syncMessage = "Каталог закрыт.";
+        }
+        catalogOpen = false;
+    }
+
+    private void runPreviewValidation() {
+        validationMessages.clear();
+        validationHasErrors = false;
+        showValidation = true;
+
+        if (preview.isEmpty()) {
+            addValidationError("Чертёж пустой");
+        }
+
+        long commandCount = preview.stream()
+                .filter(part -> part.name.toLowerCase(java.util.Locale.ROOT).contains("command_module"))
+                .count();
+        if (commandCount == 0) addValidationError("Нет командного модуля");
+        if (commandCount > 1) addValidationError("Командных модулей больше одного");
+        if (commandCount == 1 && preview.stream().filter(
+                part -> part.name.toLowerCase(java.util.Locale.ROOT).contains("command_module"))
+                .anyMatch(part -> part.stage != 0)) {
+            addValidationError("Командный модуль не в S0");
+        }
+
+        if (preview.stream().noneMatch(part -> isEngine(part.name))) {
+            addValidationError("Нет основного двигателя");
+        }
+
+        Set<Integer> stages = new TreeSet<>();
+        Set<GridPosition> positions = new HashSet<>();
+        boolean duplicatePosition = false;
+        for (PreviewPart part : preview) {
+            stages.add(part.stage);
+            if (!positions.add(new GridPosition(part.x, part.y, part.z))) duplicatePosition = true;
+        }
+        int expected = 0;
+        for (int stageIndex : stages) {
+            if (stageIndex != expected++) {
+                addValidationError("В нумерации ступеней есть пропуск");
+                break;
+            }
+        }
+        if (duplicatePosition) addValidationError("Две детали стоят в одной точке");
+
+        if (preview.stream().noneMatch(part -> isTank(part.name))) {
+            addValidationWarning("Не найден топливный бак");
+        }
+        long separatorCount = preview.stream().filter(part -> isSeparator(part.name)).count();
+        if (stages.size() > 1 && separatorCount == 0) {
+            addValidationWarning("Нет разделителя ступеней");
+        }
+        int connectedGroups = countConnectedGroups();
+        if (connectedGroups > 1) {
+            addValidationWarning("Конструкция разорвана: групп " + connectedGroups);
+        }
+        if (validationMessages.isEmpty()) {
+            validationMessages.add("Проверка не нашла проблем");
+        }
+        syncMessage = validationHasErrors
+                ? "Предварительная проверка: найдены ошибки."
+                : "Предварительная проверка завершена.";
+    }
+
+    private void addValidationError(String message) {
+        validationHasErrors = true;
+        validationMessages.add("ОШИБКА · " + message);
+    }
+
+    private void addValidationWarning(String message) {
+        validationMessages.add("ВНИМАНИЕ · " + message);
+    }
+
+    private String fitLeftPanelText(String text) {
+        String fitted = text;
+        while (fitted.length() > 1 && font.width(fitted) > 158) {
+            fitted = fitted.substring(0, fitted.length() - 1);
+        }
+        return fitted.equals(text) ? fitted : fitted + "…";
+    }
+
+    private boolean isTank(String name) {
+        String id = name.toLowerCase(java.util.Locale.ROOT);
+        return id.contains("tank") || id.contains("vessel");
+    }
+
+    private int countConnectedGroups() {
+        Set<GridPosition> remaining = new HashSet<>();
+        for (PreviewPart part : preview) remaining.add(new GridPosition(part.x, part.y, part.z));
+        int groups = 0;
+        while (!remaining.isEmpty()) {
+            GridPosition first = remaining.iterator().next();
+            remaining.remove(first);
+            ArrayDeque<GridPosition> queue = new ArrayDeque<>();
+            queue.add(first);
+            groups++;
+            while (!queue.isEmpty()) {
+                GridPosition current = queue.removeFirst();
+                GridPosition[] neighbours = {
+                        new GridPosition(current.x() + 1, current.y(), current.z()),
+                        new GridPosition(current.x() - 1, current.y(), current.z()),
+                        new GridPosition(current.x(), current.y() + 1, current.z()),
+                        new GridPosition(current.x(), current.y() - 1, current.z()),
+                        new GridPosition(current.x(), current.y(), current.z() + 1),
+                        new GridPosition(current.x(), current.y(), current.z() - 1)
+                };
+                for (GridPosition neighbour : neighbours) {
+                    if (remaining.remove(neighbour)) queue.addLast(neighbour);
+                }
+            }
+        }
+        return groups;
+    }
+
+    private String componentAlias(String value) {
+        String cleaned = value.trim().replaceAll("[^a-zA-Z0-9:_-]", "");
+        for (CatalogEntry entry : COMPONENT_CATALOG) {
+            if (entry.alias().equals(cleaned)) return cleaned;
+            String id = switch (entry.alias()) {
+                case "command_module" -> "create_orbital:command_module";
+                case "structural_fuselage" -> "create_orbital:structural_fuselage";
+                case "fuel_tank" -> "create_orbital:fuel_tank";
+                case "engine" -> "create_orbital:engine";
+                case "decoupler" -> "create_orbital:decoupler";
+                case "payload_bay" -> "create_orbital:payload_bay";
+                case "landing_gear" -> "create_orbital:landing_gear";
+                case "create_fluid_tank" -> "create:fluid_tank";
+                case "propulsion_fluid_tank" -> "createpropulsion:platinum_fluid_tank";
+                case "propulsion_fluid_vessel" -> "createpropulsion:platinum_fluid_vessel";
+                case "propulsion_thruster" -> "createpropulsion:thruster";
+                case "propulsion_vector_thruster" -> "createpropulsion:vector_thruster";
+                case "propulsion_liquid_vector_thruster" -> "createpropulsion:liquid_vector_thruster";
+                case "propulsion_ion_thruster" -> "createpropulsion:ion_thruster";
+                case "propulsion_solid_fuel_thruster" -> "createpropulsion:solid_fuel_thruster";
+                case "propulsion_rcs_thruster" -> "createpropulsion:rcs_thruster";
+                case "propulsion_single_rcs_thruster" -> "createpropulsion:single_rcs_thruster";
+                default -> "";
+            };
+            if (id.equals(cleaned)) return entry.alias();
+        }
+        return cleaned;
+    }
+
+    private record GridPosition(int x, int y, int z) {
+    }
+
+    private record CatalogEntry(String alias, String label) {
     }
 
     private void requestBlueprint() {
@@ -445,6 +687,8 @@ public final class VehicleAssemblyScreen extends Screen {
         }
         screen.preview.clear();
         screen.selected = -1;
+        screen.showValidation = false;
+        screen.catalogOpen = false;
         screen.blueprintId.setValue(snapshot.blueprintId());
         screen.blueprintName.setValue(snapshot.blueprintName());
         for (BlueprintSyncPayload.PartData part : snapshot.parts()) {
@@ -458,6 +702,12 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && catalogOpen
+                && mouseX >= viewLeft && mouseX <= viewRight
+                && mouseY >= viewTop && mouseY <= viewBottom) {
+            selectCatalogEntry(mouseX, mouseY);
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
             int nearest = -1; double best = 22 * 22;
@@ -470,9 +720,11 @@ public final class VehicleAssemblyScreen extends Screen {
             if(nearest>=0){selected=nearest; PreviewPart p=preview.get(nearest);
                 px.setValue(Integer.toString(p.x));py.setValue(Integer.toString(p.y));pz.setValue(Integer.toString(p.z));
                 component.setValue(p.name);stage.setValue(Integer.toString(p.stage));facing.setValue(p.facing);}
+            showValidation = false;
             draggingPart = moveMode && nearest >= 0;
             dragging = !draggingPart;
             if (draggingPart) {
+                showValidation = false;
                 PreviewPart p = preview.get(selected);
                 dragStartX = p.x; dragStartZ = p.z;
                 dragAccumX = 0; dragAccumZ = 0;
