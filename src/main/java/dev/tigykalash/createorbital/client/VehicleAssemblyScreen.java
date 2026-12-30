@@ -960,14 +960,18 @@ public final class VehicleAssemblyScreen extends Screen {
                         left + 14, top + 444, MUTED, false);
             }
         } else {
-            g.drawString(font, "СОСТАВ СТУПЕНЕЙ", left + 14, top + 340, ACCENT, false);
+            g.drawString(font, "СОСТАВ СТУПЕНЕЙ · клик: выбрать · Ctrl: добавить", left + 14, top + 340, ACCENT, false);
             for (int st = 0; st < 8; st++) {
                 final int stageIndex = st;
                 long parts = preview.stream().filter(p -> p.stage == stageIndex).count();
                 long engines = preview.stream().filter(p -> p.stage == stageIndex && isEngine(p.name)).count();
                 long separators = preview.stream().filter(p -> p.stage == stageIndex && isSeparator(p.name)).count();
                 int rowY = top + 358 + st * 13;
-                if (visibleStage == st) g.fill(left + 10, rowY - 2, left + 174, rowY + 11, 0xFF304A59);
+                boolean hasSelectedPart = multiSelection.stream()
+                        .anyMatch(index -> index >= 0 && index < preview.size() && preview.get(index).stage == stageIndex);
+                if (visibleStage == st || hasSelectedPart) {
+                    g.fill(left + 10, rowY - 2, left + 174, rowY + 11, 0xFF304A59);
+                }
                 int rowColor = parts == 0 ? MUTED : stageColor(st);
                 g.drawString(font, "S" + st + "  " + parts + " дет.  " + engines + " двиг.  " + separators + " разд.",
                         left + 14, rowY, rowColor, false);
@@ -2039,6 +2043,18 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !showValidation) {
+            int panelLeft = Math.max(8, (width - 860) / 2);
+            int panelTop = Math.max(8, (height - 500) / 2);
+            int stageListTop = panelTop + 356;
+            int stageListBottom = stageListTop + 8 * 13;
+            if (mouseX >= panelLeft + 8 && mouseX <= panelLeft + 180
+                    && mouseY >= stageListTop && mouseY < stageListBottom) {
+                int stageIndex = (int) ((mouseY - stageListTop) / 13);
+                selectStageGroup(stageIndex, hasControlDown());
+                return true;
+            }
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && componentListOpen
                 && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
