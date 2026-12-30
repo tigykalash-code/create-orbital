@@ -25,7 +25,7 @@ import java.util.UUID;
  * this client-side viewport previews edits made in this session.
  */
 public final class VehicleAssemblyScreen extends Screen {
-    private static final int BG = 0xF00D141C;
+    private static final int BG = 0xFF0D141C;
     private static final int PANEL = 0xFF18232E;
     private static final int PANEL_2 = 0xFF202D39;
     private static final int ACCENT = 0xFF58C6E5;
@@ -104,6 +104,7 @@ public final class VehicleAssemblyScreen extends Screen {
     private Button layerButton;
     private Button settingsButton;
     private boolean settingsOpen;
+    private boolean cleanView;
     private int visibleStage = -1;
     private double lastMouseX, lastMouseY;
     private double dragAccumX, dragAccumZ;
@@ -125,8 +126,7 @@ public final class VehicleAssemblyScreen extends Screen {
         clearWidgets();
         int left = Math.max(8, (width - 860) / 2);
         int top = Math.max(8, (height - 500) / 2);
-        viewLeft = left + 190; viewTop = top + 58;
-        viewRight = left + 650; viewBottom = top + 430;
+        updateViewportBounds();
 
         blueprintName = field(left + 12, top + 54, 160, "Имя ракеты");
         blueprintName.setValue("My first rocket");
@@ -909,6 +909,19 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_TAB) {
+            cleanView = !cleanView;
+            if (cleanView) {
+                settingsOpen = false;
+                componentListOpen = false;
+                catalogOpen = false;
+                listOpen = false;
+                showValidation = false;
+                setFocused(null);
+            }
+            updateViewportBounds();
+            return true;
+        }
         // Escape is handled before focused widgets so EditBox/search controls
         // cannot trap the user inside the non-pausing VAB screen.
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
@@ -1018,6 +1031,7 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
+        if (cleanView) return true;
         if (listOpen) {
             if (!Character.isISOControl(codePoint) && savedBlueprintSearchQuery.length() < 48
                     && (Character.isLetterOrDigit(codePoint) || Character.isWhitespace(codePoint)
@@ -1069,13 +1083,50 @@ public final class VehicleAssemblyScreen extends Screen {
                 + (separators > 0 ? " " + separators + "р" : "");
     }
 
+    private void updateViewportBounds() {
+        if (cleanView) {
+            viewLeft = 8;
+            viewTop = 26;
+            viewRight = Math.max(viewLeft + 1, width - 8);
+            viewBottom = Math.max(viewTop + 1, height - 8);
+            return;
+        }
+        final int left = Math.max(8, (width - 860) / 2);
+        final int top = Math.max(8, (height - 500) / 2);
+        viewLeft = left + 190;
+        viewTop = top + 58;
+        viewRight = left + 650;
+        viewBottom = top + 430;
+    }
+
     private static String formatStageValue(double value) {
         if (!Double.isFinite(value) || value < 0.0d) return "?";
         return Long.toString(Math.round(value));
     }
 
+    /**
+     * The VAB draws an opaque background itself. The default Screen background
+     * applies a blur pass; calling the superclass render after drawing the VAB
+     * used to blur all custom labels and the 3D viewport before widgets appeared.
+     */
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        // Intentionally empty. render() owns the complete VAB background.
+    }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
+        if (cleanView) {
+            g.fill(0, 0, width, height, BG);
+            g.fill(viewLeft, viewTop, viewRight, viewBottom, 0xFF101820);
+            drawGrid(g);
+            drawRocket(g);
+            drawMoveGizmo(g);
+            if (marqueeDragging) drawSelectionMarquee(g);
+            g.drawString(font, "TAB — вернуть интерфейс · F10 — закрыть", 10, 10,
+                    0xFFEAF4FA, true);
+            return;
+        }
         g.fill(0, 0, width, height, BG);
         int left = Math.max(8, (width - 860) / 2), top = Math.max(8, (height - 500) / 2);
         g.fill(left, top, left + 860, top + 500, PANEL);
@@ -2461,6 +2512,10 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (cleanView && (mouseX < viewLeft || mouseX > viewRight
+                || mouseY < viewTop || mouseY > viewBottom)) {
+            return true;
+        }
         if (settingsOpen) {
             if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return true;
             int x = settingsPanelX();
@@ -2587,7 +2642,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
             lastMouseX=mouseX;lastMouseY=mouseY;return true;
         }
-        return super.mouseClicked(mouseX,mouseY,button);
+        return cleanView || super.mouseClicked(mouseX,mouseY,button);
     }
 
     @Override
