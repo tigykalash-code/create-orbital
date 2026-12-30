@@ -65,6 +65,25 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void translatesGroupAtomicallyThroughItsOwnOldCells() {
+        final VehicleBlueprint original = sample();
+        final VehicleBlueprint moved = VehicleBlueprintEditor.translateGroup(original,
+                List.of(new BlueprintPosition(0, 4, 0), new BlueprintPosition(0, 2, 0)), 0, -1, 0);
+        assertTrue(moved.parts().stream().anyMatch(p -> p.localPosition().equals(new BlueprintPosition(0, 3, 0))));
+        assertTrue(moved.parts().stream().anyMatch(p -> p.localPosition().equals(new BlueprintPosition(0, 1, 0))));
+        assertEquals(new BlueprintPosition(0, 0, 0), moved.parts().get(2).localPosition());
+        assertEquals(new BlueprintPosition(0, 4, 0), original.parts().get(0).localPosition());
+    }
+
+    @Test
+    void groupTranslationRejectsCollisionWithUnselectedPartAndOutOfBounds() {
+        final VehicleBlueprint original = sample();
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.translateGroup(original,
+                List.of(new BlueprintPosition(0, 4, 0)), 0, -4, 0));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.translateGroup(original,
+                List.of(new BlueprintPosition(0, 4, 0)), 0, 61, 0));
+    }
+    @Test
     void changesFacingAndStage() {
         final VehicleBlueprint rotated = VehicleBlueprintEditor.setFacing(
                 sample(), new BlueprintPosition(0, 0, 0), VehicleFacing.NORTH
