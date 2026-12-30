@@ -87,6 +87,12 @@ public final class VehicleBlueprintEditCommands {
                                                 .then(Commands.argument("stage", integer(0, 7))
                                                         .executes(VehicleBlueprintEditCommands::stage))))));
 
+        final var stageGroup = Commands.literal("stage-group")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("stage", integer(0, 7))
+                                .then(Commands.argument("positions", greedyString())
+                                        .executes(VehicleBlueprintEditCommands::stageGroup))));
+
         final var rename = Commands.literal("rename")
                 .then(Commands.argument("id", word())
                         .then(Commands.argument("name", greedyString())
@@ -109,6 +115,7 @@ public final class VehicleBlueprintEditCommands {
                 .then(facing)
                 .then(roll)
                 .then(stage)
+                .then(stageGroup)
                 .then(rename)
                 .then(clear)
                 .then(starterTemplate);
@@ -193,6 +200,28 @@ public final class VehicleBlueprintEditCommands {
         return edit(context, blueprint -> VehicleBlueprintEditor.setStage(
                 blueprint, position(context), getInteger(context, "stage")
         ), "Ступень компонента изменена.");
+    }
+
+    private static int stageGroup(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final List<BlueprintPosition> positions = new java.util.ArrayList<>();
+        try {
+            for (String entry : getString(context, "positions").split(";")) {
+                String[] xyz = entry.trim().split(",");
+                if (xyz.length != 3) throw new IllegalArgumentException("Positions must use x,y,z;x,y,z format.");
+                positions.add(new BlueprintPosition(Integer.parseInt(xyz[0].trim()),
+                        Integer.parseInt(xyz[1].trim()), Integer.parseInt(xyz[2].trim())));
+            }
+            if (positions.size() > VehicleBlueprintEditor.MAX_PARTS) {
+                throw new IllegalArgumentException("Too many selected components.");
+            }
+        } catch (NumberFormatException exception) {
+            return fail(context, "Invalid group position coordinates.");
+        } catch (IllegalArgumentException exception) {
+            return fail(context, exception.getMessage());
+        }
+        final int stageIndex = getInteger(context, "stage");
+        return edit(context, blueprint -> VehicleBlueprintEditor.setStageGroup(blueprint, positions, stageIndex),
+                "Ступень назначена выбранной группе деталей.");
     }
 
     private static int rename(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

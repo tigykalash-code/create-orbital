@@ -358,10 +358,25 @@ public final class VehicleAssemblyScreen extends Screen {
     }
     private void setStage() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
-        PreviewPart p = preview.get(selected);
-        if (p.stage != Math.max(0, Math.min(7, integer(stage)))) pushUndo();
-        send("orbital blueprint stage " + id() + " " + p.x + " " + p.y + " " + p.z + " " + Math.max(0, Math.min(7, integer(stage))));
-        p.stage = Math.max(0, Math.min(7, integer(stage)));
+        int targetStage = Math.max(0, Math.min(7, integer(stage)));
+        List<Integer> indices = multiSelection.size() > 1 && multiSelection.contains(selected)
+                ? multiSelection.stream().filter(i -> i >= 0 && i < preview.size()).sorted().toList()
+                : List.of(selected);
+        if (indices.stream().allMatch(i -> preview.get(i).stage == targetStage)) return;
+        pushUndo();
+        if (indices.size() == 1) {
+            PreviewPart part = preview.get(indices.get(0));
+            send("orbital blueprint stage " + id() + " " + part.x + " " + part.y + " " + part.z + " " + targetStage);
+            part.stage = targetStage;
+            syncMessage = "Ступень детали изменена на S" + targetStage + ".";
+        } else {
+            String positions = indices.stream().map(i -> preview.get(i))
+                    .map(p -> p.x + "," + p.y + "," + p.z)
+                    .collect(java.util.stream.Collectors.joining(";"));
+            send("orbital blueprint stage-group " + id() + " " + targetStage + " " + positions);
+            for (int index : indices) preview.get(index).stage = targetStage;
+            syncMessage = "Ступень S" + targetStage + " назначена группе из " + indices.size() + " деталей.";
+        }
         showValidation = false;
     }
 
@@ -556,7 +571,7 @@ public final class VehicleAssemblyScreen extends Screen {
         drawMoveGizmo(g);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
-        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · стрелки/PgUp/PgDn: двигать группу · колесо: масштаб",
+        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · стрелки: двигать · Ступень: назначить группе · колесо: масштаб",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
         g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E ориентация",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
@@ -618,7 +633,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
-        g.drawString(font, "Dev 35 · configurable movement grid snapping", left + 14, top + 490, MUTED, false);
+        g.drawString(font, "Dev 37 · group stage assignment", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 

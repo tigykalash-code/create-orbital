@@ -170,6 +170,32 @@ public final class VehicleBlueprintEditor {
         return copyWithParts(blueprint, parts);
     }
 
+    /** Atomically assigns one stage to every selected component. */
+    public static VehicleBlueprint setStageGroup(final VehicleBlueprint blueprint,
+            final List<BlueprintPosition> positions, final int stageIndex) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(positions, "positions");
+        if (stageIndex < 0 || stageIndex > MAX_STAGE) {
+            throw new IllegalArgumentException("Stage index must be between 0 and " + MAX_STAGE + ".");
+        }
+        if (positions.isEmpty()) throw new IllegalArgumentException("Select at least one component.");
+        final java.util.Set<BlueprintPosition> selected = new java.util.HashSet<>(positions);
+        if (selected.size() != positions.size()) throw new IllegalArgumentException("Selected positions contain duplicates.");
+        for (BlueprintPosition position : selected) {
+            if (indexAt(blueprint.parts(), position) < 0) {
+                throw new IllegalArgumentException("There is no component at " + position + ".");
+            }
+        }
+        final List<VehicleBlueprint.PartPlacement> updated = new ArrayList<>(blueprint.parts().size());
+        for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
+            updated.add(selected.contains(part.localPosition())
+                    ? new VehicleBlueprint.PartPlacement(part.componentId(), part.localPosition(),
+                            part.facing(), stageIndex, part.rollDegrees())
+                    : part);
+        }
+        return copyWithParts(blueprint, updated);
+    }
+
     public static VehicleBlueprint clear(final VehicleBlueprint blueprint) {
         Objects.requireNonNull(blueprint, "blueprint");
         return copyWithParts(blueprint, List.of());

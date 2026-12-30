@@ -84,6 +84,33 @@ class VehicleBlueprintEditorTest {
                 List.of(new BlueprintPosition(0, 4, 0)), 0, 61, 0));
     }
     @Test
+    void assignsStageToGroupAtomicallyAndPreservesOtherProperties() {
+        final VehicleBlueprint original = sample();
+        final BlueprintPosition commandPosition = new BlueprintPosition(0, 4, 0);
+        final BlueprintPosition enginePosition = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint rolled = VehicleBlueprintEditor.setRoll(original, enginePosition, 90);
+        final VehicleBlueprint updated = VehicleBlueprintEditor.setStageGroup(rolled,
+                List.of(commandPosition, enginePosition), 3);
+        assertEquals(3, updated.parts().get(0).stageIndex());
+        assertEquals(3, updated.parts().get(2).stageIndex());
+        assertEquals(90, updated.parts().get(2).rollDegrees());
+        assertEquals(0, updated.parts().get(1).stageIndex());
+        assertEquals(0, original.parts().get(0).stageIndex());
+    }
+
+    @Test
+    void groupStageRejectsMissingDuplicateAndInvalidStage() {
+        final VehicleBlueprint original = sample();
+        final BlueprintPosition present = new BlueprintPosition(0, 4, 0);
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.setStageGroup(
+                original, List.of(present, present), 2));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.setStageGroup(
+                original, List.of(new BlueprintPosition(9, 9, 9)), 2));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.setStageGroup(
+                original, List.of(present), 8));
+    }
+
+    @Test
     void changesFacingAndStage() {
         final VehicleBlueprint rotated = VehicleBlueprintEditor.setFacing(
                 sample(), new BlueprintPosition(0, 0, 0), VehicleFacing.NORTH
