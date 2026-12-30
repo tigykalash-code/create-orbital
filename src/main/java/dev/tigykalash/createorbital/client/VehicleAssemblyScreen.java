@@ -164,6 +164,7 @@ public final class VehicleAssemblyScreen extends Screen {
         send("orbital blueprint move " + id() + " " + p.x + " " + p.y + " " + p.z
                 + " " + x + " " + y + " " + z);
         p.x = x; p.y = y; p.z = z;
+        p.commitDragOrigin();
     }
     private void setStage() {
         if (selected < 0 || selected >= preview.size()) return;
@@ -191,7 +192,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "ЛКМ по детали — выбрать · зажать и вести — вращать · колесо — масштаб",
                 viewLeft + 8, viewBottom - 16, MUTED, false);
 
-        g.fill(left + 658, top + 46, left + 852, top + 440, PANEL_2);
+        g.fill(left + 658, top + 46, left + 852, top + 474, PANEL_2);
         g.drawString(font, "ДЕТАЛИ / СВОЙСТВА", left + 666, top + 50, ACCENT, false);
         g.drawString(font, "Компонент", left + 666, top + 68, MUTED, false);
         g.drawString(font, "Координаты", left + 666, top + 112, MUTED, false);
