@@ -54,7 +54,9 @@ public final class VehicleBlueprintCommands {
                 .then(Commands.literal("validate")
                         .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::validate)))
                 .then(Commands.literal("stages")
-                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::stages)));
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::stages)))
+                .then(Commands.literal("structure")
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::structure)));
 
         event.getDispatcher().register(Commands.literal("orbital")
                 .then(Commands.literal("parts").executes(VehicleBlueprintCommands::listParts))
@@ -324,6 +326,53 @@ public final class VehicleBlueprintCommands {
             );
         }
         return summaries.size();
+    }
+
+    private static int structure(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final ServerPlayer player = context.getSource().getPlayerOrException();
+        final UUID id = parseId(context);
+        if (id == null) {
+            context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
+            return 0;
+        }
+        final VehicleBlueprintRegistry.BlueprintRecord record = getOwnedRecord(player, id);
+        if (record == null) {
+            context.getSource().sendFailure(Component.literal("Чертёж не найден или принадлежит другому игроку."));
+            return 0;
+        }
+
+        final VehicleBlueprintStructureAnalyzer.Report report =
+                VehicleBlueprintStructureAnalyzer.analyze(record.blueprint());
+        context.getSource().sendSuccess(
+                () -> Component.literal("Структурный анализ «" + record.blueprint().name() + "»: "
+                        + report.connectedGroupCount() + " связных групп; деталей вне главной группы: "
+                        + report.detachedPartCount() + "."),
+                false
+        );
+        if (report.connectedGroupCount() > 1) {
+            context.getSource().sendFailure(Component.literal(
+                    "Найдены отдельные группы деталей. Проверь координаты и соединения по граням блоков."));
+            for (final VehicleBlueprintStructureAnalyzer.GroupSummary group : report.groups()) {
+                context.getSource().sendSuccess(
+                        () -> Component.literal("Группа " + group.groupIndex() + ": "
+                                + group.partCount() + " деталей; пример координаты "
+                                + group.examplePosition().x() + ", "
+                                + group.examplePosition().y() + ", "
+                                + group.examplePosition().z()),
+                        false
+                );
+            }
+        } else {
+            context.getSource().sendSuccess(
+                    () -> Component.literal("Все детали образуют одну группу по соседству граней."),
+                    false
+            );
+        }
+        context.getSource().sendSuccess(
+                () -> Component.literal("Это предварительная проверка координатной связности, не физическая проверка форм и креплений."),
+                false
+        );
+        return report.connectedGroupCount();
     }
 
     private static VehicleBlueprintRegistry.BlueprintRecord getOwnedRecord(
