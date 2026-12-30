@@ -87,6 +87,9 @@ public final class BlueprintSyncPayload {
                         ByteBufCodecs.STRING_UTF8.encode(buffer, part.facing());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.stage());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.rollDegrees());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.thrustLimitPercent());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.fuelFillPercent());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.separationDelayTicks());
                     }
                 },
                 buffer -> {
@@ -103,6 +106,9 @@ public final class BlueprintSyncPayload {
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer)));
                     }
@@ -142,6 +148,9 @@ public final class BlueprintSyncPayload {
                         ByteBufCodecs.STRING_UTF8.encode(buffer, part.facing());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.stage());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.rollDegrees());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.thrustLimitPercent());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.fuelFillPercent());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.separationDelayTicks());
                     }
                 },
                 buffer -> {
@@ -158,6 +167,9 @@ public final class BlueprintSyncPayload {
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer)));
                     }
@@ -236,9 +248,20 @@ public final class BlueprintSyncPayload {
         }
     }
 
-    public record PartData(String component, int x, int y, int z, String facing, int stage, int rollDegrees) {
+    public record PartData(String component, int x, int y, int z, String facing, int stage, int rollDegrees,
+                           int thrustLimitPercent, int fuelFillPercent, int separationDelayTicks) {
         public PartData(String component, int x, int y, int z, String facing, int stage) {
-            this(component, x, y, z, facing, stage, 0);
+            this(component, x, y, z, facing, stage, 0, 100, 100, 0);
+        }
+        public PartData(String component, int x, int y, int z, String facing, int stage, int rollDegrees) {
+            this(component, x, y, z, facing, stage, rollDegrees, 100, 100, 0);
+        }
+        public PartData {
+            if (thrustLimitPercent < 0 || thrustLimitPercent > 100
+                    || fuelFillPercent < 0 || fuelFillPercent > 100
+                    || separationDelayTicks < 0 || separationDelayTicks > 200) {
+                throw new IllegalArgumentException("Invalid component setting values in blueprint payload.");
+            }
         }
     }
 
@@ -259,6 +282,9 @@ public final class BlueprintSyncPayload {
                         ByteBufCodecs.STRING_UTF8.encode(buffer, part.facing());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.stage());
                         ByteBufCodecs.VAR_INT.encode(buffer, part.rollDegrees());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.thrustLimitPercent());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.fuelFillPercent());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.separationDelayTicks());
                     }
                     ByteBufCodecs.STRING_UTF8.encode(buffer, snapshot.message());
                 },
@@ -277,6 +303,9 @@ public final class BlueprintSyncPayload {
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer),
                                 ByteBufCodecs.VAR_INT.decode(buffer)));
                     }
@@ -299,7 +328,7 @@ public final class BlueprintSyncPayload {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("4");
+        var registrar = event.registrar("5");
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, BlueprintSyncPayload::handleRequest);
         registrar.playToServer(ListRequest.TYPE, ListRequest.STREAM_CODEC, BlueprintSyncPayload::handleListRequest);
         registrar.playToServer(ReplaceRequest.TYPE, ReplaceRequest.STREAM_CODEC, BlueprintSyncPayload::handleReplaceRequest);
@@ -372,7 +401,10 @@ public final class BlueprintSyncPayload {
                     new BlueprintPosition(part.x(), part.y(), part.z()),
                     facing,
                     part.stage(),
-                    part.rollDegrees()));
+                    part.rollDegrees(),
+                    part.thrustLimitPercent(),
+                    part.fuelFillPercent(),
+                    part.separationDelayTicks()));
         }
         return placements;
     }
@@ -414,7 +446,10 @@ public final class BlueprintSyncPayload {
                         new BlueprintPosition(part.x(), part.y(), part.z()),
                         facing,
                         part.stage(),
-                        part.rollDegrees()));
+                        part.rollDegrees(),
+                        part.thrustLimitPercent(),
+                        part.fuelFillPercent(),
+                        part.separationDelayTicks()));
             }
             final VehicleBlueprint updated = VehicleBlueprintEditor.replaceAll(record.blueprint(), placements);
             final VehicleBlueprintRegistry.SaveResult saveResult =
@@ -526,7 +561,10 @@ public final class BlueprintSyncPayload {
                         part.localPosition().z(),
                         part.facing().name().toLowerCase(java.util.Locale.ROOT),
                         part.stageIndex(),
-                        part.rollDegrees()))
+                        part.rollDegrees(),
+                        part.thrustLimitPercent(),
+                        part.fuelFillPercent(),
+                        part.separationDelayTicks()))
                 .toList();
         PacketDistributor.sendToPlayer(player,
                 new Snapshot(blueprint.id().toString(), blueprint.name(), parts, message));

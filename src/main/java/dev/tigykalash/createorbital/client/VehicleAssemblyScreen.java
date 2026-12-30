@@ -102,6 +102,8 @@ public final class VehicleAssemblyScreen extends Screen {
     private int gizmoGroupCurrentOffset;
     private Button moveModeButton;
     private Button layerButton;
+    private Button settingsButton;
+    private boolean settingsOpen;
     private int visibleStage = -1;
     private double lastMouseX, lastMouseY;
     private double dragAccumX, dragAccumZ;
@@ -195,6 +197,17 @@ public final class VehicleAssemblyScreen extends Screen {
         }).bounds(left + 666, top + 326, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Загрузить последний / UUID"), b -> requestBlueprint())
                 .bounds(left + 666, top + 358, 180, 20).build());
+        settingsButton = Button.builder(Component.literal("Настройки выбранной детали"), b -> {
+            if (selected < 0 || selected >= preview.size()) {
+                syncMessage = "Сначала выбери компонент в 3D-сборке.";
+                return;
+            }
+            settingsOpen = true;
+            catalogOpen = false;
+            componentListOpen = false;
+            listOpen = false;
+        }).bounds(left + 666, top + 274, 180, 18).build();
+        addRenderableWidget(settingsButton);
         addRenderableWidget(Button.builder(Component.literal("Сброс камеры"), b -> {
             cameraYaw = 0.65f; cameraPitch = 0.28f; zoom = 15f;
         }).bounds(left + 758, top + 326, 88, 20).build());
@@ -267,7 +280,8 @@ public final class VehicleAssemblyScreen extends Screen {
             final List<BlueprintJsonCodec.Part> parts = preview.stream()
                     .map(part -> new BlueprintJsonCodec.Part(
                             componentIdFor(part.name), part.x, part.y, part.z,
-                            part.facing, part.stage, part.rollDegrees))
+                            part.facing, part.stage, part.rollDegrees,
+                            part.thrustLimitPercent, part.fuelFillPercent, part.separationDelayTicks))
                     .toList();
             final String json = BlueprintJsonCodec.encode(safeName(), parts);
             Minecraft.getInstance().keyboardHandler.setClipboard(json);
@@ -284,7 +298,8 @@ public final class VehicleAssemblyScreen extends Screen {
             final List<BlueprintSyncPayload.PartData> parts = document.parts().stream()
                     .map(part -> new BlueprintSyncPayload.PartData(
                             part.component(), part.x(), part.y(), part.z(),
-                            part.facing(), part.stage(), part.rollDegrees()))
+                            part.facing(), part.stage(), part.rollDegrees(),
+                            part.thrustLimitPercent(), part.fuelFillPercent(), part.separationDelayTicks()))
                     .toList();
             PacketDistributor.sendToServer(new BlueprintSyncPayload.ImportRequest(document.name(), parts));
             blueprintName.setValue(document.name());
@@ -351,7 +366,8 @@ public final class VehicleAssemblyScreen extends Screen {
             final List<BlueprintSyncPayload.PartData> parts = target.stream()
                     .map(part -> new BlueprintSyncPayload.PartData(
                             componentIdFor(part.name), part.x, part.y, part.z,
-                            part.facing, part.stage, part.rollDegrees))
+                            part.facing, part.stage, part.rollDegrees,
+                            part.thrustLimitPercent, part.fuelFillPercent, part.separationDelayTicks))
                     .toList();
             PacketDistributor.sendToServer(new BlueprintSyncPayload.ReplaceRequest(id(), parts));
             preview.clear();
@@ -651,7 +667,8 @@ public final class VehicleAssemblyScreen extends Screen {
             for (int index : indices) {
                 PreviewPart source = preview.get(index);
                 PreviewPart copy = new PreviewPart(source.name, source.x + dx, source.y + dy, source.z + dz,
-                        source.stage, source.facing, source.rollDegrees);
+                        source.stage, source.facing, source.rollDegrees, source.thrustLimitPercent,
+                        source.fuelFillPercent, source.separationDelayTicks);
                 int newIndex = preview.size();
                 preview.add(copy);
                 created.add(newIndex);
@@ -888,6 +905,10 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (settingsOpen) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) settingsOpen = false;
+            return true;
+        }
         if (listOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 listOpen = false;
@@ -1018,6 +1039,7 @@ public final class VehicleAssemblyScreen extends Screen {
         if (marqueeDragging) drawSelectionMarquee(g);
         if (componentListOpen) drawComponentListOverlay(g, mx, my);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
+        if (settingsOpen) drawComponentSettingsOverlay(g);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
         if (!componentListOpen && !catalogOpen && !listOpen) {
             g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+рамка · в режиме перемещения тащи группу",
@@ -1031,8 +1053,7 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Компонент", left + 666, top + 68, MUTED, false);
         g.drawString(font, "Координаты", left + 666, top + 112, MUTED, false);
         g.drawString(font, "Ориентация / ступень", left + 666, top + 168, MUTED, false);
-        g.drawString(font, "Выбрано: " + (selected >= 0 && selected < preview.size()
-                ? preview.get(selected).name : "ничего"), left + 666, top + 274, 0xFFEAF4FA, false);
+        g.drawString(font, "Параметры выбранной детали", left + 666, top + 274, MUTED, false);
         g.drawString(font, "Группа: " + multiSelection.size() + " деталей", left + 666, top + 286, ACCENT, false);
         if (selected >= 0 && selected < preview.size()) {
             PreviewPart part = preview.get(selected);
@@ -1662,6 +1683,97 @@ public final class VehicleAssemblyScreen extends Screen {
         return colors[Math.max(0, Math.min(colors.length - 1, stage))];
     }
 
+    private int settingsPanelX() {
+        return viewLeft + (viewRight - viewLeft - 260) / 2;
+    }
+
+    private int settingsPanelY() {
+        return viewTop + 76;
+    }
+
+    private static boolean supportsThrustLimit(String name) {
+        String id = name.toLowerCase(java.util.Locale.ROOT);
+        return id.contains("engine") || id.contains("thruster") || id.contains("motor");
+    }
+
+    private static boolean supportsFuelFill(String name) {
+        String id = name.toLowerCase(java.util.Locale.ROOT);
+        return id.contains("tank") || id.contains("vessel");
+    }
+
+    private static boolean supportsSeparationDelay(String name) {
+        return name.toLowerCase(java.util.Locale.ROOT).contains("decoupler");
+    }
+
+    private void drawComponentSettingsOverlay(GuiGraphics g) {
+        final int x = settingsPanelX();
+        final int y = settingsPanelY();
+        g.fill(x, y, x + 260, y + 188, 0xF0202D3A);
+        g.fill(x, y, x + 260, y + 26, 0xFF101820);
+        g.drawString(font, "НАСТРОЙКИ КОМПОНЕНТА", x + 10, y + 9, ACCENT, false);
+        if (selected < 0 || selected >= preview.size()) {
+            g.drawString(font, "Нет выбранной детали.", x + 12, y + 48, 0xFFEAF4FA, false);
+        } else {
+            PreviewPart part = preview.get(selected);
+            drawSettingRow(g, x, y + 38, "Предел тяги",
+                    supportsThrustLimit(part.name) ? part.thrustLimitPercent + "%" : "—",
+                    supportsThrustLimit(part.name));
+            drawSettingRow(g, x, y + 78, "Заполнение бака",
+                    supportsFuelFill(part.name) ? part.fuelFillPercent + "%" : "—",
+                    supportsFuelFill(part.name));
+            drawSettingRow(g, x, y + 118, "Задержка отделения",
+                    supportsSeparationDelay(part.name) ? part.separationDelayTicks + " т." : "—",
+                    supportsSeparationDelay(part.name));
+        }
+        g.fill(x + 82, y + 158, x + 178, y + 180, 0xFF304A59);
+        g.drawString(font, "Закрыть", x + 111, y + 165, 0xFFEAF4FA, false);
+        g.drawString(font, "Изменения входят в чертёж и историю отмены.",
+                x + 9, y + 184, MUTED, false);
+    }
+
+    private void drawSettingRow(GuiGraphics g, int x, int y, String label,
+            String value, boolean enabled) {
+        g.drawString(font, label, x + 10, y + 8, enabled ? 0xFFEAF4FA : MUTED, false);
+        if (!enabled) {
+            g.drawString(font, value, x + 208, y + 8, MUTED, false);
+            return;
+        }
+        g.fill(x + 151, y + 1, x + 180, y + 22, 0xFF263B49);
+        g.fill(x + 204, y + 1, x + 233, y + 22, 0xFF263B49);
+        g.drawString(font, "-", x + 162, y + 7, 0xFFFFFFFF, false);
+        g.drawString(font, "+", x + 214, y + 7, 0xFFFFFFFF, false);
+        g.drawString(font, value, x + 182, y + 8, ACCENT, false);
+    }
+
+    private void adjustSelectedSetting(int row, int direction) {
+        if (selected < 0 || selected >= preview.size() || direction == 0) return;
+        final PreviewPart part = preview.get(selected);
+        final String position = part.x + " " + part.y + " " + part.z;
+        if (row == 0 && supportsThrustLimit(part.name)) {
+            int next = Math.max(0, Math.min(100, part.thrustLimitPercent + direction * 5));
+            if (next == part.thrustLimitPercent) return;
+            pushUndo();
+            part.thrustLimitPercent = next;
+            send("orbital blueprint thrust-limit " + id() + " " + position + " " + next);
+            syncMessage = "Предел тяги выбранного двигателя: " + next + "%.";
+        } else if (row == 1 && supportsFuelFill(part.name)) {
+            int next = Math.max(0, Math.min(100, part.fuelFillPercent + direction * 5));
+            if (next == part.fuelFillPercent) return;
+            pushUndo();
+            part.fuelFillPercent = next;
+            send("orbital blueprint fuel-fill " + id() + " " + position + " " + next);
+            syncMessage = "Начальное заполнение бака: " + next + "%.";
+        } else if (row == 2 && supportsSeparationDelay(part.name)) {
+            int next = Math.max(0, Math.min(200, part.separationDelayTicks + direction * 5));
+            if (next == part.separationDelayTicks) return;
+            pushUndo();
+            part.separationDelayTicks = next;
+            send("orbital blueprint separation-delay " + id() + " " + position + " " + next);
+            syncMessage = "Задержка отделения: " + next + " тиков.";
+        }
+        showValidation = false;
+    }
+
     private void drawCatalogOverlay(GuiGraphics g, int mouseX, int mouseY) {
         int x = viewLeft + 12;
         int y = viewTop + 12;
@@ -2268,11 +2380,13 @@ public final class VehicleAssemblyScreen extends Screen {
         screen.showValidation = false;
         screen.catalogOpen = false;
         screen.listOpen = false;
+        screen.settingsOpen = false;
         screen.blueprintId.setValue(snapshot.blueprintId());
         screen.blueprintName.setValue(snapshot.blueprintName());
         for (BlueprintSyncPayload.PartData part : snapshot.parts()) {
             screen.preview.add(new PreviewPart(part.component(), part.x(), part.y(), part.z(),
-                    part.stage(), part.facing(), part.rollDegrees()));
+                    part.stage(), part.facing(), part.rollDegrees(), part.thrustLimitPercent(),
+                    part.fuelFillPercent(), part.separationDelayTicks()));
         }
         if (!screen.preview.isEmpty()) {
             screen.selected = 0;
@@ -2286,6 +2400,27 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (settingsOpen) {
+            if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return true;
+            int x = settingsPanelX();
+            int y = settingsPanelY();
+            if (mouseX < x || mouseX > x + 260 || mouseY < y || mouseY > y + 188) {
+                settingsOpen = false;
+                return true;
+            }
+            if (mouseY >= y + 158 && mouseY <= y + 180) {
+                settingsOpen = false;
+                return true;
+            }
+            int row = mouseY >= y + 39 && mouseY <= y + 61 ? 0
+                    : mouseY >= y + 79 && mouseY <= y + 101 ? 1
+                    : mouseY >= y + 119 && mouseY <= y + 141 ? 2 : -1;
+            if (row >= 0) {
+                if (mouseX >= x + 151 && mouseX <= x + 180) adjustSelectedSetting(row, -1);
+                else if (mouseX >= x + 204 && mouseX <= x + 233) adjustSelectedSetting(row, 1);
+            }
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !showValidation) {
             int panelLeft = Math.max(8, (width - 860) / 2);
             int panelTop = Math.max(8, (height - 500) / 2);
@@ -2596,17 +2731,28 @@ public final class VehicleAssemblyScreen extends Screen {
         private int stage;
         private String facing;
         private int rollDegrees;
+        private int thrustLimitPercent = 100;
+        private int fuelFillPercent = 100;
+        private int separationDelayTicks;
         private PreviewPart(String name,int x,int y,int z,int stage,String facing){
             this(name, x, y, z, stage, facing, 0);
         }
         private PreviewPart(String name,int x,int y,int z,int stage,String facing,int rollDegrees){
+            this(name, x, y, z, stage, facing, rollDegrees, 100, 100, 0);
+        }
+        private PreviewPart(String name,int x,int y,int z,int stage,String facing,int rollDegrees,
+                int thrustLimitPercent, int fuelFillPercent, int separationDelayTicks){
             this.name=name;this.x=x;this.y=y;this.z=z;
             this.originalX=x;this.originalY=y;this.originalZ=z;
             this.stage=stage;this.facing=facing;
             this.rollDegrees = Math.floorMod(rollDegrees, 360);
+            this.thrustLimitPercent = thrustLimitPercent;
+            this.fuelFillPercent = fuelFillPercent;
+            this.separationDelayTicks = separationDelayTicks;
         }
         private PreviewPart copy() {
-            return new PreviewPart(name, x, y, z, stage, facing, rollDegrees);
+            return new PreviewPart(name, x, y, z, stage, facing, rollDegrees,
+                    thrustLimitPercent, fuelFillPercent, separationDelayTicks);
         }
         private void commitDragOrigin() {
             originalX=x; originalY=y; originalZ=z;

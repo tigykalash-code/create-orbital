@@ -341,6 +341,69 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void componentSettingsAreValidatedAndPreservedAcrossBlueprintEdits() {
+        final VehicleBlueprint base = sample();
+        final BlueprintPosition engine = new BlueprintPosition(0, 0, 0);
+        final BlueprintPosition tank = new BlueprintPosition(0, 2, 0);
+        final BlueprintPosition decoupler = new BlueprintPosition(1, 1, 0);
+        VehicleBlueprint configured = VehicleBlueprintEditor.add(base,
+                new VehicleBlueprint.PartPlacement(VehiclePartCatalog.DECOUPLER,
+                        decoupler, VehicleFacing.DOWN, 1));
+        configured = VehicleBlueprintEditor.setThrustLimit(configured, engine, 65);
+        configured = VehicleBlueprintEditor.setFuelFill(configured, tank, 40);
+        configured = VehicleBlueprintEditor.setSeparationDelay(configured, decoupler, 25);
+
+        VehicleBlueprint moved = VehicleBlueprintEditor.move(configured, engine,
+                new BlueprintPosition(1, 0, 0));
+        assertEquals(65, moved.parts().stream()
+                .filter(p -> p.localPosition().equals(new BlueprintPosition(1, 0, 0)))
+                .findFirst().orElseThrow().thrustLimitPercent());
+
+        VehicleBlueprint duplicated = VehicleBlueprintEditor.duplicateGroup(moved,
+                List.of(new BlueprintPosition(1, 0, 0), tank, decoupler), 3, 0, 0);
+        assertEquals(65, duplicated.parts().stream()
+                .filter(p -> p.localPosition().equals(new BlueprintPosition(4, 0, 0)))
+                .findFirst().orElseThrow().thrustLimitPercent());
+        assertEquals(40, duplicated.parts().stream()
+                .filter(p -> p.localPosition().equals(new BlueprintPosition(3, 2, 0)))
+                .findFirst().orElseThrow().fuelFillPercent());
+        assertEquals(25, duplicated.parts().stream()
+                .filter(p -> p.localPosition().equals(new BlueprintPosition(4, 1, 0)))
+                .findFirst().orElseThrow().separationDelayTicks());
+
+        VehicleBlueprint movedGroup = VehicleBlueprintEditor.translateGroup(duplicated,
+                List.of(new BlueprintPosition(4, 0, 0), new BlueprintPosition(3, 2, 0),
+                        new BlueprintPosition(4, 1, 0)), 0, 2, 0);
+        assertEquals(65, movedGroup.parts().stream()
+                .filter(p -> p.localPosition().equals(new BlueprintPosition(4, 2, 0)))
+                .findFirst().orElseThrow().thrustLimitPercent());
+        assertEquals(40, movedGroup.parts().stream()
+                .filter(p -> p.localPosition().equals(new BlueprintPosition(3, 4, 0)))
+                .findFirst().orElseThrow().fuelFillPercent());
+        assertEquals(25, movedGroup.parts().stream()
+                .filter(p -> p.localPosition().equals(new BlueprintPosition(4, 3, 0)))
+                .findFirst().orElseThrow().separationDelayTicks());
+    }
+
+    @Test
+    void componentSettingsRejectUnsupportedPartsAndOutOfRangeValues() {
+        final VehicleBlueprint blueprint = sample();
+        final BlueprintPosition command = new BlueprintPosition(0, 4, 0);
+        final BlueprintPosition engine = new BlueprintPosition(0, 0, 0);
+        final BlueprintPosition tank = new BlueprintPosition(0, 2, 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.setThrustLimit(blueprint, command, 50));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.setFuelFill(blueprint, command, 50));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.setSeparationDelay(blueprint, engine, 5));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.setThrustLimit(blueprint, engine, 101));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.setFuelFill(blueprint, tank, -1));
+    }
+
+    @Test
     void rejectsCoordinatesOutsideBuildVolume() {
         assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.add(
                 sample(),

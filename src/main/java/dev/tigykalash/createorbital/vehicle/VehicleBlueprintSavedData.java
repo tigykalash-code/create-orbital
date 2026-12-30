@@ -22,7 +22,7 @@ import java.util.UUID;
  */
 public final class VehicleBlueprintSavedData extends SavedData {
     private static final String DATA_NAME = "create_orbital_vehicle_blueprints";
-    private static final int DATA_VERSION = 1;
+    private static final int DATA_VERSION = 2;
 
     private static final Factory<VehicleBlueprintSavedData> FACTORY =
             new Factory<>(VehicleBlueprintSavedData::new, VehicleBlueprintSavedData::load);
@@ -97,6 +97,9 @@ public final class VehicleBlueprintSavedData extends SavedData {
                 part.putString("facing", placement.facing().name());
                 part.putInt("stage", placement.stageIndex());
                 part.putInt("roll", placement.rollDegrees());
+                part.putInt("thrust_limit_percent", placement.thrustLimitPercent());
+                part.putInt("fuel_fill_percent", placement.fuelFillPercent());
+                part.putInt("separation_delay_ticks", placement.separationDelayTicks());
                 parts.add(part);
             }
 
@@ -150,7 +153,13 @@ public final class VehicleBlueprintSavedData extends SavedData {
                             ),
                             VehicleFacing.valueOf(part.getString("facing")),
                             part.getInt("stage"),
-                            part.getInt("roll")
+                            part.getInt("roll"),
+                            part.contains("thrust_limit_percent", Tag.TAG_INT)
+                                    ? part.getInt("thrust_limit_percent") : 100,
+                            part.contains("fuel_fill_percent", Tag.TAG_INT)
+                                    ? part.getInt("fuel_fill_percent") : 100,
+                            part.contains("separation_delay_ticks", Tag.TAG_INT)
+                                    ? part.getInt("separation_delay_ticks") : 0
                     ));
                 }
 

@@ -14,7 +14,7 @@ import java.util.Set;
 /** Versioned shareable JSON format for VAB designs. UUID and owner are intentionally omitted. */
 public final class BlueprintJsonCodec {
     public static final String FORMAT = "create_orbital_blueprint";
-    public static final int FORMAT_VERSION = 1;
+    public static final int FORMAT_VERSION = 2;
     public static final int MAX_JSON_LENGTH = 512_000;
 
     private BlueprintJsonCodec() {
@@ -37,6 +37,9 @@ public final class BlueprintJsonCodec {
             element.addProperty("facing", part.facing().toLowerCase(Locale.ROOT));
             element.addProperty("stage", part.stage());
             element.addProperty("roll", part.rollDegrees());
+            element.addProperty("thrust_limit_percent", part.thrustLimitPercent());
+            element.addProperty("fuel_fill_percent", part.fuelFillPercent());
+            element.addProperty("separation_delay_ticks", part.separationDelayTicks());
             array.add(element);
         }
         root.add("parts", array);
@@ -57,7 +60,7 @@ public final class BlueprintJsonCodec {
                 throw new IllegalArgumentException("Это не файл чертежа Create: Orbital.");
             }
             final int version = requiredInt(root, "version");
-            if (version != FORMAT_VERSION) {
+            if (version != 1 && version != FORMAT_VERSION) {
                 throw new IllegalArgumentException("Неподдерживаемая версия формата чертежа: " + version);
             }
             final String name = requiredString(root, "name").trim();
@@ -83,7 +86,10 @@ public final class BlueprintJsonCodec {
                         requiredInt(part, "z"),
                         requiredString(part, "facing"),
                         requiredInt(part, "stage"),
-                        requiredInt(part, "roll")));
+                        requiredInt(part, "roll"),
+                        version >= 2 ? requiredInt(part, "thrust_limit_percent") : 100,
+                        version >= 2 ? requiredInt(part, "fuel_fill_percent") : 100,
+                        version >= 2 ? requiredInt(part, "separation_delay_ticks") : 0));
             }
             validateParts(parts);
             return new Document(name, parts);
@@ -133,6 +139,22 @@ public final class BlueprintJsonCodec {
             if (Math.floorMod(part.rollDegrees(), 90) != 0) {
                 throw new IllegalArgumentException("Крен должен быть кратен 90°.");
             }
+            if (part.thrustLimitPercent() < 0 || part.thrustLimitPercent() > 100
+                    || part.fuelFillPercent() < 0 || part.fuelFillPercent() > 100
+                    || part.separationDelayTicks() < 0 || part.separationDelayTicks() > 200) {
+                throw new IllegalArgumentException("Параметры компонента выходят за допустимые пределы.");
+            }
+            final VehiclePartCategory category = VehiclePartCatalog.find(componentId).orElseThrow().category();
+            if (part.thrustLimitPercent() != 100
+                    && category != VehiclePartCategory.ENGINE && category != VehiclePartCategory.ATTITUDE_CONTROL) {
+                throw new IllegalArgumentException("Ограничение тяги доступно только двигателям и RCS.");
+            }
+            if (part.fuelFillPercent() != 100 && category != VehiclePartCategory.FUEL_TANK) {
+                throw new IllegalArgumentException("Заполнение доступно только топливным бакам.");
+            }
+            if (part.separationDelayTicks() != 0 && category != VehiclePartCategory.DECOUPLER) {
+                throw new IllegalArgumentException("Задержка доступна только разделителям.");
+            }
         }
     }
 
@@ -158,7 +180,11 @@ public final class BlueprintJsonCodec {
     }
 
     public record Part(String component, int x, int y, int z,
-                       String facing, int stage, int rollDegrees) {
+                       String facing, int stage, int rollDegrees,
+                       int thrustLimitPercent, int fuelFillPercent, int separationDelayTicks) {
+        public Part(String component, int x, int y, int z, String facing, int stage, int rollDegrees) {
+            this(component, x, y, z, facing, stage, rollDegrees, 100, 100, 0);
+        }
     }
 
     public record Document(String name, List<Part> parts) {

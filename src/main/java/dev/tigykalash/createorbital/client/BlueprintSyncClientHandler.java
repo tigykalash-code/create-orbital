@@ -15,7 +15,7 @@ public final class BlueprintSyncClientHandler {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
+        var registrar = event.registrar("5");
         registrar.playToClient(
                 BlueprintSyncPayload.Snapshot.TYPE,
                 BlueprintSyncPayload.Snapshot.STREAM_CODEC,

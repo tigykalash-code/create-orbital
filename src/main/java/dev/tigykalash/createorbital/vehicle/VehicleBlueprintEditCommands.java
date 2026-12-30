@@ -124,6 +124,30 @@ public final class VehicleBlueprintEditCommands {
                                                         .then(Commands.argument("positions", greedyString())
                                                                 .executes(VehicleBlueprintEditCommands::rotateGroup)))))));
 
+        final var thrustLimit = Commands.literal("thrust-limit")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("percent", integer(0, 100))
+                                                        .executes(VehicleBlueprintEditCommands::thrustLimit))))));
+
+        final var fuelFill = Commands.literal("fuel-fill")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("percent", integer(0, 100))
+                                                        .executes(VehicleBlueprintEditCommands::fuelFill))))));
+
+        final var separationDelay = Commands.literal("separation-delay")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("x", integer(-64, 64))
+                                .then(Commands.argument("y", integer(-64, 64))
+                                        .then(Commands.argument("z", integer(-64, 64))
+                                                .then(Commands.argument("ticks", integer(0, 200))
+                                                        .executes(VehicleBlueprintEditCommands::separationDelay))))));
+
         final var rename = Commands.literal("rename")
                 .then(Commands.argument("id", word())
                         .then(Commands.argument("name", greedyString())
@@ -148,6 +172,9 @@ public final class VehicleBlueprintEditCommands {
                 .then(translate)
                 .then(facing)
                 .then(roll)
+                .then(thrustLimit)
+                .then(fuelFill)
+                .then(separationDelay)
                 .then(stage)
                 .then(stageGroup)
                 .then(rotateGroup)
@@ -176,7 +203,10 @@ public final class VehicleBlueprintEditCommands {
                     () -> Component.literal("#" + (index + 1) + " " + part.componentId()
                             + " @ " + part.localPosition().x() + " " + part.localPosition().y() + " "
                             + part.localPosition().z() + " | " + part.facing() + " | крен "
-                            + part.rollDegrees() + "° | ступень " + part.stageIndex()),
+                            + part.rollDegrees() + "° | ступень " + part.stageIndex()
+                            + " | тяга " + part.thrustLimitPercent() + "%"
+                            + " | топливо " + part.fuelFillPercent() + "%"
+                            + " | задержка " + part.separationDelayTicks() + " тиков"),
                     false
             );
         }
@@ -298,6 +328,24 @@ public final class VehicleBlueprintEditCommands {
         return edit(context, blueprint -> VehicleBlueprintEditor.setRoll(
                 blueprint, position(context), getInteger(context, "degrees")
         ), "Крен компонента изменён.");
+    }
+
+    private static int thrustLimit(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final int percent = getInteger(context, "percent");
+        return edit(context, blueprint -> VehicleBlueprintEditor.setThrustLimit(
+                blueprint, position(context), percent), "Ограничение тяги установлено: " + percent + "%.");
+    }
+
+    private static int fuelFill(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final int percent = getInteger(context, "percent");
+        return edit(context, blueprint -> VehicleBlueprintEditor.setFuelFill(
+                blueprint, position(context), percent), "Начальное заполнение бака установлено: " + percent + "%.");
+    }
+
+    private static int separationDelay(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final int ticks = getInteger(context, "ticks");
+        return edit(context, blueprint -> VehicleBlueprintEditor.setSeparationDelay(
+                blueprint, position(context), ticks), "Задержка разделения установлена: " + ticks + " тиков.");
     }
 
     private static int stage(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

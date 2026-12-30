@@ -32,6 +32,7 @@ public final class VehicleBlueprintEditor {
             if (placement.stageIndex() > MAX_STAGE) {
                 throw new IllegalArgumentException("Stage index must be between 0 and " + MAX_STAGE + ".");
             }
+            validatePlacementSettings(placement);
             if (!positions.add(placement.localPosition())) {
                 throw new IllegalArgumentException("Blueprint snapshot contains duplicate component positions.");
             }
@@ -49,6 +50,7 @@ public final class VehicleBlueprintEditor {
             throw new IllegalArgumentException("A blueprint cannot contain more than " + MAX_PARTS + " components.");
         }
         validateCoordinate(placement.localPosition());
+        validatePlacementSettings(placement);
         if (containsPosition(blueprint.parts(), placement.localPosition())) {
             throw new IllegalArgumentException("That blueprint position is already occupied.");
         }
@@ -113,9 +115,7 @@ public final class VehicleBlueprintEditor {
 
         final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
         final VehicleBlueprint.PartPlacement old = parts.get(index);
-        parts.set(index, new VehicleBlueprint.PartPlacement(
-                old.componentId(), to, old.facing(), old.stageIndex(), old.rollDegrees()
-        ));
+        parts.set(index, old.withGeometry(to, old.facing(), old.stageIndex(), old.rollDegrees()));
         return copyWithParts(blueprint, parts);
     }
 
@@ -169,8 +169,7 @@ public final class VehicleBlueprintEditor {
                 if (facing == VehicleFacing.NORTH) facing = VehicleFacing.SOUTH;
                 else if (facing == VehicleFacing.SOUTH) facing = VehicleFacing.NORTH;
             }
-            mirrored.put(source, new VehicleBlueprint.PartPlacement(
-                    part.componentId(), target, facing, part.stageIndex(),
+            mirrored.put(source, part.withGeometry(target, facing, part.stageIndex(),
                     Math.floorMod(-part.rollDegrees(), 360)));
         }
 
@@ -213,8 +212,7 @@ public final class VehicleBlueprintEditor {
             if (!destinations.add(target) || containsPosition(blueprint.parts(), target)) {
                 throw new IllegalArgumentException("Group duplication would occupy an existing component at " + target + ".");
             }
-            copies.add(new VehicleBlueprint.PartPlacement(
-                    part.componentId(), target, part.facing(), part.stageIndex(), part.rollDegrees()));
+            copies.add(part.withGeometry(target, part.facing(), part.stageIndex(), part.rollDegrees()));
         }
         final List<VehicleBlueprint.PartPlacement> updated = new ArrayList<>(blueprint.parts().size() + copies.size());
         updated.addAll(blueprint.parts());
@@ -245,7 +243,7 @@ public final class VehicleBlueprintEditor {
         for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
             if (selected.contains(part.localPosition())) {
                 final BlueprintPosition p = part.localPosition();
-                moved.add(new VehicleBlueprint.PartPlacement(part.componentId(),
+                moved.add(part.withGeometry(
                         new BlueprintPosition(p.x() + dx, p.y() + dy, p.z() + dz),
                         part.facing(), part.stageIndex(), part.rollDegrees()));
             } else moved.add(part);
@@ -304,8 +302,7 @@ public final class VehicleBlueprintEditor {
             if (containsPosition(blueprint.parts(), target) && !selected.contains(target)) {
                 throw new IllegalArgumentException("Group rotation would collide with an unselected component at " + target + ".");
             }
-            rotated.put(source, new VehicleBlueprint.PartPlacement(
-                    part.componentId(), target, facing, part.stageIndex(), roll));
+            rotated.put(source, part.withGeometry(target, facing, part.stageIndex(), roll));
         }
 
         final List<VehicleBlueprint.PartPlacement> updated = new ArrayList<>(blueprint.parts().size());
@@ -340,9 +337,7 @@ public final class VehicleBlueprintEditor {
         }
         final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
         final VehicleBlueprint.PartPlacement old = parts.get(index);
-        parts.set(index, new VehicleBlueprint.PartPlacement(
-                old.componentId(), old.localPosition(), facing, old.stageIndex(), old.rollDegrees()
-        ));
+        parts.set(index, old.withGeometry(old.localPosition(), facing, old.stageIndex(), old.rollDegrees()));
         return copyWithParts(blueprint, parts);
     }
 
@@ -363,9 +358,7 @@ public final class VehicleBlueprintEditor {
         }
         final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
         final VehicleBlueprint.PartPlacement old = parts.get(index);
-        parts.set(index, new VehicleBlueprint.PartPlacement(
-                old.componentId(), old.localPosition(), old.facing(), old.stageIndex(), normalizedRoll
-        ));
+        parts.set(index, old.withGeometry(old.localPosition(), old.facing(), old.stageIndex(), normalizedRoll));
         return copyWithParts(blueprint, parts);
     }
 
@@ -385,9 +378,7 @@ public final class VehicleBlueprintEditor {
         }
         final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
         final VehicleBlueprint.PartPlacement old = parts.get(index);
-        parts.set(index, new VehicleBlueprint.PartPlacement(
-                old.componentId(), old.localPosition(), old.facing(), stageIndex, old.rollDegrees()
-        ));
+        parts.set(index, old.withGeometry(old.localPosition(), old.facing(), stageIndex, old.rollDegrees()));
         return copyWithParts(blueprint, parts);
     }
 
@@ -410,11 +401,81 @@ public final class VehicleBlueprintEditor {
         final List<VehicleBlueprint.PartPlacement> updated = new ArrayList<>(blueprint.parts().size());
         for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
             updated.add(selected.contains(part.localPosition())
-                    ? new VehicleBlueprint.PartPlacement(part.componentId(), part.localPosition(),
-                            part.facing(), stageIndex, part.rollDegrees())
+                    ? part.withGeometry(part.localPosition(), part.facing(), stageIndex, part.rollDegrees())
                     : part);
         }
         return copyWithParts(blueprint, updated);
+    }
+
+    /** Sets a main-engine or RCS thrust cap for one component. */
+    public static VehicleBlueprint setThrustLimit(final VehicleBlueprint blueprint,
+            final BlueprintPosition position, final int percent) {
+        if (percent < 0 || percent > 100) throw new IllegalArgumentException("Thrust limit must be between 0 and 100 percent.");
+        return updateSettings(blueprint, position, part -> {
+            final VehiclePartCategory category = VehiclePartCatalog.find(part.componentId())
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown component: " + part.componentId())).category();
+            if (category != VehiclePartCategory.ENGINE && category != VehiclePartCategory.ATTITUDE_CONTROL) {
+                throw new IllegalArgumentException("Thrust limit can only be set on engines and RCS thrusters.");
+            }
+            return part.withSettings(percent, part.fuelFillPercent(), part.separationDelayTicks());
+        });
+    }
+
+    /** Sets the planned initial fill ratio for a fuel tank. */
+    public static VehicleBlueprint setFuelFill(final VehicleBlueprint blueprint,
+            final BlueprintPosition position, final int percent) {
+        if (percent < 0 || percent > 100) throw new IllegalArgumentException("Fuel fill must be between 0 and 100 percent.");
+        return updateSettings(blueprint, position, part -> {
+            final VehiclePartCategory category = VehiclePartCatalog.find(part.componentId())
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown component: " + part.componentId())).category();
+            if (category != VehiclePartCategory.FUEL_TANK) {
+                throw new IllegalArgumentException("Fuel fill can only be set on fuel tanks.");
+            }
+            return part.withSettings(part.thrustLimitPercent(), percent, part.separationDelayTicks());
+        });
+    }
+
+    /** Sets the staging delay for a decoupler, in game ticks (20 ticks = 1 second). */
+    public static VehicleBlueprint setSeparationDelay(final VehicleBlueprint blueprint,
+            final BlueprintPosition position, final int ticks) {
+        if (ticks < 0 || ticks > 200) throw new IllegalArgumentException("Separation delay must be between 0 and 200 ticks.");
+        return updateSettings(blueprint, position, part -> {
+            final VehiclePartCategory category = VehiclePartCatalog.find(part.componentId())
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown component: " + part.componentId())).category();
+            if (category != VehiclePartCategory.DECOUPLER) {
+                throw new IllegalArgumentException("Separation delay can only be set on decouplers.");
+            }
+            return part.withSettings(part.thrustLimitPercent(), part.fuelFillPercent(), ticks);
+        });
+    }
+
+    private static VehicleBlueprint updateSettings(final VehicleBlueprint blueprint,
+            final BlueprintPosition position,
+            final java.util.function.UnaryOperator<VehicleBlueprint.PartPlacement> change) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(position, "position");
+        final int index = indexAt(blueprint.parts(), position);
+        if (index < 0) throw new IllegalArgumentException("There is no component at " + position + ".");
+        final List<VehicleBlueprint.PartPlacement> parts = new ArrayList<>(blueprint.parts());
+        final VehicleBlueprint.PartPlacement updated = change.apply(parts.get(index));
+        validatePlacementSettings(updated);
+        parts.set(index, updated);
+        return copyWithParts(blueprint, parts);
+    }
+
+    private static void validatePlacementSettings(final VehicleBlueprint.PartPlacement part) {
+        final VehiclePartCategory category = VehiclePartCatalog.find(part.componentId())
+                .orElseThrow(() -> new IllegalArgumentException("Unknown component: " + part.componentId())).category();
+        if (part.thrustLimitPercent() != 100
+                && category != VehiclePartCategory.ENGINE && category != VehiclePartCategory.ATTITUDE_CONTROL) {
+            throw new IllegalArgumentException("Thrust limit is only valid for engines and RCS thrusters.");
+        }
+        if (part.fuelFillPercent() != 100 && category != VehiclePartCategory.FUEL_TANK) {
+            throw new IllegalArgumentException("Fuel fill is only valid for fuel tanks.");
+        }
+        if (part.separationDelayTicks() != 0 && category != VehiclePartCategory.DECOUPLER) {
+            throw new IllegalArgumentException("Separation delay is only valid for decouplers.");
+        }
     }
 
     public static VehicleBlueprint clear(final VehicleBlueprint blueprint) {
