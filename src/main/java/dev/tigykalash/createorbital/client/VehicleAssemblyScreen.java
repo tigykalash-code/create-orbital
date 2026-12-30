@@ -513,7 +513,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
-        g.drawString(font, "Dev 31 · 3-axis translation gizmo", left + 14, top + 490, MUTED, false);
+        g.drawString(font, "Dev 32 · shaded Blockbench meshes", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -659,7 +659,8 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private void drawModelCuboid(GuiGraphics g, PreviewPart part,
                                  BlockbenchPreviewLibrary.Cuboid cuboid, int color) {
-        double[][] corners = new double[8][3];
+        double[][] worldCorners = new double[8][3];
+        double[][] screenCorners = new double[8][2];
         double[][] local = {
                 {cuboid.minX(), cuboid.minY(), cuboid.minZ()},
                 {cuboid.maxX(), cuboid.minY(), cuboid.minZ()},
@@ -671,6 +672,12 @@ public final class VehicleAssemblyScreen extends Screen {
                 {cuboid.minX(), cuboid.maxY(), cuboid.maxZ()}
         };
         int[][] edges = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        int[][] faceIndices = {
+                {0,1,2,3}, {4,7,6,5}, {0,4,5,1},
+                {3,2,6,7}, {0,3,7,4}, {1,5,6,2}
+        };
+        double[] faceBrightness = {0.62, 0.80, 0.52, 1.00, 0.68, 0.86};
+
         for (int i = 0; i < local.length; i++) {
             double lx = (local[i][0] - 8.0) / 16.0;
             double ly = local[i][1] / 16.0;
@@ -679,11 +686,78 @@ public final class VehicleAssemblyScreen extends Screen {
             if ("north".equals(part.facing)) { rx = -lz; rz = lx; }
             else if ("south".equals(part.facing)) { rx = lz; rz = -lx; }
             else if ("west".equals(part.facing)) { rx = -lx; rz = -lz; }
-            corners[i] = project(part.x + rx, part.y + ly, part.z + rz);
+            worldCorners[i] = new double[]{part.x + rx, part.y + ly, part.z + rz};
+            screenCorners[i] = project(worldCorners[i][0], worldCorners[i][1], worldCorners[i][2]);
         }
+
+        List<ProjectedFace> faces = new ArrayList<>();
+        for (int faceIndex = 0; faceIndex < faceIndices.length; faceIndex++) {
+            int[] indices = faceIndices[faceIndex];
+            double[][] polygon = new double[indices.length][2];
+            double depth = 0.0;
+            for (int vertex = 0; vertex < indices.length; vertex++) {
+                int index = indices[vertex];
+                polygon[vertex] = screenCorners[index];
+                depth += worldCorners[index][0] * Math.sin(cameraYaw)
+                        + worldCorners[index][2] * Math.cos(cameraYaw);
+            }
+            depth /= indices.length;
+            faces.add(new ProjectedFace(depth, polygon, shadeColor(color, faceBrightness[faceIndex])));
+        }
+        // Painter's order: farther faces first, nearer faces over them.
+        faces.sort((first, second) -> Double.compare(first.depth(), second.depth()));
+        for (ProjectedFace face : faces) {
+            fillPolygon(g, face.vertices(), face.color());
+        }
+        // Keep a crisp silhouette and readable component edges over the shaded faces.
         for (int[] edge : edges) {
-            line(g, (int) corners[edge[0]][0], (int) corners[edge[0]][1],
-                    (int) corners[edge[1]][0], (int) corners[edge[1]][1], color);
+            line(g, (int) screenCorners[edge[0]][0], (int) screenCorners[edge[0]][1],
+                    (int) screenCorners[edge[1]][0], (int) screenCorners[edge[1]][1], color);
+        }
+    }
+
+    private int shadeColor(int color, double brightness) {
+        int alpha = (color >>> 24) & 0xFF;
+        int red = (int) Math.round(((color >>> 16) & 0xFF) * brightness);
+        int green = (int) Math.round(((color >>> 8) & 0xFF) * brightness);
+        int blue = (int) Math.round((color & 0xFF) * brightness);
+        return (alpha << 24) | (Math.min(255, red) << 16)
+                | (Math.min(255, green) << 8) | Math.min(255, blue);
+    }
+
+    /**
+     * Scan-converts a convex projected face into horizontal GUI spans.
+     * This keeps the preview independent of a separate 3D renderer while
+     * displaying filled, shaded Blockbench geometry.
+     */
+    private void fillPolygon(GuiGraphics g, double[][] vertices, int color) {
+        double minY = Double.POSITIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (double[] vertex : vertices) {
+            minY = Math.min(minY, vertex[1]);
+            maxY = Math.max(maxY, vertex[1]);
+        }
+        int firstY = (int) Math.floor(minY);
+        int lastY = (int) Math.ceil(maxY);
+        double[] intersections = new double[vertices.length];
+        for (int y = firstY; y < lastY; y++) {
+            double scanY = y + 0.5;
+            int count = 0;
+            for (int i = 0; i < vertices.length; i++) {
+                double[] a = vertices[i];
+                double[] b = vertices[(i + 1) % vertices.length];
+                if ((a[1] <= scanY && b[1] > scanY) || (b[1] <= scanY && a[1] > scanY)) {
+                    double t = (scanY - a[1]) / (b[1] - a[1]);
+                    intersections[count++] = a[0] + (b[0] - a[0]) * t;
+                }
+            }
+            if (count < 2) continue;
+            java.util.Arrays.sort(intersections, 0, count);
+            for (int pair = 0; pair + 1 < count; pair += 2) {
+                int left = (int) Math.floor(intersections[pair]);
+                int right = (int) Math.ceil(intersections[pair + 1]);
+                if (right > left) g.fill(left, y, right, y + 1, color);
+            }
         }
     }
 
@@ -728,6 +802,9 @@ public final class VehicleAssemblyScreen extends Screen {
                     part.x + 0.5, part.y + 1.0, part.z + 0.5);
         }
         return new Bounds(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private record ProjectedFace(double depth, double[][] vertices, int color) {
     }
 
     private record Bounds(double minX, double minY, double minZ,
