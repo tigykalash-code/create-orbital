@@ -29,7 +29,7 @@ public final class VehicleBlueprintValidator {
 
         double dryMassUnits = 0.0d;
         long fuelCapacityUnits = 0L;
-        boolean hasCommandModule = false;
+        int commandModuleCount = 0;
         boolean hasEngine = false;
 
         if (blueprint.parts().isEmpty()) {
@@ -51,12 +51,19 @@ public final class VehicleBlueprintValidator {
 
             dryMassUnits += definition.dryMassUnits();
             fuelCapacityUnits += definition.fuelCapacityUnits();
-            hasCommandModule |= definition.category() == VehiclePartCategory.COMMAND_MODULE;
+            if (definition.category() == VehiclePartCategory.COMMAND_MODULE) {
+                commandModuleCount++;
+                if (placement.stageIndex() != 0) {
+                    errors.add("The command module must belong to stage 0.");
+                }
+            }
             hasEngine |= definition.category() == VehiclePartCategory.ENGINE;
         }
 
-        if (!hasCommandModule) {
+        if (commandModuleCount == 0) {
             errors.add("A command module is required.");
+        } else if (commandModuleCount > 1) {
+            errors.add("A blueprint can contain only one command module.");
         }
         if (!hasEngine) {
             errors.add("At least one engine is required.");

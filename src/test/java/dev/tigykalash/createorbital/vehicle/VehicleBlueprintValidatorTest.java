@@ -115,6 +115,36 @@ class VehicleBlueprintValidatorTest {
         assertEquals(3, report.stageCount());
     }
 
+
+    @Test
+    void rejectsCommandModuleOutsideFirstStage() {
+        final VehicleBlueprint blueprint = new VehicleBlueprint(
+                UUID.randomUUID(), "Late command module",
+                List.of(
+                        new PartPlacement(COMMAND_ID, new BlueprintPosition(0, 0, 0), VehicleFacing.UP, 1),
+                        new PartPlacement(ENGINE_ID, new BlueprintPosition(0, -1, 0), VehicleFacing.DOWN, 0)
+                )
+        );
+        final Report report = VehicleBlueprintValidator.validate(blueprint, CATALOG);
+        assertFalse(report.valid());
+        assertTrue(report.errors().contains("The command module must belong to stage 0."));
+    }
+
+    @Test
+    void rejectsMultipleCommandModules() {
+        final VehicleBlueprint blueprint = new VehicleBlueprint(
+                UUID.randomUUID(), "Two command modules",
+                List.of(
+                        new PartPlacement(COMMAND_ID, new BlueprintPosition(0, 0, 0), VehicleFacing.UP, 0),
+                        new PartPlacement(COMMAND_ID, new BlueprintPosition(1, 0, 0), VehicleFacing.UP, 0),
+                        new PartPlacement(ENGINE_ID, new BlueprintPosition(0, -1, 0), VehicleFacing.DOWN, 0)
+                )
+        );
+        final Report report = VehicleBlueprintValidator.validate(blueprint, CATALOG);
+        assertFalse(report.valid());
+        assertTrue(report.errors().contains("A blueprint can contain only one command module."));
+    }
+
     @Test
     void fuelCapacityIsAllowedOnlyOnFuelTanks() {
         assertThrows(IllegalArgumentException.class, () ->
