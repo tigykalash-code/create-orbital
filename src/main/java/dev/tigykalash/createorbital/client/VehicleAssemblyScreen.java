@@ -56,6 +56,9 @@ public final class VehicleAssemblyScreen extends Screen {
     };
 
     private final List<PreviewPart> preview = new ArrayList<>();
+    private final java.util.Deque<List<PreviewPart>> undoHistory = new java.util.ArrayDeque<>();
+    private final java.util.Deque<List<PreviewPart>> redoHistory = new java.util.ArrayDeque<>();
+    private boolean restoringHistory;
     private final List<String> validationMessages = new ArrayList<>();
     private List<BlueprintSyncPayload.BlueprintEntry> savedBlueprints = List.of();
     private boolean showValidation;
@@ -137,6 +140,7 @@ public final class VehicleAssemblyScreen extends Screen {
         }).bounds(left + 758, top + 294, 88, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Очистить"), b -> {
             if (!requireBlueprint()) return;
+            pushUndo();
             preview.clear(); selected = -1; showValidation = false;
             send("orbital blueprint clear " + id());
             syncMessage = "Чертёж очищен.";
@@ -159,8 +163,10 @@ public final class VehicleAssemblyScreen extends Screen {
             if (selected >= 0 && selected < preview.size() && visibleStage >= 0 && preview.get(selected).stage != visibleStage) selected = -1;
         }).bounds(left + 666, top + 474, 180, 20).build();
         addRenderableWidget(layerButton);
-        addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(left + 666, top + 390, 180, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Отменить"), b -> undoEdit())
+                .bounds(left + 666, top + 390, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Повторить"), b -> redoEdit())
+                .bounds(left + 758, top + 390, 88, 20).build());
     }
 
     private EditBox field(int x, int y, int w, String hint) {
@@ -205,6 +211,8 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private void createBlueprint(String mode) {
         preview.clear();
+        undoHistory.clear();
+        redoHistory.clear();
         selected = -1;
         showValidation = false;
         catalogOpen = false;
@@ -222,11 +230,72 @@ public final class VehicleAssemblyScreen extends Screen {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) mc.player.connection.sendCommand(command);
     }
+    private List<PreviewPart> copyPreview() {
+        return preview.stream().map(PreviewPart::copy).toList();
+    }
+
+    private void pushUndo() {
+        if (restoringHistory) return;
+        undoHistory.addLast(copyPreview());
+        while (undoHistory.size() > 50) undoHistory.removeFirst();
+        redoHistory.clear();
+    }
+
+    private void undoEdit() {
+        if (undoHistory.isEmpty()) {
+            syncMessage = "Нет действий для отмены.";
+            return;
+        }
+        redoHistory.addLast(copyPreview());
+        restorePreview(undoHistory.removeLast(), "Действие отменено.");
+    }
+
+    private void redoEdit() {
+        if (redoHistory.isEmpty()) {
+            syncMessage = "Нет действий для повтора.";
+            return;
+        }
+        undoHistory.addLast(copyPreview());
+        restorePreview(redoHistory.removeLast(), "Действие повторено.");
+    }
+
+    private void restorePreview(List<PreviewPart> target, String message) {
+        if (!requireBlueprint()) return;
+        restoringHistory = true;
+        try {
+            send("orbital blueprint clear " + id());
+            preview.clear();
+            for (PreviewPart part : target) {
+                send("orbital blueprint add " + id() + " " + part.name + " "
+                        + part.x + " " + part.y + " " + part.z + " " + part.facing + " " + part.stage);
+                preview.add(part.copy());
+            }
+            selected = preview.isEmpty() ? -1 : Math.min(Math.max(0, selected), preview.size() - 1);
+            showValidation = false;
+            syncMessage = message + " Серверу отправлено восстановление чертежа.";
+            refreshSelectedFields();
+        } finally {
+            restoringHistory = false;
+        }
+    }
+
+    private void refreshSelectedFields() {
+        if (selected < 0 || selected >= preview.size()) return;
+        PreviewPart part = preview.get(selected);
+        component.setValue(part.name);
+        px.setValue(Integer.toString(part.x));
+        py.setValue(Integer.toString(part.y));
+        pz.setValue(Integer.toString(part.z));
+        facing.setValue(part.facing);
+        stage.setValue(Integer.toString(part.stage));
+    }
+
     private void addPart() {
         if (!requireBlueprint()) return;
         int x = integer(px), y = integer(py), z = integer(pz), st = Math.max(0, Math.min(7, integer(stage)));
         String part = componentAlias(component.getValue()), dir = clean(facing);
         if (part.isBlank()) return;
+        pushUndo();
         preview.add(new PreviewPart(part, x, y, z, st, dir));
         selected = preview.size() - 1;
         showValidation = false;
@@ -234,6 +303,7 @@ public final class VehicleAssemblyScreen extends Screen {
     }
     private void removeSelected() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
+        pushUndo();
         PreviewPart p = preview.remove(selected);
         selected = -1;
         showValidation = false;
@@ -243,6 +313,7 @@ public final class VehicleAssemblyScreen extends Screen {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.get(selected);
         String direction = clean(facing);
+        if (!p.facing.equals(direction)) pushUndo();
         send("orbital blueprint facing " + id() + " " + p.x + " " + p.y + " " + p.z + " " + direction);
         p.facing = direction;
         showValidation = false;
@@ -259,6 +330,7 @@ public final class VehicleAssemblyScreen extends Screen {
     private void setStage() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
         PreviewPart p = preview.get(selected);
+        if (p.stage != Math.max(0, Math.min(7, integer(stage)))) pushUndo();
         send("orbital blueprint stage " + id() + " " + p.x + " " + p.y + " " + p.z + " " + Math.max(0, Math.min(7, integer(stage))));
         p.stage = Math.max(0, Math.min(7, integer(stage)));
         showValidation = false;
@@ -278,6 +350,7 @@ public final class VehicleAssemblyScreen extends Screen {
 
     private void movePartTo(PreviewPart part, int x, int y, int z) {
         if (part.x == x && part.y == y && part.z == z) return;
+        pushUndo();
         int fromX = part.x, fromY = part.y, fromZ = part.z;
         send("orbital blueprint move " + id() + " " + fromX + " " + fromY + " " + fromZ
                 + " " + x + " " + y + " " + z);
@@ -326,10 +399,10 @@ public final class VehicleAssemblyScreen extends Screen {
             return;
         }
         PreviewPart part = preview.get(selected);
-        String[] horizontal = {"north", "east", "south", "west"};
-        int current = java.util.Arrays.asList(horizontal).indexOf(part.facing);
+        String[] directions = {"north", "east", "south", "west", "up", "down"};
+        int current = java.util.Arrays.asList(directions).indexOf(part.facing);
         if (current < 0) current = 0;
-        String next = horizontal[Math.floorMod(current + direction, horizontal.length)];
+        String next = directions[Math.floorMod(current + direction, directions.length)];
         facing.setValue(next);
         setFacing();
     }
@@ -338,6 +411,10 @@ public final class VehicleAssemblyScreen extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (getFocused() instanceof EditBox || catalogOpen || listOpen) {
             return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+        if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+            if (keyCode == GLFW.GLFW_KEY_Z) { undoEdit(); return true; }
+            if (keyCode == GLFW.GLFW_KEY_Y) { redoEdit(); return true; }
         }
         int step = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? 5 : 1;
         switch (keyCode) {
@@ -384,7 +461,7 @@ public final class VehicleAssemblyScreen extends Screen {
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
         g.drawString(font, fitOverlayText("ЛКМ выбрать · в режиме перемещения зажать и вести · колесо: масштаб",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
-        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E поворот",
+        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E ориентация",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
 
         g.fill(left + 658, top + 46, left + 852, top + 474, PANEL_2);
@@ -889,6 +966,8 @@ public final class VehicleAssemblyScreen extends Screen {
             return;
         }
         screen.preview.clear();
+        screen.undoHistory.clear();
+        screen.redoHistory.clear();
         screen.selected = -1;
         screen.showValidation = false;
         screen.catalogOpen = false;
@@ -938,6 +1017,7 @@ public final class VehicleAssemblyScreen extends Screen {
             dragging = !draggingPart;
             if (draggingPart) {
                 showValidation = false;
+                pushUndo();
                 PreviewPart p = preview.get(selected);
                 dragStartX = p.x; dragStartZ = p.z;
                 dragAccumX = 0; dragAccumZ = 0;
@@ -1008,6 +1088,9 @@ public final class VehicleAssemblyScreen extends Screen {
             this.name=name;this.x=x;this.y=y;this.z=z;
             this.originalX=x;this.originalY=y;this.originalZ=z;
             this.stage=stage;this.facing=facing;
+        }
+        private PreviewPart copy() {
+            return new PreviewPart(name, x, y, z, stage, facing);
         }
         private void commitDragOrigin() {
             originalX=x; originalY=y; originalZ=z;
