@@ -38,9 +38,10 @@ final class BlockbenchPreviewLibrary {
     private static List<Cuboid> load(String modelName) {
         ResourceLocation location = ResourceLocation.fromNamespaceAndPath(
                 "create_orbital", "blockbench/" + modelName + ".bbmodel");
-        try (var resource = Minecraft.getInstance().getResourceManager().getResource(location).orElse(null)) {
-            if (resource == null) return List.of();
-            try (var reader = new InputStreamReader(resource.open(), StandardCharsets.UTF_8)) {
+        var resource = Minecraft.getInstance().getResourceManager().getResource(location).orElse(null);
+        if (resource == null) return List.of();
+        try (var input = resource.open();
+             var reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
                 JsonArray elements = root.getAsJsonArray("elements");
                 if (elements == null) return List.of();
@@ -55,8 +56,7 @@ final class BlockbenchPreviewLibrary {
                             from.get(2).getAsFloat(), to.get(0).getAsFloat(),
                             to.get(1).getAsFloat(), to.get(2).getAsFloat()));
                 }
-                return List.copyOf(result);
-            }
+            return List.copyOf(result);
         } catch (Exception exception) {
             return List.of();
         }
