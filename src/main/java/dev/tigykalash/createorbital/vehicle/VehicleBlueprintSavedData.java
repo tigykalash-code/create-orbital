@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import dev.tigykalash.createorbital.CreateOrbital;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -193,7 +194,7 @@ public final class VehicleBlueprintSavedData extends SavedData {
                 );
                 data.blueprints.put(blueprint.id(), record);
             } catch (RuntimeException exception) {
-                // One malformed entry must not prevent the rest of the world data from loading.
+                CreateOrbital.LOGGER.warn("Skipping invalid saved vehicle blueprint entry {}.", i, exception);
             }
         }
 
