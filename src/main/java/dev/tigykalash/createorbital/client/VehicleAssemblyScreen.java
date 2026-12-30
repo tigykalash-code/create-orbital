@@ -144,7 +144,7 @@ public final class VehicleAssemblyScreen extends Screen {
 
         addRenderableWidget(Button.builder(Component.literal("Добавить"), b -> addPart())
                 .bounds(left + 666, top + 222, 86, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Удалить выбранную"), b -> removeSelected())
+        addRenderableWidget(Button.builder(Component.literal("Удалить группу"), b -> removeSelected())
                 .bounds(left + 758, top + 222, 88, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Крен -90°"), b -> rotateRoll(-90))
                 .bounds(left + 666, top + 202, 86, 18).build());
@@ -340,11 +340,24 @@ public final class VehicleAssemblyScreen extends Screen {
     }
     private void removeSelected() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
+        final List<Integer> indices = multiSelection.size() > 1 && multiSelection.contains(selected)
+                ? multiSelection.stream().filter(i -> i >= 0 && i < preview.size()).sorted().toList()
+                : List.of(selected);
+        final String positions = indices.stream().map(preview::get)
+                .map(part -> part.x + "," + part.y + "," + part.z)
+                .collect(java.util.stream.Collectors.joining(";"));
         pushUndo();
-        PreviewPart p = preview.remove(selected);
+        if (indices.size() == 1) {
+            PreviewPart part = preview.get(indices.get(0));
+            send("orbital blueprint remove " + id() + " " + part.x + " " + part.y + " " + part.z);
+        } else {
+            send("orbital blueprint remove-group " + id() + " " + positions);
+        }
+        indices.stream().sorted(java.util.Comparator.reverseOrder()).forEach(index -> preview.remove((int) index));
         selected = -1;
+        multiSelection.clear();
         showValidation = false;
-        send("orbital blueprint remove " + id() + " " + p.x + " " + p.y + " " + p.z);
+        syncMessage = indices.size() == 1 ? "Деталь удалена." : "Удалена группа из " + indices.size() + " деталей.";
     }
     private void setFacing() {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) return;
@@ -1624,21 +1637,25 @@ public final class VehicleAssemblyScreen extends Screen {
             }
             if (nearest >= 0) {
                 if (hasControlDown()) {
-                    if (!multiSelection.add(nearest)) multiSelection.remove(nearest);
-                    selected = nearest;
+                    if (multiSelection.add(nearest)) {
+                        selected = nearest;
+                    } else {
+                        multiSelection.remove(nearest);
+                        if (selected == nearest) {
+                            selected = multiSelection.stream().mapToInt(Integer::intValue).max().orElse(-1);
+                        }
+                    }
                 } else {
                     selected = nearest;
                     multiSelection.clear();
                     multiSelection.add(nearest);
                 }
-                PreviewPart p = preview.get(nearest);
-                px.setValue(Integer.toString(p.x)); py.setValue(Integer.toString(p.y)); pz.setValue(Integer.toString(p.z));
-                component.setValue(p.name); stage.setValue(Integer.toString(p.stage)); facing.setValue(p.facing);
+                if (selected >= 0 && selected < preview.size()) refreshSelectedFields();
                 syncMessage = "Выделено деталей: " + multiSelection.size() + ". Ctrl+ЛКМ добавляет или снимает выделение.";
             }
             showValidation = false;
-            draggingPart = moveMode && nearest >= 0;
-            dragging = !draggingPart;
+            draggingPart = moveMode && nearest >= 0 && !hasControlDown();
+            dragging = !draggingPart && !hasControlDown();
             if (draggingPart) {
                 showValidation = false;
                 pushUndo();

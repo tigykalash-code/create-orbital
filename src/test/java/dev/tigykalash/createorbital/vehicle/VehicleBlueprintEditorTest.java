@@ -53,6 +53,28 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void removesGroupAtomicallyAndPreservesUnselectedParts() {
+        final VehicleBlueprint original = sample();
+        final VehicleBlueprint removed = VehicleBlueprintEditor.removeGroup(original,
+                List.of(new BlueprintPosition(0, 4, 0), new BlueprintPosition(0, 0, 0)));
+        assertEquals(1, removed.parts().size());
+        assertEquals(new BlueprintPosition(0, 2, 0), removed.parts().get(0).localPosition());
+        assertEquals(3, original.parts().size());
+    }
+
+    @Test
+    void groupRemovalRejectsEmptyDuplicateAndMissingPositions() {
+        final VehicleBlueprint original = sample();
+        final BlueprintPosition present = new BlueprintPosition(0, 4, 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.removeGroup(original, List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.removeGroup(original, List.of(present, present)));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.removeGroup(original, List.of(new BlueprintPosition(9, 9, 9))));
+    }
+
+    @Test
     void movesPartsAndRejectsOccupiedDestination() {
         final VehicleBlueprint original = sample();
         final VehicleBlueprint moved = VehicleBlueprintEditor.move(

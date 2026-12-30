@@ -45,6 +45,11 @@ public final class VehicleBlueprintEditCommands {
                                         .then(Commands.argument("z", integer(-64, 64))
                                                 .executes(VehicleBlueprintEditCommands::remove)))));
 
+        final var removeGroup = Commands.literal("remove-group")
+                .then(Commands.argument("id", word())
+                        .then(Commands.argument("positions", greedyString())
+                                .executes(VehicleBlueprintEditCommands::removeGroup)));
+
         final var move = Commands.literal("move")
                 .then(Commands.argument("id", word())
                         .then(Commands.argument("x", integer(-64, 64))
@@ -119,6 +124,7 @@ public final class VehicleBlueprintEditCommands {
         final var blueprint = Commands.literal("blueprint")
                 .then(show)
                 .then(remove)
+                .then(removeGroup)
                 .then(move)
                 .then(translate)
                 .then(facing)
@@ -162,6 +168,27 @@ public final class VehicleBlueprintEditCommands {
         return edit(context, blueprint -> VehicleBlueprintEditor.remove(
                 blueprint, position(context)
         ), "Компонент удалён.");
+    }
+
+    private static int removeGroup(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final List<BlueprintPosition> positions = new java.util.ArrayList<>();
+        try {
+            for (String entry : getString(context, "positions").split(";")) {
+                String[] xyz = entry.trim().split(",");
+                if (xyz.length != 3) throw new IllegalArgumentException("Positions must use x,y,z;x,y,z format.");
+                positions.add(new BlueprintPosition(Integer.parseInt(xyz[0].trim()),
+                        Integer.parseInt(xyz[1].trim()), Integer.parseInt(xyz[2].trim())));
+            }
+            if (positions.size() > VehicleBlueprintEditor.MAX_PARTS) {
+                throw new IllegalArgumentException("Too many selected components.");
+            }
+        } catch (NumberFormatException exception) {
+            return fail(context, "Invalid group position coordinates.");
+        } catch (IllegalArgumentException exception) {
+            return fail(context, exception.getMessage());
+        }
+        return edit(context, blueprint -> VehicleBlueprintEditor.removeGroup(blueprint, positions),
+                "Выбранная группа компонентов удалена атомарно.");
     }
 
     private static int move(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

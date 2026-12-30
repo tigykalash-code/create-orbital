@@ -49,6 +49,28 @@ public final class VehicleBlueprintEditor {
         return copyWithParts(blueprint, parts);
     }
 
+    /** Removes a selected group atomically after validating every source position. */
+    public static VehicleBlueprint removeGroup(final VehicleBlueprint blueprint,
+            final List<BlueprintPosition> positions) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(positions, "positions");
+        if (positions.isEmpty()) throw new IllegalArgumentException("Select at least one component.");
+        final java.util.Set<BlueprintPosition> selected = new java.util.HashSet<>(positions);
+        if (selected.size() != positions.size()) {
+            throw new IllegalArgumentException("Selected positions contain duplicates.");
+        }
+        for (BlueprintPosition position : selected) {
+            if (indexAt(blueprint.parts(), position) < 0) {
+                throw new IllegalArgumentException("There is no component at " + position + ".");
+            }
+        }
+        final List<VehicleBlueprint.PartPlacement> remaining = new ArrayList<>(blueprint.parts().size() - selected.size());
+        for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
+            if (!selected.contains(part.localPosition())) remaining.add(part);
+        }
+        return copyWithParts(blueprint, remaining);
+    }
+
     public static VehicleBlueprint move(
             final VehicleBlueprint blueprint,
             final BlueprintPosition from,
