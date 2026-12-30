@@ -18,6 +18,12 @@ public final class VehicleAssemblyClient {
             GLFW.GLFW_KEY_K,
             "key.categories.create_orbital"
     );
+    private static final KeyMapping CLOSE_VAB = new KeyMapping(
+            "key.create_orbital.close_vab",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_F10,
+            "key.categories.create_orbital"
+    );
 
     private VehicleAssemblyClient() {
     }
@@ -25,9 +31,14 @@ public final class VehicleAssemblyClient {
     @SubscribeEvent
     public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_VAB);
+        event.register(CLOSE_VAB);
     }
 
     static boolean consumeOpenRequest() {
         return OPEN_VAB.consumeClick();
+    }
+
+    static boolean consumeCloseRequest() {
+        return CLOSE_VAB.consumeClick();
     }
 }

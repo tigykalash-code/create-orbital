@@ -1,4 +1,5 @@
 {
   "key.categories.create_orbital": "Create: Orbital",
-  "key.create_orbital.open_vab": "Open Rocket Assembly Building"
+  "key.create_orbital.open_vab": "Open Rocket Assembly Building",
+  "key.create_orbital.close_vab": "Emergency close VAB"
 }

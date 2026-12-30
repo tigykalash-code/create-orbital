@@ -1,4 +1,5 @@
 {
   "key.categories.create_orbital": "Create: Orbital",
-  "key.create_orbital.open_vab": "Открыть конструктор ракет"
+  "key.create_orbital.open_vab": "Открыть конструктор ракет",
+  "key.create_orbital.close_vab": "Аварийно закрыть VAB"
 }

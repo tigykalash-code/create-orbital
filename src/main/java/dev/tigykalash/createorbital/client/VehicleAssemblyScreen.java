@@ -142,8 +142,10 @@ public final class VehicleAssemblyScreen extends Screen {
         stage = field(left + 790, top + 182, 56, "Ступень");
         stage.setValue("0");
 
-        addRenderableWidget(Button.builder(Component.literal("Закрыть (Esc)"), b -> onClose())
-                .bounds(left + 700, top + 8, 150, 22).build());
+        // Keep the exit control in the left column: the viewport may be clipped
+        // on small GUI-scaled resolutions, but this button stays within the visible sidebar.
+        addRenderableWidget(Button.builder(Component.literal("Выйти из редактора"), b -> closeVab())
+                .bounds(left + 12, top + 260, 160, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Шаблон"), b -> createBlueprint("starter"))
                 .bounds(left + 12, top + 132, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Пустой"), b -> createBlueprint("empty"))
@@ -919,7 +921,7 @@ public final class VehicleAssemblyScreen extends Screen {
             } else if (catalogOpen) {
                 catalogOpen = false;
             } else {
-                onClose();
+                closeVab();
             }
             return true;
         }
@@ -2767,6 +2769,15 @@ public final class VehicleAssemblyScreen extends Screen {
             zoom=Math.max(5f,Math.min(30f,zoom+(float)scrollY));return true;
         }
         return super.mouseScrolled(mouseX,mouseY,scrollX,scrollY);
+    }
+
+    private void closeVab() {
+        Minecraft.getInstance().setScreen(null);
+    }
+
+    @Override
+    public void onClose() {
+        closeVab();
     }
 
     @Override public boolean isPauseScreen(){return false;}

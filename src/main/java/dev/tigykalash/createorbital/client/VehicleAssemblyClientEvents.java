@@ -25,8 +25,15 @@ public final class VehicleAssemblyClientEvents {
 
     @SubscribeEvent
     public static void onClientTick(final ClientTickEvent.Post event) {
+        final Minecraft minecraft = Minecraft.getInstance();
+        while (VehicleAssemblyClient.consumeCloseRequest()) {
+            if (minecraft.screen instanceof VehicleAssemblyScreen) {
+                // Global emergency close: independent of the screen's focused widget
+                // and its own keyPressed implementation.
+                minecraft.setScreen(null);
+            }
+        }
         while (VehicleAssemblyClient.consumeOpenRequest()) {
-            final Minecraft minecraft = Minecraft.getInstance();
             if (minecraft.player == null || minecraft.screen instanceof VehicleAssemblyScreen) {
                 continue;
             }
