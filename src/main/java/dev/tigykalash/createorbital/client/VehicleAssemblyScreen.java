@@ -1,6 +1,8 @@
 package dev.tigykalash.createorbital.client;
 
 import net.minecraft.client.Minecraft;
+import dev.tigykalash.createorbital.network.BlueprintSyncPayload;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -33,6 +35,7 @@ public final class VehicleAssemblyScreen extends Screen {
     private double lastMouseX, lastMouseY;
     private int selected = -1;
     private int viewLeft, viewTop, viewRight, viewBottom;
+    private String syncMessage = "Чертёж ещё не загружен";
 
     public VehicleAssemblyScreen() {
         super(Component.literal("Create: Orbital — Vehicle Assembly Building"));
@@ -88,6 +91,8 @@ public final class VehicleAssemblyScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Очистить"), b -> {
             preview.clear(); selected = -1; send("orbital blueprint clear " + id());
         }).bounds(left + 666, top + 326, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Загрузить чертёж"), b -> requestBlueprint())
+                .bounds(left + 666, top + 358, 180, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Сброс камеры"), b -> {
             cameraYaw = 0.65f; cameraPitch = 0.28f; zoom = 15f;
         }).bounds(left + 758, top + 326, 88, 20).build());
@@ -122,7 +127,7 @@ public final class VehicleAssemblyScreen extends Screen {
         int x = integer(px), y = integer(py), z = integer(pz), st = Math.max(0, Math.min(7, integer(stage)));
         String part = clean(component), dir = clean(facing);
         if (part.isBlank()) return;
-        preview.add(new PreviewPart(part, x, y, z, st));
+        preview.add(new PreviewPart(part, x, y, z, st, dir));
         selected = preview.size() - 1;
         send("orbital blueprint add " + id() + " " + part + " " + x + " " + y + " " + z + " " + dir + " " + st);
     }
@@ -177,7 +182,8 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Важно: предпросмотр показывает детали,", left + 14, top + 282, MUTED, false);
         g.drawString(font, "добавленные в текущем сеансе GUI.", left + 14, top + 298, MUTED, false);
         g.drawString(font, "Не синхронизирует старые детали пока.", left + 14, top + 314, MUTED, false);
-        g.drawString(font, "Dev 11 · Isometric editor prototype", left + 14, top + 478, MUTED, false);
+        g.drawString(font, syncMessage, left + 14, top + 460, MUTED, false);
+        g.drawString(font, "Dev 12 · server blueprint sync", left + 14, top + 478, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -244,6 +250,35 @@ public final class VehicleAssemblyScreen extends Screen {
         return colors[Math.max(0, Math.min(colors.length - 1, stage))];
     }
 
+    private void requestBlueprint() {
+        String requestedId = blueprintId.getValue().trim();
+        if (requestedId.isBlank()) {
+            syncMessage = "Введи UUID чертежа слева и нажми «Загрузить чертёж».";
+            return;
+        }
+        PacketDistributor.sendToServer(new BlueprintSyncPayload.Request(requestedId));
+        syncMessage = "Запрос отправлен серверу…";
+    }
+
+    public static void acceptSnapshot(BlueprintSyncPayload.Snapshot snapshot) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!(minecraft.screen instanceof VehicleAssemblyScreen screen)) return;
+        screen.preview.clear();
+        screen.selected = -1;
+        if (snapshot.blueprintName().isBlank()) {
+            screen.syncMessage = "Чертёж не найден или нет доступа.";
+            return;
+        }
+        screen.blueprintId.setValue(snapshot.blueprintId());
+        screen.blueprintName.setValue(snapshot.blueprintName());
+        for (BlueprintSyncPayload.PartData part : snapshot.parts()) {
+            screen.preview.add(new PreviewPart(part.component(), part.x(), part.y(), part.z(),
+                    part.stage(), part.facing()));
+        }
+        screen.syncMessage = "Загружено с сервера: " + snapshot.blueprintName()
+                + " · деталей: " + snapshot.parts().size();
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
@@ -256,7 +291,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
             if(nearest>=0){selected=nearest; PreviewPart p=preview.get(nearest);
                 px.setValue(Integer.toString(p.x));py.setValue(Integer.toString(p.y));pz.setValue(Integer.toString(p.z));
-                component.setValue(p.name);stage.setValue(Integer.toString(p.stage));}
+                component.setValue(p.name);stage.setValue(Integer.toString(p.stage));facing.setValue(p.facing);}
             dragging=true;lastMouseX=mouseX;lastMouseY=mouseY;return true;
         }
         return super.mouseClicked(mouseX,mouseY,button);
@@ -289,9 +324,9 @@ public final class VehicleAssemblyScreen extends Screen {
     @Override public boolean isPauseScreen(){return false;}
 
     private static final class PreviewPart {
-        private final String name; private final int x,y,z; private int stage;
-        private PreviewPart(String name,int x,int y,int z,int stage){
-            this.name=name;this.x=x;this.y=y;this.z=z;this.stage=stage;
+        private final String name; private final int x,y,z; private int stage; private String facing;
+        private PreviewPart(String name,int x,int y,int z,int stage,String facing){
+            this.name=name;this.x=x;this.y=y;this.z=z;this.stage=stage;this.facing=facing;
         }
     }
 }
