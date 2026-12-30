@@ -306,24 +306,52 @@ public final class VehicleAssemblyScreen extends Screen {
         if (!requireBlueprint()) return;
         restoringHistory = true;
         try {
-            send("orbital blueprint clear " + id());
+            final List<BlueprintSyncPayload.PartData> parts = target.stream()
+                    .map(part -> new BlueprintSyncPayload.PartData(
+                            componentIdFor(part.name), part.x, part.y, part.z,
+                            part.facing, part.stage, part.rollDegrees))
+                    .toList();
+            PacketDistributor.sendToServer(new BlueprintSyncPayload.ReplaceRequest(id(), parts));
             preview.clear();
-            for (PreviewPart part : target) {
-                send("orbital blueprint add " + id() + " " + part.name + " "
-                        + part.x + " " + part.y + " " + part.z + " " + part.facing + " " + part.stage);
-                if (part.rollDegrees != 0) {
-                    send("orbital blueprint roll " + id() + " " + part.x + " " + part.y + " " + part.z
-                            + " " + part.rollDegrees);
-                }
-                preview.add(part.copy());
-            }
+            target.stream().map(PreviewPart::copy).forEach(preview::add);
+            multiSelection.clear();
             selected = preview.isEmpty() ? -1 : Math.min(Math.max(0, selected), preview.size() - 1);
+            if (selected >= 0) multiSelection.add(selected);
             showValidation = false;
-            syncMessage = message + " Серверу отправлено восстановление чертежа.";
+            syncMessage = message + " Отправлен один атомарный запрос восстановления (" + parts.size() + " деталей).";
             refreshSelectedFields();
         } finally {
             restoringHistory = false;
         }
+    }
+
+    private static String componentIdFor(String component) {
+        return switch (component) {
+            case "command_module" -> "create_orbital:command_module";
+            case "structural_fuselage" -> "create_orbital:structural_fuselage";
+            case "fuel_tank" -> "create_orbital:fuel_tank";
+            case "engine" -> "create_orbital:engine";
+            case "engine_liquid_small" -> "create_orbital:engine_liquid_small";
+            case "engine_liquid_heavy" -> "create_orbital:engine_liquid_heavy";
+            case "engine_vacuum" -> "create_orbital:engine_vacuum";
+            case "engine_solid_booster" -> "create_orbital:engine_solid_booster";
+            case "engine_ion" -> "create_orbital:engine_ion";
+            case "engine_rcs" -> "create_orbital:engine_rcs";
+            case "decoupler" -> "create_orbital:decoupler";
+            case "payload_bay" -> "create_orbital:payload_bay";
+            case "landing_gear" -> "create_orbital:landing_gear";
+            case "create_fluid_tank" -> "create:fluid_tank";
+            case "propulsion_fluid_tank" -> "createpropulsion:platinum_fluid_tank";
+            case "propulsion_fluid_vessel" -> "createpropulsion:platinum_fluid_vessel";
+            case "propulsion_thruster" -> "createpropulsion:thruster";
+            case "propulsion_vector_thruster" -> "createpropulsion:vector_thruster";
+            case "propulsion_liquid_vector_thruster" -> "createpropulsion:liquid_vector_thruster";
+            case "propulsion_ion_thruster" -> "createpropulsion:ion_thruster";
+            case "propulsion_solid_fuel_thruster" -> "createpropulsion:solid_fuel_thruster";
+            case "propulsion_rcs_thruster" -> "createpropulsion:rcs_thruster";
+            case "propulsion_single_rcs_thruster" -> "createpropulsion:single_rcs_thruster";
+            default -> component;
+        };
     }
 
     private void refreshSelectedFields() {
@@ -1926,11 +1954,14 @@ public final class VehicleAssemblyScreen extends Screen {
                     : snapshot.message();
             return;
         }
+        final boolean historyRestore = snapshot.message().startsWith("История редактора:");
         screen.preview.clear();
         screen.multiSelection.clear();
         screen.newPartRollDegrees = 0;
-        screen.undoHistory.clear();
-        screen.redoHistory.clear();
+        if (!historyRestore) {
+            screen.undoHistory.clear();
+            screen.redoHistory.clear();
+        }
         screen.selected = -1;
         screen.showValidation = false;
         screen.catalogOpen = false;

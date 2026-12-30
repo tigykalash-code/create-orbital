@@ -3,6 +3,7 @@ package dev.tigykalash.createorbital.network;
 import dev.tigykalash.createorbital.CreateOrbital;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprint;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintRegistry;
+import dev.tigykalash.createorbital.vehicle.VehicleBlueprintEditor;
 import dev.tigykalash.createorbital.vehicle.BlueprintPosition;
 import dev.tigykalash.createorbital.vehicle.ComponentId;
 import dev.tigykalash.createorbital.vehicle.VehicleFacing;
@@ -59,6 +60,61 @@ public final class BlueprintSyncPayload {
             blueprintId = blueprintId == null ? "" : blueprintId;
             createMode = createMode == null ? "" : createMode;
             blueprintName = blueprintName == null ? "" : blueprintName;
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Replaces all components of an owned blueprint in one server transaction.
+     * Used by editor undo/redo so large designs do not generate command floods.
+     */
+    public record ReplaceRequest(String blueprintId, List<PartData> parts) implements CustomPacketPayload {
+        public static final Type<ReplaceRequest> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "blueprint_replace_request"));
+        public static final StreamCodec<ByteBuf, ReplaceRequest> STREAM_CODEC = StreamCodec.of(
+                (buffer, request) -> {
+                    ByteBufCodecs.STRING_UTF8.encode(buffer, request.blueprintId());
+                    ByteBufCodecs.VAR_INT.encode(buffer, request.parts().size());
+                    for (PartData part : request.parts()) {
+                        ByteBufCodecs.STRING_UTF8.encode(buffer, part.component());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.x());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.y());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.z());
+                        ByteBufCodecs.STRING_UTF8.encode(buffer, part.facing());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.stage());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.rollDegrees());
+                    }
+                },
+                buffer -> {
+                    String id = ByteBufCodecs.STRING_UTF8.decode(buffer);
+                    int count = ByteBufCodecs.VAR_INT.decode(buffer);
+                    if (count < 0 || count > MAX_PARTS) {
+                        throw new DecoderException("Invalid replacement blueprint part count: " + count);
+                    }
+                    List<PartData> parts = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        parts.add(new PartData(
+                                ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer)));
+                    }
+                    return new ReplaceRequest(id, parts);
+                });
+
+        public ReplaceRequest {
+            blueprintId = blueprintId == null ? "" : blueprintId;
+            parts = List.copyOf(parts);
+            if (parts.size() > MAX_PARTS) {
+                throw new IllegalArgumentException("Replacement blueprint exceeds the part limit.");
+            }
         }
 
         @Override
@@ -188,9 +244,10 @@ public final class BlueprintSyncPayload {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("2");
+        var registrar = event.registrar("3");
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, BlueprintSyncPayload::handleRequest);
         registrar.playToServer(ListRequest.TYPE, ListRequest.STREAM_CODEC, BlueprintSyncPayload::handleListRequest);
+        registrar.playToServer(ReplaceRequest.TYPE, ReplaceRequest.STREAM_CODEC, BlueprintSyncPayload::handleReplaceRequest);
     }
 
     private static void handleListRequest(final ListRequest request, final IPayloadContext context) {
@@ -208,6 +265,58 @@ public final class BlueprintSyncPayload {
                 ? "У тебя пока нет сохранённых чертежей."
                 : "Выбери чертёж, чтобы загрузить его в редактор.";
         PacketDistributor.sendToPlayer(player, new ListSnapshot(entries, message));
+    }
+
+    private static void handleReplaceRequest(final ReplaceRequest request, final IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) {
+            return;
+        }
+        final VehicleBlueprintSavedData savedData = VehicleBlueprintSavedData.get(player.serverLevel());
+        final UUID blueprintId;
+        try {
+            blueprintId = UUID.fromString(request.blueprintId());
+        } catch (IllegalArgumentException exception) {
+            sendEditorMessage(player, "Отмена/повтор отклонены: неверный UUID чертежа.");
+            return;
+        }
+
+        final VehicleBlueprintRegistry.BlueprintRecord record =
+                savedData.find(blueprintId).orElse(null);
+        if (record == null || !record.ownerId().equals(player.getUUID())) {
+            sendEditorMessage(player, "Отмена/повтор отклонены: чертёж не найден или нет доступа.");
+            return;
+        }
+
+        try {
+            final List<VehicleBlueprint.PartPlacement> placements = new ArrayList<>(request.parts().size());
+            for (PartData part : request.parts()) {
+                final ComponentId componentId = ComponentId.parse(part.component());
+                if (VehiclePartCatalog.find(componentId).isEmpty()) {
+                    throw new IllegalArgumentException("Неизвестный компонент: " + part.component());
+                }
+                if (part.stage() < 0 || part.stage() > VehicleBlueprintEditor.MAX_STAGE) {
+                    throw new IllegalArgumentException("Ступень должна быть от 0 до 7.");
+                }
+                final VehicleFacing facing = VehicleFacing.valueOf(
+                        part.facing().toUpperCase(java.util.Locale.ROOT));
+                placements.add(new VehicleBlueprint.PartPlacement(
+                        componentId,
+                        new BlueprintPosition(part.x(), part.y(), part.z()),
+                        facing,
+                        part.stage(),
+                        part.rollDegrees()));
+            }
+            final VehicleBlueprint updated = VehicleBlueprintEditor.replaceAll(record.blueprint(), placements);
+            final VehicleBlueprintRegistry.SaveResult saveResult =
+                    savedData.saveBlueprint(updated, player.getUUID());
+            if (saveResult != VehicleBlueprintRegistry.SaveResult.UPDATED) {
+                throw new IllegalArgumentException("Сервер не смог сохранить чертёж: " + saveResult.name());
+            }
+            sendBlueprintToPlayer(player, updated, "История редактора: восстановлена атомарно.");
+        } catch (IllegalArgumentException exception) {
+            sendBlueprintToPlayer(player, record.blueprint(),
+                    "История редактора: сервер отклонил снимок — " + exception.getMessage());
+        }
     }
 
     private static void handleRequest(final Request request, final IPayloadContext context) {

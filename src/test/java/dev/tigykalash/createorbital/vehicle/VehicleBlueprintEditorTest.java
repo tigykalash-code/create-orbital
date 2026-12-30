@@ -133,6 +133,39 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void replacesEntireBlueprintSnapshotAndPreservesBlueprintIdentity() {
+        final VehicleBlueprint original = sample();
+        final List<VehicleBlueprint.PartPlacement> replacement = List.of(
+                new VehicleBlueprint.PartPlacement(COMMAND, new BlueprintPosition(2, 5, 0), VehicleFacing.UP, 0, 90),
+                new VehicleBlueprint.PartPlacement(ENGINE, new BlueprintPosition(2, 4, 0), VehicleFacing.DOWN, 1, 180)
+        );
+        final VehicleBlueprint updated = VehicleBlueprintEditor.replaceAll(original, replacement);
+
+        assertEquals(original.id(), updated.id());
+        assertEquals(original.name(), updated.name());
+        assertEquals(replacement, updated.parts());
+        assertEquals(3, original.parts().size());
+    }
+
+    @Test
+    void replaceAllRejectsDuplicatePositionsOutOfBoundsAndInvalidStages() {
+        final VehicleBlueprint original = sample();
+        final BlueprintPosition same = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint.PartPlacement first =
+                new VehicleBlueprint.PartPlacement(COMMAND, same, VehicleFacing.UP, 0);
+        final VehicleBlueprint.PartPlacement duplicate =
+                new VehicleBlueprint.PartPlacement(ENGINE, same, VehicleFacing.DOWN, 1);
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.replaceAll(original, List.of(first, duplicate)));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.replaceAll(original, List.of(
+                        new VehicleBlueprint.PartPlacement(COMMAND, new BlueprintPosition(65, 0, 0), VehicleFacing.UP, 0))));
+        assertThrows(IllegalArgumentException.class,
+                () -> VehicleBlueprintEditor.replaceAll(original, List.of(
+                        new VehicleBlueprint.PartPlacement(COMMAND, same, VehicleFacing.UP, 8))));
+    }
+
+    @Test
     void duplicatesGroupAndPreservesOrientationAndStage() {
         final BlueprintPosition commandPosition = new BlueprintPosition(0, 4, 0);
         final BlueprintPosition tankPosition = new BlueprintPosition(0, 2, 0);

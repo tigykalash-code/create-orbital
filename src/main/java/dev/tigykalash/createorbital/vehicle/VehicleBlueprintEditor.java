@@ -17,6 +17,28 @@ public final class VehicleBlueprintEditor {
     private VehicleBlueprintEditor() {
     }
 
+    /** Replaces the complete component list after validating it as one blueprint snapshot. */
+    public static VehicleBlueprint replaceAll(final VehicleBlueprint blueprint,
+            final List<VehicleBlueprint.PartPlacement> placements) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(placements, "placements");
+        if (placements.size() > MAX_PARTS) {
+            throw new IllegalArgumentException("A blueprint cannot contain more than " + MAX_PARTS + " components.");
+        }
+        final java.util.Set<BlueprintPosition> positions = new java.util.HashSet<>();
+        for (VehicleBlueprint.PartPlacement placement : placements) {
+            Objects.requireNonNull(placement, "placement");
+            validateCoordinate(placement.localPosition());
+            if (placement.stageIndex() > MAX_STAGE) {
+                throw new IllegalArgumentException("Stage index must be between 0 and " + MAX_STAGE + ".");
+            }
+            if (!positions.add(placement.localPosition())) {
+                throw new IllegalArgumentException("Blueprint snapshot contains duplicate component positions.");
+            }
+        }
+        return copyWithParts(blueprint, placements);
+    }
+
     public static VehicleBlueprint add(
             final VehicleBlueprint blueprint,
             final VehicleBlueprint.PartPlacement placement
