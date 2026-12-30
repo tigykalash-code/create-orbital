@@ -1,7 +1,6 @@
 package dev.tigykalash.createorbital.network;
 
 import dev.tigykalash.createorbital.CreateOrbital;
-import dev.tigykalash.createorbital.client.VehicleAssemblyScreen;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprint;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintRegistry;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintSavedData;
@@ -103,8 +102,6 @@ public final class BlueprintSyncPayload {
     public static void register(final RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, BlueprintSyncPayload::handleRequest);
-        registrar.playToClient(Snapshot.TYPE, Snapshot.STREAM_CODEC,
-                (payload, context) -> VehicleAssemblyScreen.acceptSnapshot(payload));
     }
 
     private static void handleRequest(final Request request, final IPayloadContext context) {
