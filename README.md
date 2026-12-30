@@ -57,3 +57,7 @@
 3. Сервер является источником истины для координат и состояния физических построек.
 4. Далёкие аппараты должны сохраняться и отображаться на карте без постоянной загрузки их чанков.
 5. Каждая крупная механика сопровождается тестами сохранения, перезапуска и мультиплеера.
+
+## Rocket constructor (Dev.8)
+
+The server-side Vehicle Assembly Building prototype supports blueprint creation, starter template, placement, move, orientation, stage assignment, removal, clear, inspection and preflight validation. Open [docs/ROCKET_CONSTRUCTOR.md](docs/ROCKET_CONSTRUCTOR.md) for commands and [designs/blockbench](designs/blockbench) for editable 3D Blockbench files.
