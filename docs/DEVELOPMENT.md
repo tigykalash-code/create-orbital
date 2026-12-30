@@ -4,18 +4,20 @@
 
 - 64-битный JDK 21.
 - Git.
-- Интернет для первого скачивания Gradle и зависимостей Minecraft / NeoForge.
+- Интернет для первого скачивания Gradle, зависимостей Minecraft / NeoForge и Stage 2 compatibility artifacts.
 - IntelliJ IDEA или другая IDE с поддержкой Gradle.
 
-## Сборка
+## Сборка и проверка совместимости
 
 Windows PowerShell:
 
-    .\gradlew.bat clean build
+    .\\gradlew.bat clean verifyCompatibilityArtifacts build
 
 Linux / macOS:
 
-    ./gradlew clean build
+    ./gradlew clean verifyCompatibilityArtifacts build
+
+Задача `verifyCompatibilityArtifacts` разрешает точные публикации Create, Sable, Create Aeronautics и Create Propulsion: Simulated из Modrinth Maven. Это проверка доступности файлов, а не запуск игры и не доказательство их совместной работоспособности.
 
 Результат:
 
@@ -27,7 +29,7 @@ Linux / macOS:
 
 На Windows:
 
-    .\gradlew.bat runClient
+    .\\gradlew.bat runClient
 
 ## Запуск dev-сервера
 
@@ -44,6 +46,11 @@ Linux / macOS:
 - Задача build завершается успешно.
 - GitHub Actions загружает собранный JAR как артефакт.
 
-## Изменение зависимостей
+## Проверки Stage 2
 
-Не добавляйте зависимости Create / Aeronautics / Sable / Propulsion, пока не проверены точные артефакты, API и совместный запуск для Minecraft 1.21.1 NeoForge. Результаты проверки фиксируются в документации и CI.
+- `verifyCompatibilityArtifacts` успешно разрешает четыре закреплённых сторонних JAR.
+- Затем вручную проверяется совместный запуск клиента и выделенного сервера.
+- Затем тестируется сборка, сохранение и повторная загрузка физической конструкции.
+- Фактические API-точки интеграции фиксируются в `docs/COMPATIBILITY.md` до написания адаптеров.
+
+Не добавляйте новые зависимости Create / Aeronautics / Sable / Propulsion в опубликованные зависимости мода, пока не завершены проверки Stage 2.
