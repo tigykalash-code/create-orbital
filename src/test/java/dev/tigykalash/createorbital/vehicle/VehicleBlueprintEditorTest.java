@@ -142,7 +142,7 @@ class VehicleBlueprintEditorTest {
         assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.rotateGroupAroundY(
                 collision, List.of(pivot, new BlueprintPosition(1, 0, 0)), pivot, 1));
         assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.rotateGroupAroundY(
-                collision, List.of(new BlueprintPosition(1, 0, 0)), new BlueprintPosition(1, 0, 0), 1));
+                collision, List.of(new BlueprintPosition(1, 0, 0)), pivot, 1));
 
         final BlueprintPosition edgePivot = new BlueprintPosition(64, 0, 64);
         final VehicleBlueprint edge = new VehicleBlueprint(UUID.randomUUID(), "Edge test", List.of(
