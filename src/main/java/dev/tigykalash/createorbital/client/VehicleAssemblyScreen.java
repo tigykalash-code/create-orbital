@@ -444,6 +444,39 @@ public final class VehicleAssemblyScreen extends Screen {
         showValidation = false;
     }
 
+    private void selectStageGroup(int stageIndex, boolean additive) {
+        if (stageIndex < 0 || stageIndex > 7) return;
+        if (!additive) {
+            multiSelection.clear();
+            selected = -1;
+            visibleStage = stageIndex;
+            if (layerButton != null) layerButton.setMessage(Component.literal("Слой: ступень " + stageIndex));
+        } else {
+            visibleStage = -1;
+            if (layerButton != null) layerButton.setMessage(Component.literal("Слои: все"));
+        }
+        int added = 0;
+        for (int i = 0; i < preview.size(); i++) {
+            if (preview.get(i).stage == stageIndex) {
+                if (multiSelection.add(i)) added++;
+                if (selected < 0) selected = i;
+            }
+        }
+        if (!additive && selected >= 0) {
+            multiSelection.clear();
+            for (int i = 0; i < preview.size(); i++) {
+                if (preview.get(i).stage == stageIndex) multiSelection.add(i);
+            }
+        }
+        if (selected >= 0 && selected < preview.size()) refreshSelectedFields();
+        componentListOpen = false;
+        catalogOpen = false;
+        listOpen = false;
+        showValidation = false;
+        syncMessage = "Ступень S" + stageIndex + ": выбрано " + multiSelection.size()
+                + " деталей" + (additive ? " · добавлено " + added + " к группе." : ".");
+    }
+
     private void cycleGridStep() {
         gridStepIndex = (gridStepIndex + 1) % GRID_STEPS.length;
         syncMessage = "Шаг перемещения: " + GRID_STEPS[gridStepIndex] + " блок.";
