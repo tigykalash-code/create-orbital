@@ -217,9 +217,21 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Сервер сохраняет каждое изменение", left + 14, top + 244, MUTED, false);
         g.drawString(font, "Геометрия: модели Blockbench из файлов,", left + 14, top + 282, MUTED, false);
         g.drawString(font, "если для компонента есть модель.", left + 14, top + 298, MUTED, false);
-        g.drawString(font, "Красный контур = совпали координаты.", left + 14, top + 314, MUTED, false);
-        g.drawString(font, syncMessage, left + 14, top + 460, MUTED, false);
-        g.drawString(font, "Dev 20 · stage layer isolation", left + 14, top + 478, MUTED, false);
+        g.drawString(font, "Красный контур = геометрия пересекается.", left + 14, top + 314, MUTED, false);
+        g.drawString(font, "СОСТАВ СТУПЕНЕЙ", left + 14, top + 340, ACCENT, false);
+        for (int st = 0; st < 8; st++) {
+            final int stageIndex = st;
+            long parts = preview.stream().filter(p -> p.stage == stageIndex).count();
+            long engines = preview.stream().filter(p -> p.stage == stageIndex && isEngine(p.name)).count();
+            long separators = preview.stream().filter(p -> p.stage == stageIndex && isSeparator(p.name)).count();
+            int rowY = top + 358 + st * 13;
+            if (visibleStage == st) g.fill(left + 10, rowY - 2, left + 174, rowY + 11, 0xFF304A59);
+            int rowColor = parts == 0 ? MUTED : stageColor(st);
+            g.drawString(font, "S" + st + "  " + parts + " дет.  " + engines + " двиг.  " + separators + " разд.",
+                    left + 14, rowY, rowColor, false);
+        }
+        g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
+        g.drawString(font, "Dev 21 · stage composition panel", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -368,6 +380,16 @@ public final class VehicleAssemblyScreen extends Screen {
             if (e2>=dy) { err+=dy; x0+=sx; }
             if (e2<=dx) { err+=dx; y0+=sy; }
         }
+    }
+
+    private static boolean isEngine(String name) {
+        String id = name.toLowerCase(java.util.Locale.ROOT);
+        return id.contains("thruster") || id.contains("engine") || id.contains("motor");
+    }
+
+    private static boolean isSeparator(String name) {
+        String id = name.toLowerCase(java.util.Locale.ROOT);
+        return id.contains("separator") || id.contains("decoupler");
     }
 
     private static int stageColor(int stage) {
