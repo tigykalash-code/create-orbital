@@ -72,6 +72,9 @@ public final class VehicleAssemblyScreen extends Screen {
     private boolean validationHasErrors;
     private boolean catalogOpen;
     private boolean listOpen;
+    private boolean componentListOpen;
+    private int componentListPage;
+    private static final int COMPONENT_LIST_PAGE_SIZE = 14;
     private EditBox blueprintId, blueprintName, component, px, py, pz, facing, stage;
     private float cameraYaw = 0.65f;
     private float cameraPitch = 0.28f;
@@ -164,9 +167,8 @@ public final class VehicleAssemblyScreen extends Screen {
                 .bounds(left + 666, top + 254, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Ступень"), b -> setStage())
                 .bounds(left + 758, top + 254, 88, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Состав"), b -> {
-            if (requireBlueprint()) send("orbital blueprint show " + id());
-        }).bounds(left + 666, top + 294, 86, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Состав"), b -> openComponentList())
+                .bounds(left + 666, top + 294, 86, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Проверка"), b -> {
             if (requireBlueprint()) {
                 runPreviewValidation();
@@ -781,7 +783,7 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (getFocused() instanceof EditBox || catalogOpen || listOpen) {
+        if (getFocused() instanceof EditBox || catalogOpen || listOpen || componentListOpen) {
             return super.keyPressed(keyCode, scanCode, modifiers);
         }
         if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
@@ -835,12 +837,15 @@ public final class VehicleAssemblyScreen extends Screen {
         drawRocket(g);
         drawMoveGizmo(g);
         if (marqueeDragging) drawSelectionMarquee(g);
+        if (componentListOpen) drawComponentListOverlay(g, mx, my);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
-        g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+рамка · в режиме перемещения тащи группу",
-                viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
-        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · D копия · Del удалить · Z/X поворот · Отразить X/Z",
-                viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
+        if (!componentListOpen && !catalogOpen && !listOpen) {
+            g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+рамка · в режиме перемещения тащи группу",
+                    viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
+            g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · D копия · Del удалить · Z/X поворот · Отразить X/Z",
+                    viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
+        }
 
         g.fill(left + 658, top + 46, left + 852, top + 474, PANEL_2);
         g.drawString(font, "ДЕТАЛИ / СВОЙСТВА", left + 666, top + 50, ACCENT, false);
@@ -1518,6 +1523,120 @@ public final class VehicleAssemblyScreen extends Screen {
         catalogOpen = false;
     }
 
+    private List<Integer> componentListIndices() {
+        List<Integer> indices = new ArrayList<>();
+        for (int i = 0; i < preview.size(); i++) {
+            if (visibleStage < 0 || preview.get(i).stage == visibleStage) indices.add(i);
+        }
+        return indices;
+    }
+
+    private int componentListPageCount() {
+        return Math.max(1, (componentListIndices().size() + COMPONENT_LIST_PAGE_SIZE - 1)
+                / COMPONENT_LIST_PAGE_SIZE);
+    }
+
+    private void openComponentList() {
+        componentListOpen = true;
+        catalogOpen = false;
+        listOpen = false;
+        componentListPage = 0;
+        if (!requireBlueprint()) {
+            componentListOpen = false;
+            return;
+        }
+        syncMessage = "Список компонентов: выбери деталь, чтобы выделить её в сборке.";
+    }
+
+    private void drawComponentListOverlay(GuiGraphics g, int mouseX, int mouseY) {
+        int x = viewLeft + 12;
+        int y = viewTop + 12;
+        int panelWidth = viewRight - viewLeft - 24;
+        int panelHeight = 342;
+        int rowHeight = 18;
+        List<Integer> indices = componentListIndices();
+        int pages = Math.max(1, (indices.size() + COMPONENT_LIST_PAGE_SIZE - 1) / COMPONENT_LIST_PAGE_SIZE);
+        componentListPage = Math.max(0, Math.min(componentListPage, pages - 1));
+        g.fill(x, y, x + panelWidth, y + panelHeight, 0xF0202D3A);
+        g.fill(x, y, x + panelWidth, y + 24, 0xFF101820);
+        g.drawString(font, "СПИСОК КОМПОНЕНТОВ", x + 8, y + 8, ACCENT, false);
+        String filter = visibleStage < 0 ? "все ступени" : "ступень " + visibleStage;
+        g.drawString(font, "Деталей: " + indices.size() + " · фильтр: " + filter,
+                x + 8, y + 30, MUTED, false);
+        if (indices.isEmpty()) {
+            g.drawString(font, "В этом чертеже пока нет компонентов.", x + 8, y + 92, 0xFFEAF4FA, false);
+        } else {
+            int listTop = y + 50;
+            int start = componentListPage * COMPONENT_LIST_PAGE_SIZE;
+            int end = Math.min(indices.size(), start + COMPONENT_LIST_PAGE_SIZE);
+            for (int row = 0; row < end - start; row++) {
+                int index = indices.get(start + row);
+                PreviewPart part = preview.get(index);
+                int itemY = listTop + row * rowHeight;
+                boolean hovered = mouseX >= x + 6 && mouseX <= x + panelWidth - 6
+                        && mouseY >= itemY - 2 && mouseY < itemY + rowHeight - 2;
+                if (index == selected) {
+                    g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF285063);
+                } else if (hovered) {
+                    g.fill(x + 4, itemY - 2, x + panelWidth - 4, itemY + rowHeight - 2, 0xFF304A59);
+                }
+                String label = String.format(java.util.Locale.ROOT,
+                        "#%03d  %s   [%d, %d, %d]   S%d   %s",
+                        index + 1, part.name, part.x, part.y, part.z, part.stage, part.facing.toUpperCase(java.util.Locale.ROOT));
+                g.drawString(font, fitOverlayText(label, panelWidth - 18),
+                        x + 8, itemY + 2, index == selected ? ACCENT : 0xFFEAF4FA, false);
+            }
+        }
+        int navY = y + 306;
+        g.fill(x + 8, navY, x + 112, navY + 20, 0xFF263B49);
+        g.fill(x + panelWidth - 112, navY, x + panelWidth - 8, navY + 20, 0xFF263B49);
+        g.drawString(font, "‹ Назад", x + 32, navY + 6, 0xFFEAF4FA, false);
+        g.drawString(font, "Вперёд ›", x + panelWidth - 84, navY + 6, 0xFFEAF4FA, false);
+        g.drawString(font, "Страница " + (componentListPage + 1) + "/" + pages + " · колесо листает",
+                x + 122, navY + 6, MUTED, false);
+        g.drawString(font, "Клик по строке выделяет деталь · клик вне окна закрывает список",
+                x + 8, y + 329, MUTED, false);
+    }
+
+    private void selectComponentListEntry(double mouseX, double mouseY) {
+        int x = viewLeft + 12;
+        int y = viewTop + 12;
+        int panelWidth = viewRight - viewLeft - 24;
+        if (mouseX < x || mouseX > x + panelWidth || mouseY < y || mouseY > y + 342) {
+            componentListOpen = false;
+            return;
+        }
+        int navY = y + 306;
+        if (mouseY >= navY && mouseY <= navY + 20) {
+            int pages = componentListPageCount();
+            if (mouseX >= x + 8 && mouseX <= x + 112) {
+                componentListPage = Math.max(0, componentListPage - 1);
+                return;
+            }
+            if (mouseX >= x + panelWidth - 112 && mouseX <= x + panelWidth - 8) {
+                componentListPage = Math.min(pages - 1, componentListPage + 1);
+                return;
+            }
+        }
+        List<Integer> indices = componentListIndices();
+        int listTop = y + 50;
+        int rowHeight = 18;
+        boolean insideRowArea = mouseX >= x + 6 && mouseX <= x + panelWidth - 6
+                && mouseY >= listTop && mouseY < listTop + COMPONENT_LIST_PAGE_SIZE * rowHeight;
+        int row = insideRowArea ? (int) ((mouseY - listTop) / rowHeight) : -1;
+        int indexInList = componentListPage * COMPONENT_LIST_PAGE_SIZE + row;
+        if (insideRowArea && indexInList >= 0 && indexInList < indices.size()) {
+            selected = indices.get(indexInList);
+            multiSelection.clear();
+            multiSelection.add(selected);
+            refreshSelectedFields();
+            componentListOpen = false;
+            syncMessage = "Выбрана деталь #" + (selected + 1) + ": " + preview.get(selected).name + ".";
+        } else if (mouseY >= y && mouseY <= y + 342 && mouseX >= x && mouseX <= x + panelWidth) {
+            componentListOpen = false;
+        }
+    }
+
     private void drawBlueprintListOverlay(GuiGraphics g, int mouseX, int mouseY) {
         int x = viewLeft + 12;
         int y = viewTop + 12;
@@ -1791,6 +1910,15 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && componentListOpen
+                && mouseX >= viewLeft && mouseX <= viewRight
+                && mouseY >= viewTop && mouseY <= viewBottom) {
+            selectComponentListEntry(mouseX, mouseY);
+            return true;
+        }
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && componentListOpen) {
+            componentListOpen = false;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && listOpen
                 && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
@@ -2039,6 +2167,13 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX,double mouseY,double scrollX,double scrollY) {
+        if (componentListOpen && mouseX >= viewLeft && mouseX <= viewRight
+                && mouseY >= viewTop && mouseY <= viewBottom && scrollY != 0) {
+            int pages = componentListPageCount();
+            componentListPage = Math.max(0, Math.min(pages - 1,
+                    componentListPage + (scrollY < 0 ? 1 : -1)));
+            return true;
+        }
         if(mouseX>=viewLeft && mouseX<=viewRight && mouseY>=viewTop && mouseY<=viewBottom){
             zoom=Math.max(5f,Math.min(30f,zoom+(float)scrollY));return true;
         }
