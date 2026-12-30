@@ -52,7 +52,9 @@ public final class VehicleBlueprintCommands {
                         .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::delete)))
                 .then(Commands.literal("add").then(addArguments))
                 .then(Commands.literal("validate")
-                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::validate)));
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::validate)))
+                .then(Commands.literal("stages")
+                        .then(Commands.argument("id", word()).executes(VehicleBlueprintCommands::stages)));
 
         event.getDispatcher().register(Commands.literal("orbital")
                 .then(Commands.literal("parts").executes(VehicleBlueprintCommands::listParts))
@@ -282,6 +284,46 @@ public final class VehicleBlueprintCommands {
             context.getSource().sendFailure(Component.literal("• " + error));
         }
         return report.valid() ? 1 : 0;
+    }
+
+    private static int stages(final CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final ServerPlayer player = context.getSource().getPlayerOrException();
+        final UUID id = parseId(context);
+        if (id == null) {
+            context.getSource().sendFailure(Component.literal("Неверный UUID чертежа."));
+            return 0;
+        }
+        final VehicleBlueprintRegistry.BlueprintRecord record = getOwnedRecord(player, id);
+        if (record == null) {
+            context.getSource().sendFailure(Component.literal("Чертёж не найден или принадлежит другому игроку."));
+            return 0;
+        }
+
+        final List<VehicleBlueprintStageAnalyzer.StageSummary> summaries =
+                VehicleBlueprintStageAnalyzer.analyze(record.blueprint(), VehiclePartCatalog.definitions());
+        if (summaries.isEmpty()) {
+            context.getSource().sendFailure(Component.literal("В чертеже пока нет ступеней."));
+            return 0;
+        }
+        context.getSource().sendSuccess(
+                () -> Component.literal("Состав ступеней ракеты «" + record.blueprint().name() + "»:"),
+                false
+        );
+        for (final VehicleBlueprintStageAnalyzer.StageSummary summary : summaries) {
+            final String dynamicTankText = summary.hasDynamicTank() ? " | есть бак с динамической ёмкостью" : "";
+            context.getSource().sendSuccess(
+                    () -> Component.literal("Ступень " + summary.stageIndex()
+                            + ": деталей " + summary.partCount()
+                            + ", двигателей " + summary.engineCount()
+                            + ", баков " + summary.tankCount()
+                            + ", разделителей " + summary.decouplerCount()
+                            + ", сухая масса " + summary.dryMassUnits()
+                            + ", статическая ёмкость " + summary.fuelCapacityUnits()
+                            + dynamicTankText),
+                    false
+            );
+        }
+        return summaries.size();
     }
 
     private static VehicleBlueprintRegistry.BlueprintRecord getOwnedRecord(
