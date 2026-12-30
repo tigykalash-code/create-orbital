@@ -105,6 +105,10 @@ dependencies {
     compatibilityCheck "maven.modrinth:${compat_sable_project_id}:${compat_sable_version_id}"
     compatibilityCheck "maven.modrinth:${compat_aeronautics_project_id}:${compat_aeronautics_version_id}"
     compatibilityCheck "maven.modrinth:${compat_propulsion_project_id}:${compat_propulsion_version_id}"
+
+    // Unit tests cover blueprint validation without requiring a running game.
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
 }
 
 abstract class VerifyCompatibilityArtifacts extends DefaultTask {
@@ -178,4 +182,9 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
 }

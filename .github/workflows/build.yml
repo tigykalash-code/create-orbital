@@ -1,4 +1,4 @@
-name: Build
+name: Build and tests
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build mod JAR
+    name: Run tests and build mod JAR
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -29,7 +29,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Verify Stage 2 compatibility artifacts and build
-        run: ./gradlew --no-daemon clean verifyCompatibilityArtifacts build
+        run: ./gradlew --no-daemon clean test verifyCompatibilityArtifacts build
 
       - name: Upload development JAR
         uses: actions/upload-artifact@v4
