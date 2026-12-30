@@ -72,6 +72,11 @@ public final class VehicleAssemblyScreen extends Screen {
     private boolean dragging;
     private boolean moveMode;
     private boolean draggingPart;
+    private boolean draggingGizmo;
+    private int gizmoAxis = -1;
+    private double gizmoPointerStartX, gizmoPointerStartY;
+    private double gizmoAxisScreenX, gizmoAxisScreenY;
+    private int gizmoStartX, gizmoStartY, gizmoStartZ;
     private Button moveModeButton;
     private Button layerButton;
     private int visibleStage = -1;
@@ -457,9 +462,10 @@ public final class VehicleAssemblyScreen extends Screen {
         g.fill(viewLeft, viewTop, viewRight, viewBottom, 0xFF101820);
         drawGrid(g);
         drawRocket(g);
+        drawMoveGizmo(g);
         if (catalogOpen) drawCatalogOverlay(g, mx, my);
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
-        g.drawString(font, fitOverlayText("ЛКМ выбрать · в режиме перемещения зажать и вести · колесо: масштаб",
+        g.drawString(font, fitOverlayText("ЛКМ выбрать · режим перемещения: оси X/Y/Z или вести по плоскости · колесо: масштаб",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
         g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Q/E ориентация",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
@@ -507,7 +513,7 @@ public final class VehicleAssemblyScreen extends Screen {
             }
         }
         g.drawString(font, syncMessage, left + 14, top + 474, MUTED, false);
-        g.drawString(font, "Dev 23 · catalog + validation", left + 14, top + 490, MUTED, false);
+        g.drawString(font, "Dev 31 · 3-axis translation gizmo", left + 14, top + 490, MUTED, false);
         super.render(g, mx, my, partialTick);
     }
 
@@ -544,6 +550,111 @@ public final class VehicleAssemblyScreen extends Screen {
                 g.drawString(font, part.name, (int) label[0] + 10, (int) label[1], 0xFFFFFFFF, false);
             }
         }
+    }
+
+    /**
+     * Draws a screen-space 3D translation gizmo for the selected part.
+     * Each handle follows the same camera projection as the rocket preview.
+     */
+    private void drawMoveGizmo(GuiGraphics g) {
+        if (!moveMode || selected < 0 || selected >= preview.size() || catalogOpen || listOpen) return;
+        PreviewPart part = preview.get(selected);
+        double[] origin = project(part.x, part.y, part.z);
+        int[] colors = {0xFFFFA45B, 0xFF7ED28D, 0xFF72B9F4};
+        String[] labels = {"X", "Y", "Z"};
+        for (int axis = 0; axis < 3; axis++) {
+            double[] vector = projectedAxisVector(part, axis);
+            double endX = origin[0] + vector[0] * 2.4;
+            double endY = origin[1] + vector[1] * 2.4;
+            int color = colors[axis];
+            line(g, (int) origin[0], (int) origin[1], (int) endX, (int) endY, color);
+            g.fill((int) endX - 3, (int) endY - 3, (int) endX + 4, (int) endY + 4, color);
+            g.drawString(font, labels[axis], (int) endX + 5, (int) endY - 4, color, true);
+        }
+        g.fill((int) origin[0] - 3, (int) origin[1] - 3,
+                (int) origin[0] + 4, (int) origin[1] + 4, 0xFFFFFFFF);
+    }
+
+    private double[] projectedAxisVector(PreviewPart part, int axis) {
+        double[] origin = project(part.x, part.y, part.z);
+        double x = part.x + (axis == 0 ? 1 : 0);
+        double y = part.y + (axis == 1 ? 1 : 0);
+        double z = part.z + (axis == 2 ? 1 : 0);
+        double[] end = project(x, y, z);
+        return new double[]{end[0] - origin[0], end[1] - origin[1]};
+    }
+
+    private int hitTestMoveGizmo(double mouseX, double mouseY) {
+        if (!moveMode || selected < 0 || selected >= preview.size()) return -1;
+        PreviewPart part = preview.get(selected);
+        double[] origin = project(part.x, part.y, part.z);
+        int bestAxis = -1;
+        double bestDistanceSquared = 11.0 * 11.0;
+        for (int axis = 0; axis < 3; axis++) {
+            double[] vector = projectedAxisVector(part, axis);
+            double lengthSquared = vector[0] * vector[0] + vector[1] * vector[1];
+            if (lengthSquared < 4.0) continue;
+            double along = ((mouseX - origin[0]) * vector[0]
+                    + (mouseY - origin[1]) * vector[1]) / lengthSquared;
+            if (along < 0.35 || along > 2.55) continue;
+            double closestX = origin[0] + vector[0] * along;
+            double closestY = origin[1] + vector[1] * along;
+            double dx = mouseX - closestX;
+            double dy = mouseY - closestY;
+            double distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared;
+                bestAxis = axis;
+            }
+        }
+        return bestAxis;
+    }
+
+    private void beginGizmoDrag(int axis, double mouseX, double mouseY) {
+        if (selected < 0 || selected >= preview.size()) return;
+        PreviewPart part = preview.get(selected);
+        double[] vector = projectedAxisVector(part, axis);
+        double lengthSquared = vector[0] * vector[0] + vector[1] * vector[1];
+        if (lengthSquared < 4.0) return;
+        pushUndo();
+        draggingGizmo = true;
+        dragging = false;
+        draggingPart = false;
+        gizmoAxis = axis;
+        gizmoPointerStartX = mouseX;
+        gizmoPointerStartY = mouseY;
+        gizmoAxisScreenX = vector[0];
+        gizmoAxisScreenY = vector[1];
+        gizmoStartX = part.x;
+        gizmoStartY = part.y;
+        gizmoStartZ = part.z;
+        syncMessage = "Перемещение по оси " + "XYZ".charAt(axis) + "…";
+    }
+
+    private void updateGizmoDrag(double mouseX, double mouseY) {
+        if (!draggingGizmo || selected < 0 || selected >= preview.size() || gizmoAxis < 0) return;
+        double lengthSquared = gizmoAxisScreenX * gizmoAxisScreenX
+                + gizmoAxisScreenY * gizmoAxisScreenY;
+        if (lengthSquared < 4.0) return;
+        double delta = ((mouseX - gizmoPointerStartX) * gizmoAxisScreenX
+                + (mouseY - gizmoPointerStartY) * gizmoAxisScreenY) / lengthSquared;
+        int offset = (int) Math.round(delta);
+        PreviewPart part = preview.get(selected);
+        part.x = gizmoStartX;
+        part.y = gizmoStartY;
+        part.z = gizmoStartZ;
+        int coordinate = gizmoAxis == 0 ? gizmoStartX + offset
+                : gizmoAxis == 1 ? gizmoStartY + offset : gizmoStartZ + offset;
+        coordinate = Math.max(-64, Math.min(64, coordinate));
+        if (gizmoAxis == 0) part.x = coordinate;
+        else if (gizmoAxis == 1) part.y = coordinate;
+        else part.z = coordinate;
+        px.setValue(Integer.toString(part.x));
+        py.setValue(Integer.toString(part.y));
+        pz.setValue(Integer.toString(part.z));
+        showValidation = false;
+        syncMessage = "Ось " + "XYZ".charAt(gizmoAxis) + ": "
+                + part.x + ", " + part.y + ", " + part.z;
     }
 
     private void drawModelCuboid(GuiGraphics g, PreviewPart part,
@@ -1001,6 +1112,15 @@ public final class VehicleAssemblyScreen extends Screen {
             return true;
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
+                && mouseY >= viewTop && mouseY <= viewBottom
+                && moveMode && selected >= 0 && selected < preview.size()) {
+            int axis = hitTestMoveGizmo(mouseX, mouseY);
+            if (axis >= 0) {
+                beginGizmoDrag(axis, mouseX, mouseY);
+                return true;
+            }
+        }
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom) {
             int nearest = -1; double best = 22 * 22;
             for (int i=0;i<preview.size();i++) {
@@ -1029,6 +1149,25 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingGizmo) {
+            draggingGizmo = false;
+            if (selected >= 0 && selected < preview.size()) {
+                PreviewPart part = preview.get(selected);
+                boolean changed = part.x != gizmoStartX || part.y != gizmoStartY || part.z != gizmoStartZ;
+                if (changed && requireBlueprint()) {
+                    send("orbital blueprint move " + id() + " "
+                            + gizmoStartX + " " + gizmoStartY + " " + gizmoStartZ + " "
+                            + part.x + " " + part.y + " " + part.z);
+                    part.commitDragOrigin();
+                    syncMessage = "Перемещение по оси " + "XYZ".charAt(gizmoAxis) + " отправлено на сервер.";
+                } else if (!changed && !undoHistory.isEmpty()) {
+                    undoHistory.removeLast();
+                    syncMessage = "Перемещение отменено: координаты не изменились.";
+                }
+            }
+            gizmoAxis = -1;
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             dragging = false;
             if (draggingPart && selected >= 0 && selected < preview.size()) {
@@ -1046,6 +1185,10 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingGizmo) {
+            updateGizmoDrag(mouseX, mouseY);
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && draggingPart && selected >= 0 && selected < preview.size()) {
             PreviewPart p = preview.get(selected);
             double scale = Math.max(5.0, zoom * 1.55);
