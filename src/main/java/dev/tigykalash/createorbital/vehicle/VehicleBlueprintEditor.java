@@ -97,6 +97,68 @@ public final class VehicleBlueprintEditor {
         return copyWithParts(blueprint, parts);
     }
 
+    /** Mirrors a selected group across a vertical plane through the selected pivot. */
+    public static VehicleBlueprint mirrorGroup(final VehicleBlueprint blueprint,
+            final List<BlueprintPosition> sources, final BlueprintPosition pivot, final String axis) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(sources, "sources");
+        Objects.requireNonNull(pivot, "pivot");
+        Objects.requireNonNull(axis, "axis");
+        validateCoordinate(pivot);
+        final boolean mirrorX = axis.equalsIgnoreCase("x");
+        final boolean mirrorZ = axis.equalsIgnoreCase("z");
+        if (!mirrorX && !mirrorZ) {
+            throw new IllegalArgumentException("Mirror axis must be x or z.");
+        }
+        if (sources.isEmpty()) throw new IllegalArgumentException("Select at least one component.");
+        final java.util.Set<BlueprintPosition> selected = new java.util.HashSet<>(sources);
+        if (selected.size() != sources.size()) {
+            throw new IllegalArgumentException("Selected positions contain duplicates.");
+        }
+        if (!selected.contains(pivot)) {
+            throw new IllegalArgumentException("The mirror pivot must be part of the selected group.");
+        }
+        for (BlueprintPosition source : selected) {
+            if (indexAt(blueprint.parts(), source) < 0) {
+                throw new IllegalArgumentException("A selected component no longer exists at " + source + ".");
+            }
+        }
+
+        final java.util.Map<BlueprintPosition, VehicleBlueprint.PartPlacement> mirrored = new java.util.HashMap<>();
+        final java.util.Set<BlueprintPosition> destinations = new java.util.HashSet<>();
+        for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
+            if (!selected.contains(part.localPosition())) continue;
+            final BlueprintPosition source = part.localPosition();
+            final BlueprintPosition target = mirrorX
+                    ? new BlueprintPosition(2 * pivot.x() - source.x(), source.y(), source.z())
+                    : new BlueprintPosition(source.x(), source.y(), 2 * pivot.z() - source.z());
+            validateCoordinate(target);
+            if (!destinations.add(target)) {
+                throw new IllegalArgumentException("Group mirroring creates duplicate destination cells.");
+            }
+            if (containsPosition(blueprint.parts(), target) && !selected.contains(target)) {
+                throw new IllegalArgumentException("Group mirroring would collide with an unselected component at " + target + ".");
+            }
+            VehicleFacing facing = part.facing();
+            if (mirrorX) {
+                if (facing == VehicleFacing.EAST) facing = VehicleFacing.WEST;
+                else if (facing == VehicleFacing.WEST) facing = VehicleFacing.EAST;
+            } else {
+                if (facing == VehicleFacing.NORTH) facing = VehicleFacing.SOUTH;
+                else if (facing == VehicleFacing.SOUTH) facing = VehicleFacing.NORTH;
+            }
+            mirrored.put(source, new VehicleBlueprint.PartPlacement(
+                    part.componentId(), target, facing, part.stageIndex(),
+                    Math.floorMod(-part.rollDegrees(), 360)));
+        }
+
+        final List<VehicleBlueprint.PartPlacement> updated = new ArrayList<>(blueprint.parts().size());
+        for (VehicleBlueprint.PartPlacement part : blueprint.parts()) {
+            updated.add(selected.contains(part.localPosition()) ? mirrored.get(part.localPosition()) : part);
+        }
+        return copyWithParts(blueprint, updated);
+    }
+
     /** Duplicates a group with one checked offset, preserving each part's stage and orientation. */
     public static VehicleBlueprint duplicateGroup(final VehicleBlueprint blueprint,
             final List<BlueprintPosition> sources, final int dx, final int dy, final int dz) {

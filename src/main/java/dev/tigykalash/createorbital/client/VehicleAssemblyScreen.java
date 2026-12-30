@@ -142,6 +142,10 @@ public final class VehicleAssemblyScreen extends Screen {
         }).bounds(left + 94, top + 160, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Сохранить имя"), b -> renameBlueprint())
                 .bounds(left + 12, top + 182, 160, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Отразить X"), b -> mirrorSelectedGroup("x"))
+                .bounds(left + 12, top + 440, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Отразить Z"), b -> mirrorSelectedGroup("z"))
+                .bounds(left + 94, top + 440, 78, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("Группа -90°"), b -> rotateGroupY(-1))
                 .bounds(left + 12, top + 468, 78, 20).build());
@@ -606,6 +610,69 @@ public final class VehicleAssemblyScreen extends Screen {
         syncMessage = "Крен компонента: " + next + "°.";
     }
 
+    private void mirrorSelectedGroup(String axis) {
+        if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
+            syncMessage = "Выбери опорную деталь для отражения группы.";
+            return;
+        }
+        final List<Integer> indices = multiSelection.size() > 1 && multiSelection.contains(selected)
+                ? multiSelection.stream().filter(i -> i >= 0 && i < preview.size()).sorted().toList()
+                : List.of(selected);
+        final PreviewPart pivot = preview.get(selected);
+        final Set<Integer> selectedIndices = new HashSet<>(indices);
+        final Set<String> destinations = new HashSet<>();
+        final List<PreviewMirror> mirrors = new ArrayList<>();
+        for (int index : indices) {
+            PreviewPart part = preview.get(index);
+            int x = axis.equals("x") ? 2 * pivot.x - part.x : part.x;
+            int z = axis.equals("z") ? 2 * pivot.z - part.z : part.z;
+            if (x < -64 || x > 64 || part.y < -64 || part.y > 64 || z < -64 || z > 64) {
+                syncMessage = "Отражение отменено: группа выходит за границы чертежа.";
+                return;
+            }
+            String key = positionKey(x, part.y, z);
+            if (!destinations.add(key)) {
+                syncMessage = "Отражение отменено: детали совпадут по координатам.";
+                return;
+            }
+            for (int otherIndex = 0; otherIndex < preview.size(); otherIndex++) {
+                if (selectedIndices.contains(otherIndex)) continue;
+                PreviewPart other = preview.get(otherIndex);
+                if (other.x == x && other.y == part.y && other.z == z) {
+                    syncMessage = "Отражение отменено: целевая клетка занята невыбранной деталью.";
+                    return;
+                }
+            }
+            String facing = part.facing;
+            if (axis.equals("x")) {
+                if ("east".equals(facing)) facing = "west";
+                else if ("west".equals(facing)) facing = "east";
+            } else {
+                if ("north".equals(facing)) facing = "south";
+                else if ("south".equals(facing)) facing = "north";
+            }
+            mirrors.add(new PreviewMirror(index, x, z, facing, Math.floorMod(-part.rollDegrees, 360)));
+        }
+
+        pushUndo();
+        String positions = indices.stream().map(preview::get)
+                .map(part -> part.x + "," + part.y + "," + part.z)
+                .collect(java.util.stream.Collectors.joining(";"));
+        send("orbital blueprint mirror-group " + id() + " " + axis + " "
+                + pivot.x + " " + pivot.y + " " + pivot.z + " " + positions);
+        for (PreviewMirror mirror : mirrors) {
+            PreviewPart part = preview.get(mirror.index());
+            part.x = mirror.x();
+            part.z = mirror.z();
+            part.facing = mirror.facing();
+            part.rollDegrees = mirror.rollDegrees();
+            part.commitDragOrigin();
+        }
+        refreshSelectedFields();
+        showValidation = false;
+        syncMessage = "Группа из " + mirrors.size() + " деталей отражена по оси " + axis.toUpperCase(java.util.Locale.ROOT) + ".";
+    }
+
     private void rotateGroupY(int quarterTurns) {
         if (!requireBlueprint() || selected < 0 || selected >= preview.size()) {
             syncMessage = "Выбери опорную деталь для поворота группы.";
@@ -772,7 +839,7 @@ public final class VehicleAssemblyScreen extends Screen {
         if (listOpen) drawBlueprintListOverlay(g, mx, my);
         g.drawString(font, fitOverlayText("ЛКМ выбрать · Ctrl+ЛКМ: группа · Shift+рамка · в режиме перемещения тащи группу",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 30, MUTED, false);
-        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · Shift: 5 · D копия · Del удалить · Z/X поворот группы",
+        g.drawString(font, fitOverlayText("←→ X · ↑↓ Z · PgUp/PgDn Y · D копия · Del удалить · Z/X поворот · Отразить X/Z",
                 viewRight - viewLeft - 16), viewLeft + 8, viewBottom - 16, MUTED, false);
 
         g.fill(left + 658, top + 46, left + 852, top + 474, PANEL_2);
@@ -1979,6 +2046,9 @@ public final class VehicleAssemblyScreen extends Screen {
     }
 
     @Override public boolean isPauseScreen(){return false;}
+
+    private record PreviewMirror(int index, int x, int z, String facing, int rollDegrees) {
+    }
 
     private record PreviewRotation(int index, int x, int y, int z, String facing, int rollDegrees) {
     }

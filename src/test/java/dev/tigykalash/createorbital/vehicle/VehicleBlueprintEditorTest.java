@@ -87,6 +87,52 @@ class VehicleBlueprintEditorTest {
     }
 
     @Test
+    void mirrorsGroupAcrossXAndZAndPreservesStage() {
+        final BlueprintPosition pivot = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint original = new VehicleBlueprint(UUID.randomUUID(), "Mirror test", List.of(
+                new VehicleBlueprint.PartPlacement(COMMAND, pivot, VehicleFacing.UP, 0),
+                new VehicleBlueprint.PartPlacement(TANK, new BlueprintPosition(2, 0, 1), VehicleFacing.EAST, 1, 90),
+                new VehicleBlueprint.PartPlacement(ENGINE, new BlueprintPosition(0, 1, 2), VehicleFacing.NORTH, 2)
+        ));
+        final VehicleBlueprint mirroredX = VehicleBlueprintEditor.mirrorGroup(original,
+                List.of(pivot, new BlueprintPosition(2, 0, 1)), pivot, "x");
+        assertEquals(new BlueprintPosition(-2, 0, 1), mirroredX.parts().get(1).localPosition());
+        assertEquals(VehicleFacing.WEST, mirroredX.parts().get(1).facing());
+        assertEquals(270, mirroredX.parts().get(1).rollDegrees());
+        assertEquals(1, mirroredX.parts().get(1).stageIndex());
+
+        final VehicleBlueprint mirroredZ = VehicleBlueprintEditor.mirrorGroup(original,
+                List.of(pivot, new BlueprintPosition(0, 1, 2)), pivot, "z");
+        assertEquals(new BlueprintPosition(0, 1, -2), mirroredZ.parts().get(2).localPosition());
+        assertEquals(VehicleFacing.SOUTH, mirroredZ.parts().get(2).facing());
+        assertEquals(new BlueprintPosition(0, 1, 2), original.parts().get(2).localPosition());
+    }
+
+    @Test
+    void groupMirroringRejectsInvalidAxisPivotCollisionsAndBounds() {
+        final BlueprintPosition pivot = new BlueprintPosition(0, 0, 0);
+        final VehicleBlueprint collision = new VehicleBlueprint(UUID.randomUUID(), "Mirror collision", List.of(
+                new VehicleBlueprint.PartPlacement(COMMAND, pivot, VehicleFacing.UP, 0),
+                new VehicleBlueprint.PartPlacement(TANK, new BlueprintPosition(1, 0, 0), VehicleFacing.EAST, 0),
+                new VehicleBlueprint.PartPlacement(ENGINE, new BlueprintPosition(-1, 0, 0), VehicleFacing.WEST, 0)
+        ));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.mirrorGroup(
+                collision, List.of(pivot, new BlueprintPosition(1, 0, 0)), pivot, "x"));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.mirrorGroup(
+                collision, List.of(new BlueprintPosition(1, 0, 0)), new BlueprintPosition(1, 0, 0), "x"));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.mirrorGroup(
+                collision, List.of(pivot), pivot, "y"));
+
+        final BlueprintPosition edgePivot = new BlueprintPosition(64, 0, 0);
+        final VehicleBlueprint edge = new VehicleBlueprint(UUID.randomUUID(), "Mirror edge", List.of(
+                new VehicleBlueprint.PartPlacement(COMMAND, edgePivot, VehicleFacing.UP, 0),
+                new VehicleBlueprint.PartPlacement(TANK, new BlueprintPosition(-64, 0, 0), VehicleFacing.EAST, 0)
+        ));
+        assertThrows(IllegalArgumentException.class, () -> VehicleBlueprintEditor.mirrorGroup(
+                edge, List.of(edgePivot, new BlueprintPosition(-64, 0, 0)), edgePivot, "x"));
+    }
+
+    @Test
     void duplicatesGroupAndPreservesOrientationAndStage() {
         final BlueprintPosition commandPosition = new BlueprintPosition(0, 4, 0);
         final BlueprintPosition tankPosition = new BlueprintPosition(0, 2, 0);
