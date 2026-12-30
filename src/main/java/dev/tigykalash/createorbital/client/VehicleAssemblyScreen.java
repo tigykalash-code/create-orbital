@@ -69,7 +69,8 @@ public final class VehicleAssemblyScreen extends Screen {
     private final List<String> validationMessages = new ArrayList<>();
     private List<BlueprintSyncPayload.BlueprintEntry> savedBlueprints = List.of();
     private int savedBlueprintPage;
-    private static final int SAVED_BLUEPRINT_PAGE_SIZE = 12;
+    private String savedBlueprintSearchQuery = "";
+    private static final int SAVED_BLUEPRINT_PAGE_SIZE = 10;
     private boolean showValidation;
     private boolean validationHasErrors;
     private boolean catalogOpen;
@@ -847,6 +848,32 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (listOpen) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                listOpen = false;
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+                if (!savedBlueprintSearchQuery.isEmpty()) {
+                    savedBlueprintSearchQuery = savedBlueprintSearchQuery.substring(0,
+                            savedBlueprintSearchQuery.length() - 1);
+                    savedBlueprintPage = 0;
+                }
+                return true;
+            }
+            if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && keyCode == GLFW.GLFW_KEY_A) {
+                savedBlueprintSearchQuery = "";
+                savedBlueprintPage = 0;
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_PAGE_UP || keyCode == GLFW.GLFW_KEY_PAGE_DOWN) {
+                int pages = savedBlueprintPageCount();
+                savedBlueprintPage = Math.max(0, Math.min(pages - 1,
+                        savedBlueprintPage + (keyCode == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1)));
+                return true;
+            }
+            return true;
+        }
         if (componentListOpen) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 componentListOpen = false;
@@ -910,6 +937,15 @@ public final class VehicleAssemblyScreen extends Screen {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
+        if (listOpen) {
+            if (!Character.isISOControl(codePoint) && savedBlueprintSearchQuery.length() < 48
+                    && (Character.isLetterOrDigit(codePoint) || Character.isWhitespace(codePoint)
+                    || codePoint == '_' || codePoint == '-' || codePoint == ':' || codePoint == ',' || codePoint == '.')) {
+                savedBlueprintSearchQuery += Character.toLowerCase(codePoint);
+                savedBlueprintPage = 0;
+            }
+            return true;
+        }
         if (componentListOpen) {
             if (!Character.isISOControl(codePoint) && componentSearchQuery.length() < 40
                     && (Character.isLetterOrDigit(codePoint) || Character.isWhitespace(codePoint)
@@ -1778,6 +1814,20 @@ public final class VehicleAssemblyScreen extends Screen {
         }
     }
 
+    private List<BlueprintSyncPayload.BlueprintEntry> filteredSavedBlueprints() {
+        String query = savedBlueprintSearchQuery.trim().toLowerCase(java.util.Locale.ROOT);
+        if (query.isEmpty()) return savedBlueprints;
+        return savedBlueprints.stream().filter(entry -> {
+            String searchable = entry.name() + " " + entry.id() + " " + entry.partCount();
+            return searchable.toLowerCase(java.util.Locale.ROOT).contains(query);
+        }).toList();
+    }
+
+    private int savedBlueprintPageCount() {
+        int count = filteredSavedBlueprints().size();
+        return Math.max(1, (count + SAVED_BLUEPRINT_PAGE_SIZE - 1) / SAVED_BLUEPRINT_PAGE_SIZE);
+    }
+
     private void drawBlueprintListOverlay(GuiGraphics g, int mouseX, int mouseY) {
         int x = viewLeft + 12;
         int y = viewTop + 12;
@@ -1785,33 +1835,44 @@ public final class VehicleAssemblyScreen extends Screen {
         int panelHeight = 250;
         int rowHeight = 27;
         int columnWidth = (panelWidth - 20) / 2;
-        int pages = Math.max(1, (savedBlueprints.size() + SAVED_BLUEPRINT_PAGE_SIZE - 1)
+        List<BlueprintSyncPayload.BlueprintEntry> entries = filteredSavedBlueprints();
+        int pages = Math.max(1, (entries.size() + SAVED_BLUEPRINT_PAGE_SIZE - 1)
                 / SAVED_BLUEPRINT_PAGE_SIZE);
         savedBlueprintPage = Math.max(0, Math.min(savedBlueprintPage, pages - 1));
         g.fill(x, y, x + panelWidth, y + panelHeight, 0xF0202D3A);
         g.fill(x, y, x + panelWidth, y + 24, 0xFF101820);
         g.drawString(font, "СОХРАНЁННЫЕ ЧЕРТЕЖИ", x + 8, y + 8, ACCENT, false);
-        g.drawString(font, savedBlueprints.isEmpty()
-                ? "Список пуст" : "ЛКМ загрузить · ПКМ создать копию чертежа", x + 8, y + 29, MUTED, false);
-        if (savedBlueprints.isEmpty()) {
-            g.drawString(font, "Создай шаблон или пустой чертёж слева.", x + 8, y + 84, 0xFFEAF4FA, false);
-            return;
-        }
-        int listTop = y + 49;
-        int start = savedBlueprintPage * SAVED_BLUEPRINT_PAGE_SIZE;
-        int end = Math.min(savedBlueprints.size(), start + SAVED_BLUEPRINT_PAGE_SIZE);
-        for (int localIndex = 0; localIndex < end - start; localIndex++) {
-            BlueprintSyncPayload.BlueprintEntry entry = savedBlueprints.get(start + localIndex);
-            int column = localIndex / 6;
-            int row = localIndex % 6;
-            int itemX = x + 8 + column * columnWidth;
-            int itemY = listTop + row * rowHeight;
-            boolean hovered = mouseX >= itemX && mouseX < itemX + columnWidth - 8
-                    && mouseY >= itemY - 3 && mouseY < itemY + rowHeight - 3;
-            if (hovered) g.fill(itemX - 3, itemY - 3, itemX + columnWidth - 8, itemY + rowHeight - 3, 0xFF304A59);
-            String label = entry.name() + " · " + entry.partCount() + " дет.";
-            g.drawString(font, fitOverlayText(label, columnWidth - 18),
-                    itemX, itemY + 2, hovered ? 0xFFFFFFFF : 0xFFEAF4FA, false);
+        g.drawString(font, "Найдено: " + entries.size() + " / " + savedBlueprints.size()
+                + " · ЛКМ загрузить · ПКМ копия", x + 8, y + 29, MUTED, false);
+        g.fill(x + 8, y + 45, x + panelWidth - 8, y + 63, 0xFF101820);
+        g.drawString(font, savedBlueprintSearchQuery.isBlank()
+                ? "Поиск по имени, UUID или количеству деталей"
+                : "Поиск: " + savedBlueprintSearchQuery,
+                x + 14, y + 50, savedBlueprintSearchQuery.isBlank() ? MUTED : 0xFFEAF4FA, false);
+
+        if (entries.isEmpty()) {
+            g.drawString(font, savedBlueprints.isEmpty()
+                    ? "Создай шаблон или пустой чертёж слева."
+                    : "Нет чертежей по запросу. Backspace — исправить.",
+                    x + 8, y + 112, 0xFFEAF4FA, false);
+        } else {
+            int listTop = y + 68;
+            int start = savedBlueprintPage * SAVED_BLUEPRINT_PAGE_SIZE;
+            int end = Math.min(entries.size(), start + SAVED_BLUEPRINT_PAGE_SIZE);
+            for (int localIndex = 0; localIndex < end - start; localIndex++) {
+                BlueprintSyncPayload.BlueprintEntry entry = entries.get(start + localIndex);
+                int column = localIndex / 5;
+                int row = localIndex % 5;
+                int itemX = x + 8 + column * columnWidth;
+                int itemY = listTop + row * rowHeight;
+                boolean hovered = mouseX >= itemX && mouseX < itemX + columnWidth - 8
+                        && mouseY >= itemY - 3 && mouseY < itemY + rowHeight - 3;
+                if (hovered) g.fill(itemX - 3, itemY - 3,
+                        itemX + columnWidth - 8, itemY + rowHeight - 3, 0xFF304A59);
+                String label = entry.name() + " · " + entry.partCount() + " дет.";
+                g.drawString(font, fitOverlayText(label, columnWidth - 18),
+                        itemX, itemY + 2, hovered ? 0xFFFFFFFF : 0xFFEAF4FA, false);
+            }
         }
         int navY = y + 216;
         g.fill(x + 8, navY, x + 112, navY + 20, 0xFF263B49);
@@ -1820,7 +1881,9 @@ public final class VehicleAssemblyScreen extends Screen {
         g.drawString(font, "Вперёд ›", x + panelWidth - 84, navY + 6, 0xFFEAF4FA, false);
         g.drawString(font, "Страница " + (savedBlueprintPage + 1) + "/" + pages + " · колесо листает",
                 x + 122, navY + 6, MUTED, false);
-        g.drawString(font, "Всего чертежей: " + savedBlueprints.size(), x + 8, y + 239, MUTED, false);
+        g.drawString(font, fitOverlayText("Всего: " + savedBlueprints.size()
+                + " · Печатай для поиска · Backspace удалить · Ctrl+A очистить · Esc закрыть",
+                panelWidth - 16), x + 8, y + 239, MUTED, false);
     }
 
     private String fitOverlayText(String text, int maxWidth) {
@@ -1835,6 +1898,7 @@ public final class VehicleAssemblyScreen extends Screen {
         listOpen = true;
         catalogOpen = false;
         savedBlueprintPage = 0;
+        savedBlueprintSearchQuery = "";
         syncMessage = "Запрашиваю сохранённые чертежи…";
         PacketDistributor.sendToServer(new BlueprintSyncPayload.ListRequest());
     }
@@ -1849,8 +1913,7 @@ public final class VehicleAssemblyScreen extends Screen {
         }
         int navY = y + 216;
         if (!duplicate && mouseY >= navY && mouseY <= navY + 20) {
-            int pages = Math.max(1, (savedBlueprints.size() + SAVED_BLUEPRINT_PAGE_SIZE - 1)
-                    / SAVED_BLUEPRINT_PAGE_SIZE);
+            int pages = savedBlueprintPageCount();
             if (mouseX >= x + 8 && mouseX <= x + 112) {
                 savedBlueprintPage = Math.max(0, savedBlueprintPage - 1);
                 return;
@@ -1860,21 +1923,22 @@ public final class VehicleAssemblyScreen extends Screen {
                 return;
             }
         }
+        List<BlueprintSyncPayload.BlueprintEntry> entries = filteredSavedBlueprints();
         int columnWidth = (panelWidth - 20) / 2;
-        int listTop = y + 49;
+        int listTop = y + 68;
         int rowHeight = 27;
-        boolean inGrid = mouseY >= listTop - 3 && mouseY < listTop + 6 * rowHeight - 3;
+        boolean inGrid = mouseY >= listTop - 3 && mouseY < listTop + 5 * rowHeight - 3;
         int column = mouseX < x + 8 + columnWidth ? 0 : 1;
         int row = inGrid ? (int) ((mouseY - listTop) / rowHeight) : -1;
-        int localIndex = column * 6 + row;
+        int localIndex = column * 5 + row;
         int index = savedBlueprintPage * SAVED_BLUEPRINT_PAGE_SIZE + localIndex;
         int itemX = x + 8 + column * columnWidth;
         int itemY = listTop + Math.max(0, row) * rowHeight;
-        boolean insideEntry = inGrid && row >= 0 && row < 6
+        boolean insideEntry = inGrid && row >= 0 && row < 5
                 && mouseX >= itemX && mouseX < itemX + columnWidth - 8
                 && mouseY >= itemY - 3 && mouseY < itemY + rowHeight - 3;
-        if (insideEntry && index >= 0 && index < savedBlueprints.size()) {
-            BlueprintSyncPayload.BlueprintEntry entry = savedBlueprints.get(index);
+        if (insideEntry && index >= 0 && index < entries.size()) {
+            BlueprintSyncPayload.BlueprintEntry entry = entries.get(index);
             if (duplicate) {
                 String copyName = (entry.name() + " копия").trim();
                 if (copyName.length() > 64) copyName = copyName.substring(0, 64).trim();
@@ -1887,7 +1951,7 @@ public final class VehicleAssemblyScreen extends Screen {
                 listOpen = false;
                 requestBlueprint();
             }
-        } else if (savedBlueprints.isEmpty()) {
+        } else if (entries.isEmpty() && savedBlueprints.isEmpty()) {
             listOpen = false;
         }
     }
@@ -1896,8 +1960,7 @@ public final class VehicleAssemblyScreen extends Screen {
         Minecraft minecraft = Minecraft.getInstance();
         if (!(minecraft.screen instanceof VehicleAssemblyScreen screen)) return;
         screen.savedBlueprints = snapshot.entries();
-        int pages = Math.max(1, (screen.savedBlueprints.size() + SAVED_BLUEPRINT_PAGE_SIZE - 1)
-                / SAVED_BLUEPRINT_PAGE_SIZE);
+        int pages = screen.savedBlueprintPageCount();
         screen.savedBlueprintPage = Math.max(0, Math.min(screen.savedBlueprintPage, pages - 1));
         screen.listOpen = true;
         screen.catalogOpen = false;
@@ -2373,8 +2436,7 @@ public final class VehicleAssemblyScreen extends Screen {
         }
         if (listOpen && mouseX >= viewLeft && mouseX <= viewRight
                 && mouseY >= viewTop && mouseY <= viewBottom && scrollY != 0) {
-            int pages = Math.max(1, (savedBlueprints.size() + SAVED_BLUEPRINT_PAGE_SIZE - 1)
-                    / SAVED_BLUEPRINT_PAGE_SIZE);
+            int pages = savedBlueprintPageCount();
             savedBlueprintPage = Math.max(0, Math.min(pages - 1,
                     savedBlueprintPage + (scrollY < 0 ? 1 : -1)));
             return true;
