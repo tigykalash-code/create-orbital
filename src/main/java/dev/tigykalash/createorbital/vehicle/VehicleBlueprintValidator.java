@@ -1,8 +1,5 @@
 package dev.tigykalash.createorbital.vehicle;
 
-import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -21,13 +18,13 @@ public final class VehicleBlueprintValidator {
 
     public static Report validate(
             final VehicleBlueprint blueprint,
-            final Map<ResourceLocation, VehiclePartDefinition> catalog
+            final Map<ComponentId, VehiclePartDefinition> catalog
     ) {
         Objects.requireNonNull(blueprint, "blueprint");
         Objects.requireNonNull(catalog, "catalog");
 
         final List<String> errors = new ArrayList<>();
-        final Set<Long> occupiedPositions = new HashSet<>();
+        final Set<BlueprintPosition> occupiedPositions = new HashSet<>();
         final TreeSet<Integer> stageIndices = new TreeSet<>();
 
         double dryMassUnits = 0.0d;
@@ -40,9 +37,8 @@ public final class VehicleBlueprintValidator {
         }
 
         for (final VehicleBlueprint.PartPlacement placement : blueprint.parts()) {
-            final BlockPos position = placement.localPosition();
-            if (!occupiedPositions.add(position.asLong())) {
-                errors.add("More than one component occupies " + position + ".");
+            if (!occupiedPositions.add(placement.localPosition())) {
+                errors.add("More than one component occupies " + placement.localPosition() + ".");
             }
 
             stageIndices.add(placement.stageIndex());

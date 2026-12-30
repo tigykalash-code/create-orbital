@@ -1,9 +1,5 @@
 package dev.tigykalash.createorbital.vehicle;
 
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
-
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -33,9 +29,9 @@ public record VehicleBlueprint(UUID id, String name, List<PartPlacement> parts) 
      * One placed component in local blueprint coordinates.
      */
     public record PartPlacement(
-            ResourceLocation componentId,
-            BlockPos localPosition,
-            Direction facing,
+            ComponentId componentId,
+            BlueprintPosition localPosition,
+            VehicleFacing facing,
             int stageIndex
     ) {
         public PartPlacement {
@@ -43,7 +39,6 @@ public record VehicleBlueprint(UUID id, String name, List<PartPlacement> parts) 
             Objects.requireNonNull(localPosition, "localPosition");
             Objects.requireNonNull(facing, "facing");
 
-            localPosition = localPosition.immutable();
             if (stageIndex < 0) {
                 throw new IllegalArgumentException("Stage index cannot be negative.");
             }

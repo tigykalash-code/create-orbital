@@ -1,7 +1,5 @@
 package dev.tigykalash.createorbital.vehicle;
 
-import net.minecraft.resources.ResourceLocation;
-
 import java.util.Objects;
 
 /**
@@ -11,7 +9,7 @@ import java.util.Objects;
  * engineering specifications.
  */
 public record VehiclePartDefinition(
-        ResourceLocation id,
+        ComponentId id,
         VehiclePartCategory category,
         double dryMassUnits,
         int fuelCapacityUnits
