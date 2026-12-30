@@ -2,6 +2,7 @@ package dev.tigykalash.createorbital.client;
 
 import net.minecraft.client.Minecraft;
 import dev.tigykalash.createorbital.network.BlueprintSyncPayload;
+import dev.tigykalash.createorbital.vehicle.BlueprintJsonCodec;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -149,6 +150,10 @@ public final class VehicleAssemblyScreen extends Screen {
         }).bounds(left + 94, top + 160, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Сохранить имя"), b -> renameBlueprint())
                 .bounds(left + 12, top + 182, 160, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Экспорт JSON"), b -> exportBlueprintJson())
+                .bounds(left + 12, top + 210, 160, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Импорт JSON"), b -> importBlueprintJson())
+                .bounds(left + 12, top + 234, 160, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Отразить X"), b -> mirrorSelectedGroup("x"))
                 .bounds(left + 12, top + 440, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Отразить Z"), b -> mirrorSelectedGroup("z"))
@@ -252,6 +257,39 @@ public final class VehicleAssemblyScreen extends Screen {
         }
         send("orbital blueprint rename " + id() + " " + name);
         syncMessage = "Сохраняю название чертежа…";
+    }
+
+    private void exportBlueprintJson() {
+        if (!requireBlueprint()) return;
+        try {
+            final List<BlueprintJsonCodec.Part> parts = preview.stream()
+                    .map(part -> new BlueprintJsonCodec.Part(
+                            componentIdFor(part.name), part.x, part.y, part.z,
+                            part.facing, part.stage, part.rollDegrees))
+                    .toList();
+            final String json = BlueprintJsonCodec.encode(safeName(), parts);
+            Minecraft.getInstance().keyboardHandler.setClipboard(json);
+            syncMessage = "JSON чертежа скопирован в буфер обмена (" + parts.size() + " деталей).";
+        } catch (IllegalArgumentException exception) {
+            syncMessage = "Экспорт не выполнен: " + exception.getMessage();
+        }
+    }
+
+    private void importBlueprintJson() {
+        final String clipboard = Minecraft.getInstance().keyboardHandler.getClipboard();
+        try {
+            final BlueprintJsonCodec.Document document = BlueprintJsonCodec.decode(clipboard);
+            final List<BlueprintSyncPayload.PartData> parts = document.parts().stream()
+                    .map(part -> new BlueprintSyncPayload.PartData(
+                            part.component(), part.x(), part.y(), part.z(),
+                            part.facing(), part.stage(), part.rollDegrees()))
+                    .toList();
+            PacketDistributor.sendToServer(new BlueprintSyncPayload.ImportRequest(document.name(), parts));
+            blueprintName.setValue(document.name());
+            syncMessage = "Отправлен импорт чертежа «" + document.name() + "» (" + parts.size() + " деталей)…";
+        } catch (IllegalArgumentException exception) {
+            syncMessage = "Импорт не выполнен: " + exception.getMessage();
+        }
     }
 
     private void createBlueprint(String mode) {
@@ -1010,12 +1048,12 @@ public final class VehicleAssemblyScreen extends Screen {
         int visibleCount = visibleStage < 0 ? preview.size() : (int) preview.stream().filter(p -> p.stage == visibleStage).count();
         g.drawString(font, "В предпросмотре: " + preview.size() + " деталей", left + 666, top + 354, MUTED, false);
         g.drawString(font, "Видимых: " + visibleCount + " · ступень: " + (visibleStage < 0 ? "все" : visibleStage), left + 666, top + 370, MUTED, false);
-        g.drawString(font, "ЧЕРТЁЖ СЕРВЕРА", left + 14, top + 202, ACCENT, false);
-        g.drawString(font, "Новая ракета загружается автоматически", left + 14, top + 222, MUTED, false);
-        g.drawString(font, "Изменения сохраняются на сервере", left + 14, top + 244, MUTED, false);
-        g.drawString(font, "Геометрия: модели Blockbench из файлов,", left + 14, top + 282, MUTED, false);
-        g.drawString(font, "если для компонента есть модель.", left + 14, top + 298, MUTED, false);
-        g.drawString(font, "Красный контур = геометрия пересекается.", left + 14, top + 314, MUTED, false);
+        g.drawString(font, "ОБМЕН ЧЕРТЕЖАМИ", left + 14, top + 202, ACCENT, false);
+        g.drawString(font, "Экспорт копирует JSON в буфер,", left + 14, top + 264, MUTED, false);
+        g.drawString(font, "импорт создаёт новый чертёж.", left + 14, top + 280, MUTED, false);
+        g.drawString(font, "Геометрия: модели Blockbench из файлов,", left + 14, top + 298, MUTED, false);
+        g.drawString(font, "если для компонента есть модель.", left + 14, top + 314, MUTED, false);
+        g.drawString(font, "Красный контур = геометрия пересекается.", left + 14, top + 330, MUTED, false);
         if (showValidation) {
             g.drawString(font, "РЕЗУЛЬТАТ ПРОВЕРКИ", left + 14, top + 340, ACCENT, false);
             for (int i = 0; i < Math.min(6, validationMessages.size()); i++) {

@@ -69,6 +69,61 @@ public final class BlueprintSyncPayload {
     }
 
     /**
+     * Imports a shareable blueprint document as a new server-owned blueprint.
+     * The server always assigns a fresh UUID; imported IDs cannot overwrite existing designs.
+     */
+    public record ImportRequest(String blueprintName, List<PartData> parts) implements CustomPacketPayload {
+        public static final Type<ImportRequest> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "blueprint_import_request"));
+        public static final StreamCodec<ByteBuf, ImportRequest> STREAM_CODEC = StreamCodec.of(
+                (buffer, request) -> {
+                    ByteBufCodecs.STRING_UTF8.encode(buffer, request.blueprintName());
+                    ByteBufCodecs.VAR_INT.encode(buffer, request.parts().size());
+                    for (PartData part : request.parts()) {
+                        ByteBufCodecs.STRING_UTF8.encode(buffer, part.component());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.x());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.y());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.z());
+                        ByteBufCodecs.STRING_UTF8.encode(buffer, part.facing());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.stage());
+                        ByteBufCodecs.VAR_INT.encode(buffer, part.rollDegrees());
+                    }
+                },
+                buffer -> {
+                    String name = ByteBufCodecs.STRING_UTF8.decode(buffer);
+                    int count = ByteBufCodecs.VAR_INT.decode(buffer);
+                    if (count < 0 || count > MAX_PARTS) {
+                        throw new DecoderException("Invalid imported blueprint part count: " + count);
+                    }
+                    List<PartData> parts = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        parts.add(new PartData(
+                                ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.STRING_UTF8.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer)));
+                    }
+                    return new ImportRequest(name, parts);
+                });
+
+        public ImportRequest {
+            blueprintName = blueprintName == null ? "" : blueprintName;
+            parts = List.copyOf(parts);
+            if (blueprintName.length() > 64 || parts.size() > MAX_PARTS) {
+                throw new IllegalArgumentException("Imported blueprint exceeds the allowed limits.");
+            }
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
      * Replaces all components of an owned blueprint in one server transaction.
      * Used by editor undo/redo so large designs do not generate command floods.
      */
@@ -244,10 +299,11 @@ public final class BlueprintSyncPayload {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("3");
+        var registrar = event.registrar("4");
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, BlueprintSyncPayload::handleRequest);
         registrar.playToServer(ListRequest.TYPE, ListRequest.STREAM_CODEC, BlueprintSyncPayload::handleListRequest);
         registrar.playToServer(ReplaceRequest.TYPE, ReplaceRequest.STREAM_CODEC, BlueprintSyncPayload::handleReplaceRequest);
+        registrar.playToServer(ImportRequest.TYPE, ImportRequest.STREAM_CODEC, BlueprintSyncPayload::handleImportRequest);
     }
 
     private static void handleListRequest(final ListRequest request, final IPayloadContext context) {
@@ -265,6 +321,60 @@ public final class BlueprintSyncPayload {
                 ? "У тебя пока нет сохранённых чертежей."
                 : "Выбери чертёж, чтобы загрузить его в редактор.";
         PacketDistributor.sendToPlayer(player, new ListSnapshot(entries, message));
+    }
+
+    private static void handleImportRequest(final ImportRequest request, final IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)) {
+            return;
+        }
+        try {
+            final String name = request.blueprintName().trim();
+            if (name.isBlank() || name.length() > 64
+                    || name.chars().anyMatch(Character::isISOControl)) {
+                throw new IllegalArgumentException("Имя должно содержать от 1 до 64 печатных символов.");
+            }
+            final List<VehicleBlueprint.PartPlacement> placements = decodePartData(request.parts());
+            final VehicleBlueprint shell = new VehicleBlueprint(UUID.randomUUID(), name, List.of());
+            final VehicleBlueprint imported = VehicleBlueprintEditor.replaceAll(shell, placements);
+            final VehicleBlueprintRegistry.SaveResult result =
+                    VehicleBlueprintSavedData.get(player.serverLevel()).saveBlueprint(imported, player.getUUID());
+            if (result != VehicleBlueprintRegistry.SaveResult.CREATED) {
+                final String reason = switch (result) {
+                    case WORLD_LIMIT_REACHED -> "В мире достигнут лимит сохранённых чертежей.";
+                    case TOO_MANY_PARTS -> "В чертеже слишком много деталей.";
+                    default -> "Сервер не смог сохранить импортированный чертёж: " + result.name();
+                };
+                throw new IllegalArgumentException(reason);
+            }
+            sendBlueprintToPlayer(player, imported, "Чертёж импортирован. Создан новый UUID.");
+        } catch (IllegalArgumentException exception) {
+            sendEditorMessage(player, "Импорт чертежа отклонён: " + exception.getMessage());
+        }
+    }
+
+    private static List<VehicleBlueprint.PartPlacement> decodePartData(final List<PartData> parts) {
+        if (parts.size() > MAX_PARTS) {
+            throw new IllegalArgumentException("Слишком много деталей.");
+        }
+        final List<VehicleBlueprint.PartPlacement> placements = new ArrayList<>(parts.size());
+        for (PartData part : parts) {
+            final ComponentId componentId = ComponentId.parse(part.component());
+            if (VehiclePartCatalog.find(componentId).isEmpty()) {
+                throw new IllegalArgumentException("Неизвестный компонент: " + part.component());
+            }
+            if (part.stage() < 0 || part.stage() > VehicleBlueprintEditor.MAX_STAGE) {
+                throw new IllegalArgumentException("Ступень должна быть от 0 до 7.");
+            }
+            final VehicleFacing facing = VehicleFacing.valueOf(
+                    part.facing().toUpperCase(java.util.Locale.ROOT));
+            placements.add(new VehicleBlueprint.PartPlacement(
+                    componentId,
+                    new BlueprintPosition(part.x(), part.y(), part.z()),
+                    facing,
+                    part.stage(),
+                    part.rollDegrees()));
+        }
+        return placements;
     }
 
     private static void handleReplaceRequest(final ReplaceRequest request, final IPayloadContext context) {
