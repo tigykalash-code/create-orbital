@@ -75,9 +75,9 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
             poseStack.pushPose();
             double[] pivot = element.origin();
             poseStack.translate(pivot[0], pivot[1], pivot[2]);
-            poseStack.mulPose(Axis.ZP.rotationDegrees(element.rotation()[2]));
-            poseStack.mulPose(Axis.YP.rotationDegrees(element.rotation()[1]));
-            poseStack.mulPose(Axis.XP.rotationDegrees(element.rotation()[0]));
+            poseStack.mulPose(Axis.ZP.rotationDegrees((float) element.rotation()[2]));
+            poseStack.mulPose(Axis.YP.rotationDegrees((float) element.rotation()[1]));
+            poseStack.mulPose(Axis.XP.rotationDegrees((float) element.rotation()[0]));
             poseStack.translate(-pivot[0], -pivot[1], -pivot[2]);
 
             for (Face face : element.faces()) {
