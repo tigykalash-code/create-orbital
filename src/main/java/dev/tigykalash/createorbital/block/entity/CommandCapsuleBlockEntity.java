@@ -3,14 +3,20 @@ package dev.tigykalash.createorbital.block.entity;
 import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.tigykalash.createorbital.block.CommandCapsuleBlock;
+import dev.tigykalash.createorbital.block.CommandCapsuleLayout;
+import dev.tigykalash.createorbital.block.CommandCapsulePartBlock;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
+import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaterniond;
@@ -36,7 +42,32 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     public boolean isAvionicsPowered() { return avionicsPowered; }
     public void setAvionicsPowered(boolean value) { avionicsPowered = value; setChanged(); }
     public boolean isHatchOpen() { return hatchOpen; }
-    public void toggleHatch() { hatchOpen = !hatchOpen; syncClient(); }
+
+    public void toggleHatch() {
+        hatchOpen = !hatchOpen;
+        Level level = getLevel();
+        if (level != null && !level.isClientSide) {
+            BlockState coreState = level.getBlockState(worldPosition);
+            if (coreState.is(OrbitalBlocks.COMMAND_CAPSULE.get())) {
+                // Collision shapes are cached by BlockState. Mirror the hatch
+                // flag into every capsule block state so Minecraft switches to
+                // a distinct open/closed shape immediately.
+                BlockState updatedCore = coreState.setValue(CommandCapsuleBlock.HATCH_OPEN, hatchOpen);
+                level.setBlock(worldPosition, updatedCore, Block.UPDATE_ALL);
+                Direction facing = updatedCore.getValue(CommandCapsuleBlock.FACING);
+                for (int part = 0; part < 27; part++) {
+                    if (part == CommandCapsuleLayout.CORE_PART) continue;
+                    BlockPos partPos = CommandCapsuleLayout.partPosition(worldPosition, part, facing);
+                    BlockState partState = level.getBlockState(partPos);
+                    if (partState.is(OrbitalBlocks.COMMAND_CAPSULE_PART.get())) {
+                        BlockState updatedPart = partState.setValue(CommandCapsulePartBlock.HATCH_OPEN, hatchOpen);
+                        level.setBlock(partPos, updatedPart, Block.UPDATE_ALL);
+                    }
+                }
+            }
+        }
+        syncClient();
+    }
 
     public boolean isTelemetryLinked() { return telemetryLinked; }
     public double getAltitude() { return altitude; }
