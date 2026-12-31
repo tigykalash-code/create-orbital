@@ -126,6 +126,12 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
      * Crash-safe first restoration pass for the cockpit sensors.
      * It deliberately avoids RenderType.lines() and custom vertex formats.
      */
+    /**
+     * Graphic cockpit pass built only from the vanilla font renderer.
+     * It avoids custom line RenderTypes so the cockpit cannot reintroduce the
+     * previous BER line-buffer crash. ASCII raster pages provide stable,
+     * low-resolution artificial-horizon and system-instrument graphics.
+     */
     private static void renderStableInstrumentReadouts(CommandCapsuleBlockEntity be,
                                                         PoseStack poseStack,
                                                         MultiBufferSource buffers,
@@ -141,73 +147,177 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
             int white = 0xFFE4F7F4;
             int muted = 0xFF6A9997;
             int amber = 0xFFFFB45C;
-            int online = 0xFF7CFF9B;
-            String hatch = be.isHatchOpen() ? "HATCH OPEN"
+            int green = 0xFF7CFF9B;
+            int red = 0xFFFF6868;
+            boolean blink = Minecraft.getInstance().level != null
+                    && (Minecraft.getInstance().level.getGameTime() / 10L) % 2L == 0L;
+
+            // LEFT MFD — flight data plus a live horizontal-speed bar.
+            String[] leftRows = new String[]{
+                    "+-- NAV / FLIGHT --+",
+                    linked ? fmt("ALT  %8.0fm", be.getAltitude()) : "ALT  --------",
+                    linked ? fmt("VSPD %+7.1fm/s", be.getVerticalSpeed()) : "VSPD -------",
+                    linked ? fmt("HSPD  %7.1fm/s", be.getHorizontalSpeed()) : "HSPD -------",
+                    linked ? fmt("HDG    %03.0f", normaliseHeading(be.getYaw())) : "HDG  ---",
+                    linked && be.hasGroundTrack()
+                            ? fmt("TRK    %03.0f", normaliseHeading(be.getGroundTrack())) : "TRK  ---",
+                    linked ? makeBar(be.getHorizontalSpeed() / 500.0D, 12) : "[------------]",
+                    "+-----------------+",
+                    linked ? "NAV DATA VALID" : "NO TELEMETRY",
+                    linked ? "PHYSICS LINK  OK" : "PHYSICS LINK OFF"
+            };
+            int[] leftColors = new int[]{cyan, white, white, white, white, white,
+                    linked ? green : muted, muted,
+                    linked ? green : amber, linked ? green : amber};
+            drawDisplayText(poseStack, buffers, packedLight, 13.35F, 22.55F,
+                    leftRows, leftColors, 0.057F);
+
+            // CENTRE MFD — a continuously updated artificial horizon raster.
+            // Pitch shifts the horizon, roll inclines it, and the amber @ marks
+            // the craft-relative velocity direction.
+            String[] horizon = buildHorizonPage(be);
+            int[] horizonColors = new int[horizon.length];
+            horizonColors[0] = cyan;
+            for (int i = 1; i <= 7; i++) horizonColors[i] = white;
+            horizonColors[8] = linked ? green : amber;
+            horizonColors[9] = linked ? white : muted;
+            drawDisplayText(poseStack, buffers, packedLight, 20.90F, 22.62F,
+                    horizon, horizonColors, 0.050F);
+
+            // RIGHT MFD — subsystem overview. Unknown subsystem values remain
+            // explicitly offline/unavailable until their real adapters exist.
+            String hatchState = be.isHatchOpen() ? "OPEN"
                     : be.isHatchInterlockActive()
-                    ? "AIRLOCK LOCK " + be.getHatchInterlockSeconds() + "s"
-                    : "HATCH SEALED";
+                    ? "LOCK " + be.getHatchInterlockSeconds() + "s" : "SEALED";
+            String[] rightRows = new String[]{
+                    "+-- VEHICLE SYS --+",
+                    "AVIONICS " + (be.isAvionicsPowered() ? "[ ON ]" : "[ OFF ]"),
+                    "O2 PRESS  [ -- ]",
+                    "O2 RES    [ -- ]",
+                    "FUEL      [ -- ]",
+                    "POWER     [ -- ]",
+                    "ENGINE    [ -- ]",
+                    "STAGE     [ -- ]",
+                    "AIRLOCK " + hatchState,
+                    be.isHatchInterlockActive() ? "PRESSURE CHECK" : "CABIN STATUS OK"
+            };
+            int[] rightColors = new int[]{cyan,
+                    be.isAvionicsPowered() ? green : amber,
+                    muted, muted, muted, muted, muted, muted,
+                    be.isHatchOpen() || be.isHatchInterlockActive() ? amber : green,
+                    be.isHatchInterlockActive() && blink ? amber : muted};
+            drawDisplayText(poseStack, buffers, packedLight, 28.30F, 22.55F,
+                    rightRows, rightColors, 0.055F);
 
-            // Left MFD — translational flight data. Heading comes from the
-            // capsule forward axis; track is derived independently from velocity.
-            drawDisplayText(poseStack, buffers, packedLight, 13.45F, 21.35F,
-                    new String[]{
-                            "NAV / FLIGHT",
-                            linked ? fmt("ALT %.0fm", be.getAltitude()) : "ALT ---",
-                            linked ? fmt("VSPD %+.1fm/s", be.getVerticalSpeed()) : "VSPD ---",
-                            linked ? fmt("HSPD %.1fm/s", be.getHorizontalSpeed()) : "HSPD ---",
-                            linked ? fmt("HDG %03.0f", normaliseHeading(be.getYaw())) : "HDG ---",
-                            linked && be.hasGroundTrack()
-                                    ? fmt("TRK %03.0f", normaliseHeading(be.getGroundTrack())) : "TRK ---",
-                            linked ? "LINK ONLINE" : "NO TELEMETRY"
-                    }, new int[]{cyan, white, white, white, white,
-                            linked && be.hasGroundTrack() ? white : muted,
-                            linked ? online : amber}, 0.071F);
-
-            // Centre MFD — attitude angles now use the vehicle's transformed
-            // basis, so bank and heading remain consistent during combined turns.
-            drawDisplayText(poseStack, buffers, packedLight, 21.05F, 21.15F,
-                    new String[]{
-                            "ATTITUDE",
-                            linked ? fmt("PITCH %+.1f", be.getPitch()) : "PITCH ---",
-                            linked ? fmt("ROLL  %+.1f", be.getRoll()) : "ROLL ---",
-                            linked ? fmt("HDG %03.0f", normaliseHeading(be.getYaw())) : "HDG ---",
-                            linked ? fmt("TURN %.1fdeg/s", be.getAngularSpeed()) : "TURN ---",
-                            hatch,
-                            linked ? "FLIGHT LINK OK" : "LINK OFF"
-                    }, new int[]{cyan, white, white, white, white,
-                            be.isHatchInterlockActive() ? amber : muted,
-                            linked ? online : amber}, 0.068F);
-
-            // Right MFD — real subsystem adapters are still pending. These
-            // values intentionally remain unavailable rather than fabricated.
-            drawDisplayText(poseStack, buffers, packedLight, 28.45F, 21.15F,
-                    new String[]{
-                            "VEHICLE SYSTEMS",
-                            "O2 PRESS  --",
-                            "O2 RES    --",
-                            "FUEL      --",
-                            "POWER     --",
-                            "ENGINE    --",
-                            "STAGE     --"
-                    }, new int[]{cyan, muted, muted, muted, muted, muted, muted}, 0.068F);
-
-            // Compact right-hand digital instruments, sourced from the same
-            // server telemetry snapshot as the MFD pages.
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.95F,
-                    new String[]{"ALTITUDE"},
-                    new int[]{cyan}, 0.070F);
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 19.85F,
-                    new String[]{linked ? fmt("%.0fm", be.getAltitude()) : "---"},
-                    new int[]{white}, 0.075F);
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.25F,
-                    new String[]{"VELOCITY"},
-                    new int[]{cyan}, 0.070F);
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 17.15F,
-                    new String[]{linked ? fmt("%.1fm/s", be.getTotalSpeed()) : "---"},
-                    new int[]{white}, 0.075F);
+            // SMALL RIGHT-HAND GAUGES — compact analogue-style scales. The
+            // pointer moves with real telemetry; no link means no pointer.
+            double altitudeFraction = linked ? clamp01(be.getAltitude() / 10000.0D) : -1.0D;
+            double speedFraction = linked ? clamp01(be.getTotalSpeed() / 500.0D) : -1.0D;
+            String[] altitudeGauge = new String[]{
+                    "ALTITUDE",
+                    makeGaugeBar(altitudeFraction, 9),
+                    "0  5K 10K",
+                    linked ? fmt("%.0fm", be.getAltitude()) : "---"
+            };
+            String[] speedGauge = new String[]{
+                    "VELOCITY",
+                    makeGaugeBar(speedFraction, 9),
+                    "0 250 500",
+                    linked ? fmt("%.1fm/s", be.getTotalSpeed()) : "---"
+            };
+            drawDisplayText(poseStack, buffers, packedLight, 35.52F, 22.45F,
+                    altitudeGauge, new int[]{cyan, linked ? green : muted, muted, white}, 0.050F);
+            drawDisplayText(poseStack, buffers, packedLight, 35.52F, 19.92F,
+                    speedGauge, new int[]{cyan, linked ? green : muted, muted, white}, 0.050F);
         } finally {
             poseStack.popPose();
         }
+    }
+
+    private static String makeBar(double fraction, int length) {
+        double value = clamp01(fraction);
+        int filled = (int) Math.round(value * length);
+        StringBuilder bar = new StringBuilder(length + 2).append('[');
+        for (int i = 0; i < length; i++) bar.append(i < filled ? '#' : '.');
+        return bar.append(']').toString();
+    }
+
+    private static String makeGaugeBar(double fraction, int length) {
+        if (fraction < 0.0D) return "[" + "-".repeat(length) + "]";
+        int pointer = (int) Math.round(clamp01(fraction) * (length - 1));
+        StringBuilder bar = new StringBuilder(length + 2).append('[');
+        for (int i = 0; i < length; i++) bar.append(i == pointer ? '^' : '-');
+        return bar.append(']').toString();
+    }
+
+    private static String[] buildHorizonPage(CommandCapsuleBlockEntity be) {
+        final int columns = 15;
+        final int rows = 7;
+        char[][] raster = new char[rows][columns];
+        boolean linked = be.isTelemetryLinked();
+        double pitch = linked ? Math.max(-60.0D, Math.min(60.0D, be.getPitch())) : 0.0D;
+        double roll = linked ? be.getRoll() : 0.0D;
+        double rollRadians = Math.toRadians(roll);
+        double pitchOffset = pitch / 45.0D;
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                if (!linked) {
+                    raster[row][column] = row == rows / 2 ? '-' : '.';
+                    continue;
+                }
+                double x = (column - (columns - 1) / 2.0D) / 7.0D;
+                double y = ((rows - 1) / 2.0D - row) / 3.0D;
+                double distance = y * Math.cos(rollRadians)
+                        - x * Math.sin(rollRadians) + pitchOffset * 0.48D;
+                if (Math.abs(distance) < 0.12D) {
+                    raster[row][column] = Math.abs(roll) < 8.0D ? '=' : (roll > 0.0D ? '/' : '\\');
+                } else if (Math.abs(distance) < 0.34D
+                        && (row == 1 || row == 5) && column >= 4 && column <= 10) {
+                    raster[row][column] = '-';
+                } else {
+                    raster[row][column] = distance > 0.0D ? '.' : ':';
+                }
+            }
+        }
+
+        // Fixed aircraft reference stays centred while the artificial horizon moves.
+        int centreRow = rows / 2;
+        int centreColumn = columns / 2;
+        raster[centreRow][centreColumn] = '+';
+        raster[centreRow][centreColumn - 1] = '-';
+        raster[centreRow][centreColumn + 1] = '-';
+
+        if (linked) {
+            double vx = be.getLocalVelocityX();
+            double vy = be.getLocalVelocityY();
+            double vz = be.getLocalVelocityZ();
+            double speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+            if (speed > 0.1D) {
+                int markerColumn = centreColumn + (int) Math.round(
+                        Math.max(-1.0D, Math.min(1.0D, vx / speed)) * 5.0D);
+                int markerRow = centreRow - (int) Math.round(
+                        Math.max(-1.0D, Math.min(1.0D, vy / speed)) * 2.0D);
+                markerColumn = Math.max(0, Math.min(columns - 1, markerColumn));
+                markerRow = Math.max(0, Math.min(rows - 1, markerRow));
+                raster[markerRow][markerColumn] = '@';
+            }
+        }
+
+        String[] page = new String[10];
+        page[0] = "+--- NAV BALL ----+";
+        for (int row = 0; row < rows; row++) {
+            page[row + 1] = "|" + new String(raster[row]) + "|";
+        }
+        page[8] = linked ? "PITCH/ROLL ACTIVE" : "NO ATTITUDE DATA";
+        page[9] = linked
+                ? fmt("P%+04.1f R%+04.1f", be.getPitch(), be.getRoll())
+                : "WAITING FOR LINK";
+        return page;
+    }
+
+    private static double clamp01(double value) {
+        if (!Double.isFinite(value)) return 0.0D;
+        return Math.max(0.0D, Math.min(1.0D, value));
     }
 
     private static void renderInstrumentOverlays(CommandCapsuleBlockEntity be, PoseStack poseStack,
