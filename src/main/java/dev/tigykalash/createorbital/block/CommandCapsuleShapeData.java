@@ -178,6 +178,11 @@ final class CommandCapsuleShapeData {
         double oz = cellZ * 16.0;
         List<VoxelShape> pieces = new ArrayList<>();
         for (int boxIndex = 0; boxIndex < BOXES.length; boxIndex++) {
+            // The chair stays visible and clickable, but its four collision
+            // cuboids (seat base, cushion, backrest and headrest) are omitted.
+            // This lets players walk through/around the chair inside the cabin.
+            if (boxIndex >= 110 && boxIndex <= 113) continue;
+
             double[] box = BOXES[boxIndex];
             double minX = Math.max(box[0], ox);
             double minY = Math.max(box[1], oy);
