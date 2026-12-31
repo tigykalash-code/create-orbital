@@ -199,7 +199,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                     "ENGINE    [ -- ]",
                     "STAGE     [ -- ]",
                     "AIRLOCK " + hatchState,
-                    "SHIFT+CLICK HATCH"
+                    "SIDE PANELS: HATCH"
             };
             int[] rightColors = new int[]{cyan,
                     be.isAvionicsPowered() ? green : amber,
