@@ -7,7 +7,11 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
-/** Client-only registration keeps dedicated servers free of client GUI classes. */
+/**
+ * Registers legacy blueprint response payloads so older diagnostic commands
+ * can be decoded safely. The VAB GUI has been removed; responses are ignored.
+ * Future cockpit telemetry uses a separate vehicle-state protocol.
+ */
 @EventBusSubscriber(modid = CreateOrbital.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class BlueprintSyncClientHandler {
     private BlueprintSyncClientHandler() {
@@ -15,14 +19,18 @@ public final class BlueprintSyncClientHandler {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("5");
+        var registrar = event.registrar("6");
         registrar.playToClient(
                 BlueprintSyncPayload.Snapshot.TYPE,
                 BlueprintSyncPayload.Snapshot.STREAM_CODEC,
-                (payload, context) -> VehicleAssemblyScreen.acceptSnapshot(payload));
+                (payload, context) -> {
+                    // Legacy VAB snapshot: intentionally ignored after Dev.62.
+                });
         registrar.playToClient(
                 BlueprintSyncPayload.ListSnapshot.TYPE,
                 BlueprintSyncPayload.ListSnapshot.STREAM_CODEC,
-                (payload, context) -> VehicleAssemblyScreen.acceptListSnapshot(payload));
+                (payload, context) -> {
+                    // Legacy VAB list: intentionally ignored after Dev.62.
+                });
     }
 }
