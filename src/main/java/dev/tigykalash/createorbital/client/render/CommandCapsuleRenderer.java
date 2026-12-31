@@ -26,6 +26,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Draws the complete 3x3x3 Blockbench mesh from the central capsule controller.
@@ -45,6 +47,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
 
     private static volatile CapsuleModel cachedModel;
     private static volatile boolean modelLoadFailed;
+    private static final Map<CommandCapsuleBlockEntity, InstrumentAnimation> INSTRUMENT_ANIMATION = new WeakHashMap<>();
 
     public CommandCapsuleRenderer(BlockEntityRendererProvider.Context context) {
     }
@@ -118,6 +121,8 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         poseStack.translate(-24.0D, -18.25D, -14.775D);
 
         boolean linked = be.isTelemetryLinked();
+        InstrumentAnimation animation = INSTRUMENT_ANIMATION.computeIfAbsent(be, InstrumentAnimation::new);
+        animation.update(be);
         int cyan = 0xFF62E6E0;
         int white = 0xFFE4F7F4;
         int muted = 0xFF6A9997;
@@ -129,10 +134,10 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         drawDisplayText(poseStack, buffers, packedLight, 13.45F, 20.95F,
                 new String[]{
                         "NAV / ORBIT",
-                        linked ? fmt("ALT %6.0fm", be.getAltitude()) : "ALT   ---",
-                        linked ? fmt("VSPD %+6.1f", be.getVerticalSpeed()) : "VSPD  ---",
-                        linked ? fmt("HSPD %6.1f", be.getHorizontalSpeed()) : "HSPD  ---",
-                        linked ? fmt("HDG %03.0f", normaliseHeading(be.getYaw())) : "HDG  ---",
+                        linked ? fmt("ALT %6.0fm", animation.altitude) : "ALT   ---",
+                        linked ? fmt("VSPD %+6.1f", animation.verticalSpeed) : "VSPD  ---",
+                        linked ? fmt("HSPD %6.1f", animation.horizontalSpeed) : "HSPD  ---",
+                        linked ? fmt("HDG %03.0f", normaliseHeading(animation.yaw)) : "HDG  ---",
                         linked ? "LINK ONLINE" : "LINK NO DATA"
                 }, new int[]{cyan, white, white, white, white, status}, 0.095F);
 
@@ -144,9 +149,9 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                     new String[]{
                             "NAVBALL / ATTITUDE",
                             fmt("HDG %03.0f", normaliseHeading(be.getYaw())),
-                            fmt("P%+03.0f R%+03.0f", be.getPitch(), be.getRoll())
+                            fmt("P%+03.0f R%+03.0f", animation.pitch, animation.roll)
                     }, new int[]{cyan, white, white}, 0.08F);
-            drawNavBall(poseStack, buffers, be);
+            drawNavBall(poseStack, buffers, animation);
         } else {
             drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
                     new String[]{"ATTITUDE", "NO DATA", "LINK OFF"},
@@ -180,7 +185,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                 new String[]{"SPD 0-500"},
                 new int[]{cyan}, 0.075F);
         drawDisplayText(poseStack, buffers, packedLight, 35.55F, 16.55F,
-                new String[]{linked ? fmt("%.0fm/s", be.getTotalSpeed()) : "NO DATA"},
+                new String[]{linked ? fmt("%.0fm/s", animation.totalSpeed) : "NO DATA"},
                 new int[]{white}, 0.075F);
         drawAnalogGauge(poseStack, buffers, 37.00F, 17.28F, 0.48F,
                 linked ? clamp01(be.getTotalSpeed() / 500.0D) : 0.0D, linked, cyan, amber);
@@ -189,7 +194,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
     }
 
     private static void drawNavBall(PoseStack poseStack, MultiBufferSource buffers,
-                                    CommandCapsuleBlockEntity be) {
+                                    InstrumentAnimation animation) {
         final float centerX = 24.0F;
         final float centerY = 17.18F;
         final float z = 19.245F;
@@ -203,10 +208,10 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         drawLine(poseStack, buffers, centerX - radius, centerY, centerX + radius, centerY, z, dim);
         drawLine(poseStack, buffers, centerX, centerY - radius, centerX, centerY + radius, z, dim);
 
-        float pitchShift = (float) Math.max(-0.58D, Math.min(0.58D, be.getPitch() * 0.025D));
+        float pitchShift = (float) Math.max(-0.58D, Math.min(0.58D, animation.pitch * 0.025D));
         poseStack.pushPose();
         poseStack.translate(centerX, centerY, z + 0.001F);
-        poseStack.mulPose(Axis.ZP.rotationDegrees((float) -be.getRoll()));
+        poseStack.mulPose(Axis.ZP.rotationDegrees((float) -animation.roll));
         poseStack.translate(0.0D, pitchShift, 0.0D);
 
         for (int degrees = -30; degrees <= 30; degrees += 10) {
@@ -228,9 +233,9 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         drawLine(poseStack, buffers, centerX - 0.09F, centerY, centerX, centerY - 0.09F, z + 0.003F, cyan);
         drawLine(poseStack, buffers, centerX, centerY - 0.09F, centerX + 0.09F, centerY, z + 0.003F, cyan);
 
-        double speed = Math.sqrt(be.getLocalVelocityX() * be.getLocalVelocityX()
-                + be.getLocalVelocityY() * be.getLocalVelocityY()
-                + be.getLocalVelocityZ() * be.getLocalVelocityZ());
+        double speed = Math.sqrt(animation.localVelocityX * be.getLocalVelocityX()
+                + animation.localVelocityY * be.getLocalVelocityY()
+                + animation.localVelocityZ * be.getLocalVelocityZ());
         if (speed > 0.05D) {
             float markerX = (float) (Math.max(-1.0D, Math.min(1.0D, be.getLocalVelocityX() / speed)) * 0.76D);
             float markerY = (float) (-Math.max(-1.0D, Math.min(1.0D, be.getLocalVelocityY() / speed)) * 0.76D);
@@ -458,6 +463,57 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                     .setOverlay(packedOverlay)
                     .setLight(packedLight)
                     .setNormal(pose, nx, ny, nz);
+        }
+    }
+
+    private static final class InstrumentAnimation {
+        private double altitude;
+        private double verticalSpeed;
+        private double horizontalSpeed;
+        private double totalSpeed;
+        private double pitch;
+        private double yaw;
+        private double roll;
+        private double localVelocityX;
+        private double localVelocityY;
+        private double localVelocityZ;
+
+        private InstrumentAnimation(CommandCapsuleBlockEntity be) {
+            altitude = be.getAltitude();
+            verticalSpeed = be.getVerticalSpeed();
+            horizontalSpeed = be.getHorizontalSpeed();
+            totalSpeed = be.getTotalSpeed();
+            pitch = be.getPitch();
+            yaw = be.getYaw();
+            roll = be.getRoll();
+            localVelocityX = be.getLocalVelocityX();
+            localVelocityY = be.getLocalVelocityY();
+            localVelocityZ = be.getLocalVelocityZ();
+        }
+
+        private void update(CommandCapsuleBlockEntity be) {
+            double factor = 0.22D;
+            altitude = approach(altitude, be.getAltitude(), factor);
+            verticalSpeed = approach(verticalSpeed, be.getVerticalSpeed(), factor);
+            horizontalSpeed = approach(horizontalSpeed, be.getHorizontalSpeed(), factor);
+            totalSpeed = approach(totalSpeed, be.getTotalSpeed(), factor);
+            pitch = approach(pitch, be.getPitch(), factor);
+            yaw = approachAngle(yaw, be.getYaw(), factor);
+            roll = approachAngle(roll, be.getRoll(), factor);
+            localVelocityX = approach(localVelocityX, be.getLocalVelocityX(), factor);
+            localVelocityY = approach(localVelocityY, be.getLocalVelocityY(), factor);
+            localVelocityZ = approach(localVelocityZ, be.getLocalVelocityZ(), factor);
+        }
+
+        private static double approach(double current, double target, double factor) {
+            return current + (target - current) * factor;
+        }
+
+        private static double approachAngle(double current, double target, double factor) {
+            double delta = (target - current) % 360.0D;
+            if (delta > 180.0D) delta -= 360.0D;
+            if (delta < -180.0D) delta += 360.0D;
+            return current + delta * factor;
         }
     }
 
