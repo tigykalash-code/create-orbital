@@ -85,7 +85,10 @@ public final class CommandCapsulePartBlock extends Block {
             default -> { }
         }
         double x = corePos.getX() + 0.5 + dx;
-        double y = corePos.getY() + 0.97;
+        // ArmorStand passenger offset is added by Minecraft. Place its origin
+        // below the cushion so the player's feet settle onto the seat rather
+        // than floating above the cockpit geometry.
+        double y = corePos.getY() + 0.58;
         double z = corePos.getZ() + 0.5 + dz;
         AABB search = new AABB(x - 0.5, y - 0.5, z - 0.5, x + 0.5, y + 1.0, z + 0.5);
         ArmorStand seat = level.getEntitiesOfClass(ArmorStand.class, search,
