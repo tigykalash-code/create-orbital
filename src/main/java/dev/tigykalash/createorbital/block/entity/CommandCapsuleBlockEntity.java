@@ -146,6 +146,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         if (gameTime == lastLifeSupportTickGameTime) return;
         lastLifeSupportTickGameTime = gameTime;
 
+        int previousOccupants = lifeSupportOccupants;
         AABB cabinBounds = new AABB(
                 worldPosition.getX() - 1.0D, worldPosition.getY(), worldPosition.getZ() - 1.0D,
                 worldPosition.getX() + 2.0D, worldPosition.getY() + 3.0D, worldPosition.getZ() + 2.0D);
@@ -175,7 +176,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         cabinPressure = clamp(cabinPressure, 0.0D, MAX_CABIN_PRESSURE);
 
         int alertLevel = getLifeSupportStatus();
-        if (alertLevel != lastLifeSupportAlertLevel) {
+        int previousAlertLevel = lastLifeSupportAlertLevel;
+        if (alertLevel != previousAlertLevel) {
             if (alertLevel == 2) {
                 broadcastLifeSupportMessage(level, cabinPressure <= 20.0D
                         ? "КРИТИЧЕСКОЕ ДАВЛЕНИЕ В КАБИНЕ!"
@@ -194,7 +196,9 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         int oxygenDisplay = (int) Math.floor(oxygenReserve);
         int pressureDisplay = (int) Math.round(cabinPressure);
         if (oxygenDisplay != lastOxygenDisplayPercent
-                || pressureDisplay != lastPressureDisplayKpa) {
+                || pressureDisplay != lastPressureDisplayKpa
+                || lifeSupportOccupants != previousOccupants
+                || alertLevel != previousAlertLevel) {
             lastOxygenDisplayPercent = oxygenDisplay;
             lastPressureDisplayKpa = pressureDisplay;
             syncClient();
