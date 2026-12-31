@@ -36,6 +36,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     private static final int HATCH_INTERLOCK_DURATION_TICKS = 60;
     private double altitude, worldX, worldZ, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed;
+    private double groundTrack;
+    private boolean groundTrackValid;
     private double localVelocityX, localVelocityY, localVelocityZ;
     private int telemetryTicks;
 
@@ -131,6 +133,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     public double getYaw() { return yaw; }
     public double getRoll() { return roll; }
     public double getAngularSpeed() { return angularSpeed; }
+    public double getGroundTrack() { return groundTrack; }
+    public boolean hasGroundTrack() { return groundTrackValid; }
     public double getLocalVelocityX() { return localVelocityX; }
     public double getLocalVelocityY() { return localVelocityY; }
     public double getLocalVelocityZ() { return localVelocityZ; }
@@ -138,38 +142,90 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     @Override
     public void sable$tick(ServerSubLevel subLevel) {
         if (++telemetryTicks % 2 != 0) return;
+
         RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
         if (handle == null || !handle.isValid()) {
-            if (telemetryLinked) {
-                telemetryLinked = false;
-                altitude = worldX = worldZ = horizontalSpeed = verticalSpeed = totalSpeed = 0;
-                pitch = yaw = roll = angularSpeed = 0;
-                localVelocityX = localVelocityY = localVelocityZ = 0;
-                syncClient();
-            }
+            clearTelemetry();
             return;
         }
+
         Vector3d position = new Vector3d(subLevel.logicalPose().position());
         Vector3d linear = handle.getLinearVelocity(new Vector3d());
         Vector3d angular = handle.getAngularVelocity(new Vector3d());
         Quaterniond orientation = new Quaterniond(subLevel.logicalPose().orientation());
-        Vector3d euler = orientation.getEulerAnglesXYZ(new Vector3d());
-        Vector3d localLinear = new Quaterniond(orientation).conjugate().transform(linear, new Vector3d());
+
+        // Invalid physics values should never leak to the cockpit screens as
+        // NaN/Infinity or make the attitude display jump unpredictably.
+        if (!isFinite(position.x) || !isFinite(position.y) || !isFinite(position.z)
+                || !isFinite(linear.x) || !isFinite(linear.y) || !isFinite(linear.z)
+                || !isFinite(angular.x) || !isFinite(angular.y) || !isFinite(angular.z)
+                || !isFinite(orientation.x) || !isFinite(orientation.y)
+                || !isFinite(orientation.z) || !isFinite(orientation.w)
+                || orientation.lengthSquared() < 1.0E-8D) {
+            clearTelemetry();
+            return;
+        }
+
+        orientation.normalize();
+        // The capsule nose points along local -Z. Derive attitude from the
+        // rotated basis vectors rather than relying on an ambiguous XYZ Euler
+        // extraction order, which produced incorrect headings while banking.
+        Vector3d forward = orientation.transform(new Vector3d(0.0D, 0.0D, -1.0D), new Vector3d()).normalize();
+        Vector3d right = orientation.transform(new Vector3d(1.0D, 0.0D, 0.0D), new Vector3d()).normalize();
+        Vector3d up = orientation.transform(new Vector3d(0.0D, 1.0D, 0.0D), new Vector3d()).normalize();
+
+        double horizontalForward = Math.sqrt(forward.x * forward.x + forward.z * forward.z);
+        pitch = Math.toDegrees(Math.atan2(forward.y, horizontalForward));
+        yaw = normaliseDegrees(Math.toDegrees(Math.atan2(forward.x, -forward.z)));
+
+        // Construct a level reference frame around the vehicle's forward axis.
+        Vector3d referenceRight = new Vector3d(forward).cross(0.0D, 1.0D, 0.0D);
+        if (referenceRight.lengthSquared() < 1.0E-8D) {
+            referenceRight.set(1.0D, 0.0D, 0.0D);
+        } else {
+            referenceRight.normalize();
+        }
+        Vector3d referenceUp = new Vector3d(referenceRight).cross(forward).normalize();
+        roll = Math.toDegrees(Math.atan2(-right.dot(referenceUp), up.dot(referenceUp)));
+
+        Vector3d localLinear = orientation.conjugate().transform(linear, new Vector3d());
         altitude = position.y;
         worldX = position.x;
         worldZ = position.z;
         horizontalSpeed = Math.sqrt(linear.x * linear.x + linear.z * linear.z);
         verticalSpeed = linear.y;
         totalSpeed = linear.length();
-        pitch = Math.toDegrees(euler.x);
-        yaw = Math.toDegrees(euler.y);
-        roll = Math.toDegrees(euler.z);
         angularSpeed = Math.toDegrees(angular.length());
+        groundTrackValid = horizontalSpeed > 0.15D;
+        if (groundTrackValid) {
+            groundTrack = normaliseDegrees(Math.toDegrees(Math.atan2(linear.x, -linear.z)));
+        } else {
+            groundTrack = yaw;
+        }
         localVelocityX = localLinear.x;
         localVelocityY = localLinear.y;
         localVelocityZ = localLinear.z;
         telemetryLinked = true;
         syncClient();
+    }
+
+    private void clearTelemetry() {
+        if (!telemetryLinked && !groundTrackValid) return;
+        telemetryLinked = false;
+        groundTrackValid = false;
+        altitude = worldX = worldZ = horizontalSpeed = verticalSpeed = totalSpeed = 0.0D;
+        pitch = yaw = roll = angularSpeed = groundTrack = 0.0D;
+        localVelocityX = localVelocityY = localVelocityZ = 0.0D;
+        syncClient();
+    }
+
+    private static boolean isFinite(double value) {
+        return Double.isFinite(value);
+    }
+
+    private static double normaliseDegrees(double value) {
+        double result = value % 360.0D;
+        return result < 0.0D ? result + 360.0D : result;
     }
 
     private void syncClient() {
@@ -198,6 +254,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("TelemetryYaw", yaw);
         tag.putDouble("TelemetryRoll", roll);
         tag.putDouble("TelemetryAngularSpeed", angularSpeed);
+        tag.putDouble("TelemetryGroundTrack", groundTrack);
+        tag.putBoolean("TelemetryGroundTrackValid", groundTrackValid);
         tag.putDouble("TelemetryLocalVelocityX", localVelocityX);
         tag.putDouble("TelemetryLocalVelocityY", localVelocityY);
         tag.putDouble("TelemetryLocalVelocityZ", localVelocityZ);
@@ -221,6 +279,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         yaw = tag.getDouble("TelemetryYaw");
         roll = tag.getDouble("TelemetryRoll");
         angularSpeed = tag.getDouble("TelemetryAngularSpeed");
+        groundTrack = tag.getDouble("TelemetryGroundTrack");
+        groundTrackValid = tag.getBoolean("TelemetryGroundTrackValid");
         localVelocityX = tag.getDouble("TelemetryLocalVelocityX");
         localVelocityY = tag.getDouble("TelemetryLocalVelocityY");
         localVelocityZ = tag.getDouble("TelemetryLocalVelocityZ");
