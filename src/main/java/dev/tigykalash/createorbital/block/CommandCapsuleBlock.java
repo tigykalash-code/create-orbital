@@ -19,6 +19,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
@@ -144,11 +146,9 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
                 // helper part 13. Right-clicking the controller therefore seats
                 // the player; Shift-right-click keeps the diagnostic readout.
                 if (!player.isShiftKeyDown()) {
-                    if (!capsule.isHatchOpen()) {
-                        player.displayClientMessage(Component.literal("Сначала откройте задний люк кабины"), true);
-                    } else {
-                        CommandCapsulePartBlock.sitInCapsule(level, pos, state.getValue(FACING), player);
-                    }
+                    // The cockpit seat is usable from inside or outside, even
+                    // while the hatch is sealed. Entry still requires the hatch.
+                    CommandCapsulePartBlock.sitInCapsule(level, pos, state.getValue(FACING), player);
                     return InteractionResult.CONSUME;
                 }
                 String avionics = capsule.isAvionicsPowered() ? "ON" : "OFF";
@@ -189,5 +189,15 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
     @Override
     public @Nullable net.minecraft.world.level.block.entity.BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new CommandCapsuleBlockEntity(pos, state);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends net.minecraft.world.level.block.entity.BlockEntity> BlockEntityTicker<T> getTicker(
+            Level level, BlockState state, BlockEntityType<T> type) {
+        if (level.isClientSide || type != OrbitalBlockEntities.COMMAND_CAPSULE.get()) return null;
+        return (world, pos, currentState, blockEntity) -> {
+            if (blockEntity instanceof CommandCapsuleBlockEntity capsule) capsule.tick();
+        };
     }
 }
