@@ -17,33 +17,48 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Invisible mesh/collision section used to build the 3x3x3 command capsule. */
 public final class CommandCapsulePartBlock extends Block {
     public static final IntegerProperty PART = IntegerProperty.create("part", 0, 26);
     public static final DirectionProperty FACING = DirectionProperty.create("facing", Direction.Plane.HORIZONTAL);
+    public static final BooleanProperty HATCH_OPEN = BooleanProperty.create("hatch_open");
 
     public CommandCapsulePartBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(PART, 0).setValue(FACING, Direction.NORTH));
+        registerDefaultState(stateDefinition.any().setValue(PART, 0).setValue(FACING, Direction.NORTH)
+                .setValue(HATCH_OPEN, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(PART, FACING);
+        builder.add(PART, FACING, HATCH_OPEN);
     }
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        BlockPos corePos = CommandCapsuleLayout.corePosition(pos, state.getValue(PART), state.getValue(FACING));
-        boolean hatchOpen = level.getBlockEntity(corePos) instanceof CommandCapsuleBlockEntity capsule && capsule.isHatchOpen();
-        return CommandCapsuleShapeData.shape(state.getValue(PART), state.getValue(FACING), hatchOpen);
+        int part = state.getValue(PART);
+        boolean hatchOpen = state.getValue(HATCH_OPEN);
+        // The seat cushion is tiny in the model. Give its helper cell a reliable
+        // selection target while keeping the real collision shape below.
+        if (part == 13) return Shapes.block();
+        // The closed hatch panel must be easy to target; when open, keep the
+        // cut-out selection shape so the player can aim through the aperture.
+        if (part == 16 && !hatchOpen) return Shapes.block();
+        return CommandCapsuleShapeData.shape(part, state.getValue(FACING), hatchOpen);
+    }
+
+    @Override
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return CommandCapsuleShapeData.shape(state.getValue(PART), state.getValue(FACING), state.getValue(HATCH_OPEN));
     }
 
     @Override
@@ -76,37 +91,59 @@ public final class CommandCapsulePartBlock extends Block {
         return InteractionResult.PASS;
     }
 
-    private static void sitInCapsule(Level level, BlockPos corePos, Direction facing, Player player) {
-        double dx = 0.0, dz = 0.3125;
+    public static void sitInCapsule(Level level, BlockPos corePos, Direction facing, Player player) {
+        // Coordinates come from Gemini / Seat_Cushion in the Blockbench model.
+        // The cushion's upper face is at Y=15.5/16 and its centre is at Z=29.2/16.
+        // The passenger attachment is calculated by Minecraft itself, not guessed
+        // from the ArmorStand's full body height (which previously put the rider
+        // on the capsule roof).
+        double targetX = corePos.getX() + 0.5;
+        double targetY = corePos.getY() + 15.5 / 16.0;
+        double targetZ = corePos.getZ() + 0.5 + (29.2 - 24.0) / 16.0;
         switch (facing) {
-            case EAST -> { dx = -0.3125; dz = 0.0; }
-            case SOUTH -> { dx = 0.0; dz = -0.3125; }
-            case WEST -> { dx = 0.3125; dz = 0.0; }
+            case EAST -> { double old = targetX; targetX = corePos.getX() + 0.5 - (targetZ - (corePos.getZ() + 0.5)); targetZ = corePos.getZ() + 0.5 + (old - (corePos.getX() + 0.5)); }
+            case SOUTH -> { targetX = corePos.getX() + 0.5 - (targetX - (corePos.getX() + 0.5)); targetZ = corePos.getZ() + 0.5 - (targetZ - (corePos.getZ() + 0.5)); }
+            case WEST -> { double old = targetX; targetX = corePos.getX() + 0.5 + (targetZ - (corePos.getZ() + 0.5)); targetZ = corePos.getZ() + 0.5 - (old - (corePos.getX() + 0.5)); }
             default -> { }
         }
-        double x = corePos.getX() + 0.5 + dx;
-        // ArmorStand passenger offset is added by Minecraft. Place its origin
-        // below the cushion so the player's feet settle onto the seat rather
-        // than floating above the cockpit geometry.
-        double y = corePos.getY() + 0.58;
-        double z = corePos.getZ() + 0.5 + dz;
-        AABB search = new AABB(x - 0.5, y - 0.5, z - 0.5, x + 0.5, y + 1.0, z + 0.5);
+
+        AABB search = new AABB(corePos).inflate(3.0D);
         ArmorStand seat = level.getEntitiesOfClass(ArmorStand.class, search,
                 stand -> stand.getPersistentData().getBoolean("create_orbital_capsule_seat"))
                 .stream().findFirst().orElse(null);
         if (seat == null) {
             seat = EntityType.ARMOR_STAND.create(level);
-            if (seat == null) return;
-            seat.moveTo(x, y, z, facing.toYRot(), 0.0F);
+            if (seat == null) {
+                player.displayClientMessage(Component.literal("Не удалось создать точку кресла"), true);
+                return;
+            }
             seat.setInvisible(true);
             seat.setNoGravity(true);
+            seat.setNoPhysics(true);
             seat.setInvulnerable(true);
             seat.setSilent(true);
             seat.getPersistentData().putBoolean("create_orbital_capsule_seat", true);
-            if (!level.addFreshEntity(seat)) return;
         }
-        if (!seat.getPassengers().isEmpty() || !player.startRiding(seat, true)) {
+
+        seat.moveTo(targetX, targetY, targetZ, facing.toYRot(), 0.0F);
+        net.minecraft.world.phys.Vec3 riderOffset = seat.getPassengerRidingPosition(player).subtract(seat.position());
+        seat.moveTo(targetX - riderOffset.x, targetY - riderOffset.y, targetZ - riderOffset.z, facing.toYRot(), 0.0F);
+        if (seat.getPassengers().isEmpty()) {
+            if (seat.getType() != EntityType.ARMOR_STAND || seat.getId() == 0) {
+                if (!level.addFreshEntity(seat)) {
+                    player.displayClientMessage(Component.literal("Не удалось создать точку кресла"), true);
+                    return;
+                }
+            } else if (seat.level() != level) {
+                if (!level.addFreshEntity(seat)) return;
+            }
+        }
+        if (!seat.getPassengers().isEmpty() && !seat.hasPassenger(player)) {
             player.displayClientMessage(Component.literal("Кресло уже занято"), true);
+            return;
+        }
+        if (!player.startRiding(seat, true)) {
+            player.displayClientMessage(Component.literal("Не удалось занять кресло"), true);
         }
     }
 
