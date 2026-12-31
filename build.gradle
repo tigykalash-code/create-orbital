@@ -139,36 +139,63 @@ tasks.register('verifyCompatibilityArtifacts', VerifyCompatibilityArtifacts) {
     artifacts.from(configurations.compatibilityCheck)
 }
 
-// The approved Blockbench capsule has been converted into 27 block meshes and
-// a shared atlas. Keep the compressed asset bundle small in Git and unpack it
-// deterministically before processResources.
-def capsuleAssetBundleBase64 = layout.projectDirectory.file('src/model-assets/orbital_command_capsule_runtime.tar.gz.b64')
-def capsuleAssetArchive = layout.buildDirectory.file('generated/capsule-assets/orbital-command-capsule.tar.gz')
-def capsuleAssetOutput = layout.buildDirectory.dir('generated/resources/commandCapsule')
+// The 3x3x3 Blockbench mesh is stored compressed in Git. At build time, unpack
+// the model JSON and its four embedded PNG atlases into normal Minecraft assets.
+def capsuleMeshBundleParts = fileTree(layout.projectDirectory.dir('src/model-assets')) {
+    include 'command_capsule_mesh_runtime.part-*.b64'
+}
+def capsuleMeshResources = layout.buildDirectory.dir('generated/resources/commandCapsuleMesh')
 
-tasks.register('decodeCommandCapsuleAssets') {
-    inputs.file(capsuleAssetBundleBase64)
-    outputs.file(capsuleAssetArchive)
+tasks.register('extractCommandCapsuleMesh') {
+    inputs.files(capsuleMeshBundleParts)
+    outputs.dir(capsuleMeshResources)
+
     doLast {
-        def encoded = capsuleAssetBundleBase64.asFile.getText('UTF-8').replaceAll(/\s+/, '')
-        def archive = capsuleAssetArchive.get().asFile
-        archive.parentFile.mkdirs()
-        archive.bytes = java.util.Base64.decoder.decode(encoded)
+        def encoded = capsuleMeshBundleParts.files.sort { it.name }
+                .collect { it.getText('UTF-8').replaceAll(/\s+/, '') }.join('')
+        byte[] compressed = java.util.Base64.getDecoder().decode(encoded)
+        byte[] modelBytes = new java.util.zip.GZIPInputStream(
+                new java.io.ByteArrayInputStream(compressed)
+        ).withCloseable { input -> input.bytes }
+
+        def model = new groovy.json.JsonSlurper().parseText(new String(modelBytes, 'UTF-8'))
+        File assets = new File(capsuleMeshResources.get().asFile, 'assets/create_orbital')
+        File geometry = new File(assets, 'geometry')
+        File textures = new File(assets, 'textures/entity')
+        geometry.mkdirs()
+        textures.mkdirs()
+        new File(geometry, 'command_capsule.json').bytes = modelBytes
+
+        def textureNames = [
+                '0': 'command_capsule_shell.png',
+                '1': 'command_capsule_interior.png',
+                '2': 'command_capsule_shell_emissive.png',
+                '3': 'command_capsule_interior_emissive.png'
+        ]
+        model.textures.each { texture ->
+            String id = texture.id.toString()
+            String fileName = textureNames[id]
+            if (fileName == null) {
+                throw new GradleException("Unknown command capsule texture id: ${id}")
+            }
+            String source = texture.source.toString()
+            int separator = source.indexOf(',')
+            if (separator < 0) {
+                throw new GradleException("Invalid embedded PNG data URI for texture ${id}")
+            }
+            byte[] png = java.util.Base64.getDecoder().decode(source.substring(separator + 1))
+            new File(textures, fileName).bytes = png
+        }
+        logger.lifecycle("Extracted Orbital command capsule mesh (${model.elements.size()} cuboids and ${model.textures.size()} textures).")
     }
 }
 
-tasks.register('extractCommandCapsuleAssets', Copy) {
-    dependsOn tasks.named('decodeCommandCapsuleAssets')
-    from { tarTree(resources.gzip(capsuleAssetArchive.get().asFile)) }
-    into capsuleAssetOutput
-}
-
-sourceSets.main.resources.srcDir(capsuleAssetOutput)
+sourceSets.main.resources.srcDir(capsuleMeshResources)
 tasks.named('processResources').configure {
-    dependsOn tasks.named('extractCommandCapsuleAssets')
+    dependsOn tasks.named('extractCommandCapsuleMesh')
 }
 tasks.named('sourcesJar').configure {
-    dependsOn tasks.named('extractCommandCapsuleAssets')
+    dependsOn tasks.named('extractCommandCapsuleMesh')
 }
 
 def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
@@ -191,33 +218,3 @@ def generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
-
-publishing {
-    publications {
-        register('mavenJava', MavenPublication) {
-            from components.java
-        }
-    }
-    repositories {
-        maven {
-            url = uri("${project.projectDir}/repo")
-        }
-    }
-}
-
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
-    options.release = 21
-}
-
-idea {
-    module {
-        downloadSources = true
-        downloadJavadoc = true
-    }
-}
-
-
-tasks.withType(Test).configureEach {
-    useJUnitPlatform()
-}

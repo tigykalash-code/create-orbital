@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** Stateless mesh/collision section used to build the 3x3x3 command capsule. */
+/** Invisible mesh/collision section used to build the 3x3x3 command capsule. */
 public final class CommandCapsulePartBlock extends Block {
     public static final IntegerProperty PART = IntegerProperty.create("part", 0, 26);
     public static final DirectionProperty FACING = DirectionProperty.create("facing", Direction.Plane.HORIZONTAL);
@@ -39,7 +39,8 @@ public final class CommandCapsulePartBlock extends Block {
 
     @Override
     public RenderShape getRenderShape(BlockState state) {
-        return RenderShape.MODEL;
+        // Only the central controller's renderer draws the visual mesh.
+        return RenderShape.INVISIBLE;
     }
 
     @Override

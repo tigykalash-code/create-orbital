@@ -53,8 +53,6 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
             if (target.getY() < level.getMinBuildHeight() || target.getY() >= level.getMaxBuildHeight()) return false;
             if (!level.hasChunkAt(target)) return false;
             BlockState targetState = level.getBlockState(target);
-            // During assembly, already placed shell sections are valid; empty cells
-            // are accepted only while the core item is being placed.
             if (targetState.is(OrbitalBlocks.COMMAND_CAPSULE_PART.get())
                     && targetState.getValue(CommandCapsulePartBlock.PART) == part
                     && targetState.getValue(CommandCapsulePartBlock.FACING) == facing) {
@@ -153,7 +151,8 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
 
     @Override
     public RenderShape getRenderShape(BlockState state) {
-        return RenderShape.MODEL;
+        // The central BlockEntityRenderer draws the complete 3x3x3 mesh.
+        return RenderShape.INVISIBLE;
     }
 
     @Override
