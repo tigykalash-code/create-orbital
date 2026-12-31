@@ -1,7 +1,0 @@
-{
-  "block.create_orbital.command_capsule": "Orbital Command Capsule",
-  "message.create_orbital.capsule_placement_failed": "Could not place every capsule part. Clear a 3×3×3 area.",
-  "message.create_orbital.capsule_status": "Orbital Capsule | Avionics: %s | Vehicle: %s",
-  "message.create_orbital.capsule_damaged": "The capsule controller is missing. Check the structure.",
-  "block.create_orbital.command_capsule_part": "Orbital Command Capsule Section"
-}
