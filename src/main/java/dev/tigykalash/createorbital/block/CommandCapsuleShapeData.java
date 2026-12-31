@@ -135,6 +135,27 @@ final class CommandCapsuleShapeData {
 
     private CommandCapsuleShapeData() { }
 
+    private static void addVoxelBox(List<VoxelShape> pieces,
+                                    double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ,
+                                    double ox, double oy, double oz, int directionIndex) {
+        if (maxX <= minX || maxY <= minY || maxZ <= minZ) return;
+        double x0 = (minX - ox) / 16.0;
+        double x1 = (maxX - ox) / 16.0;
+        double y0 = (minY - oy) / 16.0;
+        double y1 = (maxY - oy) / 16.0;
+        double z0 = (minZ - oz) / 16.0;
+        double z1 = (maxZ - oz) / 16.0;
+        double rx0, rx1, rz0, rz1;
+        switch (directionIndex) {
+            case 1 -> { rx0 = 1.0 - z1; rx1 = 1.0 - z0; rz0 = x0; rz1 = x1; }
+            case 2 -> { rx0 = 1.0 - x1; rx1 = 1.0 - x0; rz0 = 1.0 - z1; rz1 = 1.0 - z0; }
+            case 3 -> { rx0 = z0; rx1 = z1; rz0 = 1.0 - x1; rz1 = 1.0 - x0; }
+            default -> { rx0 = x0; rx1 = x1; rz0 = z0; rz1 = z1; }
+        }
+        pieces.add(Shapes.box(rx0, y0, rz0, rx1, y1, rz1));
+    }
+
     static VoxelShape shape(int part, Direction facing) { return shape(part, facing, false); }
 
     static VoxelShape shape(int part, Direction facing, boolean hatchOpen) {
@@ -157,7 +178,6 @@ final class CommandCapsuleShapeData {
         double oz = cellZ * 16.0;
         List<VoxelShape> pieces = new ArrayList<>();
         for (int boxIndex = 0; boxIndex < BOXES.length; boxIndex++) {
-            if (hatchOpen && (boxIndex == 24 || boxIndex == 87 || boxIndex == 88 || boxIndex == 89)) continue;
             double[] box = BOXES[boxIndex];
             double minX = Math.max(box[0], ox);
             double minY = Math.max(box[1], oy);
@@ -167,20 +187,23 @@ final class CommandCapsuleShapeData {
             double maxZ = Math.min(box[5], oz + 16.0);
             if (maxX <= minX || maxY <= minY || maxZ <= minZ) continue;
 
-            double x0 = (minX - ox) / 16.0;
-            double x1 = (maxX - ox) / 16.0;
-            double y0 = (minY - oy) / 16.0;
-            double y1 = (maxY - oy) / 16.0;
-            double z0 = (minZ - oz) / 16.0;
-            double z1 = (maxZ - oz) / 16.0;
-            double rx0, rx1, rz0, rz1;
-            switch (directionIndex) {
-                case 1 -> { rx0 = 1.0 - z1; rx1 = 1.0 - z0; rz0 = x0; rz1 = x1; }
-                case 2 -> { rx0 = 1.0 - x1; rx1 = 1.0 - x0; rz0 = 1.0 - z1; rz1 = 1.0 - z0; }
-                case 3 -> { rx0 = z0; rx1 = z1; rz0 = 1.0 - x1; rz1 = 1.0 - x0; }
-                default -> { rx0 = x0; rx1 = x1; rz0 = z0; rz1 = z1; }
+            if (hatchOpen) {
+                // Subtract only the player-sized passage from each intersecting
+                // cuboid. Preserve the floor, shoulder and outer shell around it.
+                double ix0 = Math.max(minX, 9.0), ix1 = Math.min(maxX, 39.0);
+                double iy0 = Math.max(minY, 8.0), iy1 = Math.min(maxY, 40.0);
+                double iz0 = Math.max(minZ, 39.0), iz1 = Math.min(maxZ, 48.0);
+                if (ix0 < ix1 && iy0 < iy1 && iz0 < iz1) {
+                    addVoxelBox(pieces, minX, minY, minZ, ix0, maxY, maxZ, ox, oy, oz, directionIndex);
+                    addVoxelBox(pieces, ix1, minY, minZ, maxX, maxY, maxZ, ox, oy, oz, directionIndex);
+                    addVoxelBox(pieces, ix0, minY, minZ, ix1, iy0, maxZ, ox, oy, oz, directionIndex);
+                    addVoxelBox(pieces, ix0, iy1, minZ, ix1, maxY, maxZ, ox, oy, oz, directionIndex);
+                    addVoxelBox(pieces, ix0, iy0, minZ, ix1, iy1, iz0, ox, oy, oz, directionIndex);
+                    addVoxelBox(pieces, ix0, iy0, iz1, ix1, iy1, maxZ, ox, oy, oz, directionIndex);
+                    continue;
+                }
             }
-            pieces.add(Shapes.box(rx0, y0, rz0, rx1, y1, rz1));
+            addVoxelBox(pieces, minX, minY, minZ, maxX, maxY, maxZ, ox, oy, oz, directionIndex);
         }
         VoxelShape shape = pieces.isEmpty() ? Shapes.empty()
                 : Shapes.or(Shapes.empty(), pieces.toArray(VoxelShape[]::new));
