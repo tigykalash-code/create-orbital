@@ -107,9 +107,11 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
             poseStack.popPose();
         }
 
-        // The three displays are separate overlays on the actual Blockbench
-        // instrument meshes. Values come from the server-synchronised BE snapshot.
-        renderInstrumentOverlays(blockEntity, poseStack, buffers, packedLight);
+        // Dev.71 crash-isolation fallback:
+        // Keep the Blockbench cabin mesh active, but skip all client-side MFD,
+        // NavBall and analogue overlay drawing until the affected profile has
+        // been validated. This also avoids submitting custom line/font render
+        // types from the capsule BER while isolating the startup/world crash.
         poseStack.popPose();
     }
 
