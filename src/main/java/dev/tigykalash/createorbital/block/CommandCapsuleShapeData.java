@@ -190,9 +190,9 @@ final class CommandCapsuleShapeData {
             if (hatchOpen) {
                 // Subtract only the player-sized passage from each intersecting
                 // cuboid. Preserve the floor, shoulder and outer shell around it.
-                double ix0 = Math.max(minX, 9.0), ix1 = Math.min(maxX, 39.0);
-                double iy0 = Math.max(minY, 8.0), iy1 = Math.min(maxY, 40.0);
-                double iz0 = Math.max(minZ, 39.0), iz1 = Math.min(maxZ, 48.0);
+                double ix0 = Math.max(minX, 7.0), ix1 = Math.min(maxX, 41.0);
+                double iy0 = Math.max(minY, 0.0), iy1 = Math.min(maxY, 44.0);
+                double iz0 = Math.max(minZ, 38.0), iz1 = Math.min(maxZ, 48.0);
                 if (ix0 < ix1 && iy0 < iy1 && iz0 < iz1) {
                     addVoxelBox(pieces, minX, minY, minZ, ix0, maxY, maxZ, ox, oy, oz, directionIndex);
                     addVoxelBox(pieces, ix1, minY, minZ, maxX, maxY, maxZ, ox, oy, oz, directionIndex);
