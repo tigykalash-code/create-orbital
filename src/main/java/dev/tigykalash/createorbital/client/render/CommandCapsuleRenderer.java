@@ -199,13 +199,13 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                     "ENGINE    [ -- ]",
                     "STAGE     [ -- ]",
                     "AIRLOCK " + hatchState,
-                    be.isHatchInterlockActive() ? "PRESSURE CHECK" : "CABIN STATUS OK"
+                    "SHIFT+CLICK HATCH"
             };
             int[] rightColors = new int[]{cyan,
                     be.isAvionicsPowered() ? green : amber,
                     muted, muted, muted, muted, muted, muted,
                     be.isHatchOpen() || be.isHatchInterlockActive() ? amber : green,
-                    be.isHatchInterlockActive() && blink ? amber : muted};
+                    be.isHatchInterlockActive() && blink ? amber : cyan};
             drawDisplayText(poseStack, buffers, packedLight, 28.30F, 22.55F,
                     rightRows, rightColors, 0.055F);
 
