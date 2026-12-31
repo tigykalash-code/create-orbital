@@ -1,1 +1,7 @@
-{}
+{
+  "block.create_orbital.command_capsule": "Командная кабина Orbital",
+  "message.create_orbital.capsule_placement_failed": "Не удалось разместить все части кабины. Освободи область 3×3×3.",
+  "message.create_orbital.capsule_status": "Кабина Orbital | Авионика: %s | Аппарат: %s",
+  "message.create_orbital.capsule_damaged": "Контроллер кабины не найден. Проверь целостность конструкции.",
+  "block.create_orbital.command_capsule_part": "Часть командной кабины Orbital"
+}

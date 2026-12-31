@@ -328,7 +328,7 @@ public final class BlueprintSyncPayload {
 
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("5");
+        var registrar = event.registrar("6");
         registrar.playToServer(Request.TYPE, Request.STREAM_CODEC, BlueprintSyncPayload::handleRequest);
         registrar.playToServer(ListRequest.TYPE, ListRequest.STREAM_CODEC, BlueprintSyncPayload::handleListRequest);
         registrar.playToServer(ReplaceRequest.TYPE, ReplaceRequest.STREAM_CODEC, BlueprintSyncPayload::handleReplaceRequest);

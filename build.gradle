@@ -139,6 +139,35 @@ tasks.register('verifyCompatibilityArtifacts', VerifyCompatibilityArtifacts) {
     artifacts.from(configurations.compatibilityCheck)
 }
 
+// The approved Blockbench capsule has been converted into 27 block meshes and
+// a shared atlas. Keep the compressed asset bundle small in Git and unpack it
+// deterministically before processResources.
+def capsuleAssetBundleBase64 = layout.projectDirectory.file('src/model-assets/orbital_command_capsule_runtime.tar.gz.b64')
+def capsuleAssetArchive = layout.buildDirectory.file('generated/capsule-assets/orbital-command-capsule.tar.gz')
+def capsuleAssetOutput = layout.buildDirectory.dir('generated/resources/commandCapsule')
+
+tasks.register('decodeCommandCapsuleAssets') {
+    inputs.file(capsuleAssetBundleBase64)
+    outputs.file(capsuleAssetArchive)
+    doLast {
+        def encoded = capsuleAssetBundleBase64.asFile.getText('UTF-8').replaceAll(/\s+/, '')
+        def archive = capsuleAssetArchive.get().asFile
+        archive.parentFile.mkdirs()
+        archive.bytes = java.util.Base64.decoder.decode(encoded)
+    }
+}
+
+tasks.register('extractCommandCapsuleAssets', Copy) {
+    dependsOn tasks.named('decodeCommandCapsuleAssets')
+    from { tarTree(resources.gzip(capsuleAssetArchive.get().asFile)) }
+    into capsuleAssetOutput
+}
+
+sourceSets.main.resources.srcDir(capsuleAssetOutput)
+tasks.named('processResources').configure {
+    dependsOn tasks.named('extractCommandCapsuleAssets')
+}
+
 def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
     def replaceProperties = [
             minecraft_version      : minecraft_version,
