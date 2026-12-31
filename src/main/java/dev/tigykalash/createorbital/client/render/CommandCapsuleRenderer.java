@@ -134,15 +134,21 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                         linked ? "LINK  ONLINE" : "LINK  NO DATA"
                 }, new int[]{cyan, white, white, white, status}, 0.125F);
 
-        // Centre display — a compact attitude / artificial-horizon readout.
-        drawDisplayText(poseStack, buffers, packedLight, 20.95F, 20.95F,
-                new String[]{
-                        "ATTITUDE",
-                        linked ? fmt("P %+.1f", be.getPitch()) : "P  ---",
-                        linked ? fmt("Y %03.0f", normaliseHeading(be.getYaw())) : "Y  ---",
-                        linked ? fmt("R %+.1f", be.getRoll()) : "R  ---",
-                        linked ? "STABLE LINK" : "NO LINK"
-                }, new int[]{cyan, white, white, white, status}, 0.125F);
+        // Centre display — heading readout plus a moving pitch ladder.
+        // The ladder rotates with roll and shifts with pitch to form a compact
+        // artificial horizon without inventing a vehicle attitude when unlinked.
+        if (linked) {
+            drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
+                    new String[]{
+                            "ATTITUDE",
+                            fmt("H%03.0f P%+03.0f", normaliseHeading(be.getYaw()), be.getPitch())
+                    }, new int[]{cyan, white}, 0.11F);
+            drawArtificialHorizon(poseStack, buffers, be);
+        } else {
+            drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
+                    new String[]{"ATTITUDE", "NO TELEMETRY", "LINK OFFLINE"},
+                    new int[]{cyan, amber, muted}, 0.11F);
+        }
 
         // Right MFD — subsystem page. Values stay unavailable until a real
         // Create/FE/engine adapter exists; never display invented fuel data.
@@ -165,6 +171,34 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                 }, new int[]{cyan, white, cyan, white}, 0.105F);
 
         poseStack.popPose();
+    }
+
+    private static void drawArtificialHorizon(PoseStack poseStack, MultiBufferSource buffers,
+                                               CommandCapsuleBlockEntity be) {
+        float pitchShift = (float) Math.max(-4.0D, Math.min(4.0D, be.getPitch() * 0.35D));
+        float roll = (float) be.getRoll();
+        net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+
+        poseStack.pushPose();
+        // The origin is the centre of the middle MFD glass. Rotating this group
+        // makes the ladder bank with the capsule; pitch moves the ladder vertically.
+        poseStack.translate(24.0D, 17.55D, 19.245D);
+        poseStack.mulPose(Axis.ZP.rotationDegrees(-roll));
+        poseStack.scale(0.105F, -0.105F, 0.105F);
+
+        drawCenteredScreenText(font, buffers, poseStack, "+20---", -14.0F - pitchShift, 0xFF6A9997);
+        drawCenteredScreenText(font, buffers, poseStack, "+10---", -7.0F - pitchShift, 0xFF8AB9B5);
+        drawCenteredScreenText(font, buffers, poseStack, "---+---", -pitchShift, 0xFF62E6E0);
+        drawCenteredScreenText(font, buffers, poseStack, "-10---", 7.0F - pitchShift, 0xFF8AB9B5);
+        drawCenteredScreenText(font, buffers, poseStack, "-20---", 14.0F - pitchShift, 0xFF6A9997);
+        poseStack.popPose();
+    }
+
+    private static void drawCenteredScreenText(net.minecraft.client.gui.Font font, MultiBufferSource buffers,
+                                               PoseStack poseStack, String text, float y, int color) {
+        float x = -font.width(text) / 2.0F;
+        font.drawInBatch(text, x, y, color, false, poseStack.last().pose(), buffers,
+                net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0, 0x00F000F0);
     }
 
     private static String fmt(String pattern, double value) {
