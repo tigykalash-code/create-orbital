@@ -203,8 +203,8 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                 net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0, 0x00F000F0);
     }
 
-    private static String fmt(String pattern, double value) {
-        return String.format(java.util.Locale.ROOT, pattern, value);
+    private static String fmt(String pattern, double... values) {
+        return String.format(java.util.Locale.ROOT, pattern, values);
     }
 
     private static double normaliseHeading(double heading) {
