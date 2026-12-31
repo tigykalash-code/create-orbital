@@ -147,8 +147,8 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         if (linked) {
             drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
                     new String[]{
-                            "NAVBALL / ATTITUDE",
-                            fmt("HDG %03.0f", normaliseHeading(be.getYaw())),
+                            "NAVBALL",
+                            fmt("HDG %03.0f", normaliseHeading(animation.yaw)),
                             fmt("P%+03.0f R%+03.0f", animation.pitch, animation.roll)
                     }, new int[]{cyan, white, white}, 0.08F);
             drawNavBall(poseStack, buffers, animation);
@@ -173,22 +173,22 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         // the digital readout retains the full value even when the needle
         // reaches the end stop.
         drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.78F,
-                new String[]{"ALT 0-10K"},
+                new String[]{"ALT 10K"},
                 new int[]{cyan}, 0.075F);
         drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.82F,
-                new String[]{linked ? fmt("%.0fm", be.getAltitude()) : "NO DATA"},
+                new String[]{linked ? fmt("%.0fm", animation.altitude) : "NO DATA"},
                 new int[]{white}, 0.075F);
         drawAnalogGauge(poseStack, buffers, 37.00F, 19.55F, 0.48F,
-                linked ? clamp01(be.getAltitude() / 10000.0D) : 0.0D, linked, cyan, amber);
+                linked ? clamp01(animation.altitude / 10000.0D) : 0.0D, linked, cyan, amber);
 
         drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.35F,
-                new String[]{"SPD 0-500"},
+                new String[]{"SPD 500"},
                 new int[]{cyan}, 0.075F);
         drawDisplayText(poseStack, buffers, packedLight, 35.55F, 16.55F,
                 new String[]{linked ? fmt("%.0fm/s", animation.totalSpeed) : "NO DATA"},
                 new int[]{white}, 0.075F);
         drawAnalogGauge(poseStack, buffers, 37.00F, 17.28F, 0.48F,
-                linked ? clamp01(be.getTotalSpeed() / 500.0D) : 0.0D, linked, cyan, amber);
+                linked ? clamp01(animation.totalSpeed / 500.0D) : 0.0D, linked, cyan, amber);
 
         poseStack.popPose();
     }
@@ -233,12 +233,12 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         drawLine(poseStack, buffers, centerX - 0.09F, centerY, centerX, centerY - 0.09F, z + 0.003F, cyan);
         drawLine(poseStack, buffers, centerX, centerY - 0.09F, centerX + 0.09F, centerY, z + 0.003F, cyan);
 
-        double speed = Math.sqrt(animation.localVelocityX * be.getLocalVelocityX()
-                + animation.localVelocityY * be.getLocalVelocityY()
-                + animation.localVelocityZ * be.getLocalVelocityZ());
+        double speed = Math.sqrt(animation.localVelocityX * animation.localVelocityX
+                + animation.localVelocityY * animation.localVelocityY
+                + animation.localVelocityZ * animation.localVelocityZ);
         if (speed > 0.05D) {
-            float markerX = (float) (Math.max(-1.0D, Math.min(1.0D, be.getLocalVelocityX() / speed)) * 0.76D);
-            float markerY = (float) (-Math.max(-1.0D, Math.min(1.0D, be.getLocalVelocityY() / speed)) * 0.76D);
+            float markerX = (float) (Math.max(-1.0D, Math.min(1.0D, animation.localVelocityX / speed)) * 0.76D);
+            float markerY = (float) (-Math.max(-1.0D, Math.min(1.0D, animation.localVelocityY / speed)) * 0.76D);
             float mx = centerX + markerX;
             float my = centerY + markerY;
             drawLine(poseStack, buffers, centerX, centerY, mx, my, z + 0.005F, amber);
