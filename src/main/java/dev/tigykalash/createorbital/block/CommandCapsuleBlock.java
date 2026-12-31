@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -30,15 +31,16 @@ import org.jetbrains.annotations.Nullable;
 /** Controller/core block for the 3x3x3 Orbital command capsule. */
 public final class CommandCapsuleBlock extends Block implements EntityBlock {
     public static final DirectionProperty FACING = DirectionProperty.create("facing", Direction.Plane.HORIZONTAL);
+    public static final BooleanProperty HATCH_OPEN = BooleanProperty.create("hatch_open");
 
     public CommandCapsuleBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(HATCH_OPEN, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING);
+        builder.add(FACING, HATCH_OPEN);
     }
 
     @Override
@@ -138,6 +140,17 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
                                             Player player, BlockHitResult hit) {
         if (!level.isClientSide) {
             if (level.getBlockEntity(pos) instanceof CommandCapsuleBlockEntity capsule) {
+                // The seat cushion is part of the controller's model cell, not
+                // helper part 13. Right-clicking the controller therefore seats
+                // the player; Shift-right-click keeps the diagnostic readout.
+                if (!player.isShiftKeyDown()) {
+                    if (!capsule.isHatchOpen()) {
+                        player.displayClientMessage(Component.literal("Сначала откройте задний люк кабины"), true);
+                    } else {
+                        CommandCapsulePartBlock.sitInCapsule(level, pos, state.getValue(FACING), player);
+                    }
+                    return InteractionResult.CONSUME;
+                }
                 String avionics = capsule.isAvionicsPowered() ? "ON" : "OFF";
                 String vehicle = capsule.getVehicleId() == null ? "not assigned" : capsule.getVehicleId().toString();
                 if (capsule.isTelemetryLinked()) {
@@ -157,8 +170,14 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        boolean hatchOpen = level.getBlockEntity(pos) instanceof CommandCapsuleBlockEntity capsule && capsule.isHatchOpen();
-        return CommandCapsuleShapeData.shape(CommandCapsuleLayout.CORE_PART, state.getValue(FACING), hatchOpen);
+        return CommandCapsuleShapeData.shape(CommandCapsuleLayout.CORE_PART,
+                state.getValue(FACING), state.getValue(HATCH_OPEN));
+    }
+
+    @Override
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return CommandCapsuleShapeData.shape(CommandCapsuleLayout.CORE_PART,
+                state.getValue(FACING), state.getValue(HATCH_OPEN));
     }
 
     @Override
