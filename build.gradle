@@ -139,6 +139,38 @@ tasks.register('verifyCompatibilityArtifacts', VerifyCompatibilityArtifacts) {
     artifacts.from(configurations.compatibilityCheck)
 }
 
+// Retain the original generated blockstates/models/part meshes and item model.
+// The new whole-capsule renderer replaces only the in-world visual draw; the
+// original resources still supply valid blockstate variants and inventory icons.
+def capsuleAssetBundleBase64 = layout.projectDirectory.file('src/model-assets/orbital_command_capsule_runtime.tar.gz.b64')
+def capsuleAssetArchive = layout.buildDirectory.file('generated/capsule-assets/orbital-command-capsule.tar.gz')
+def capsuleAssetOutput = layout.buildDirectory.dir('generated/resources/commandCapsule')
+
+tasks.register('decodeCommandCapsuleAssets') {
+    inputs.file(capsuleAssetBundleBase64)
+    outputs.file(capsuleAssetArchive)
+    doLast {
+        def encoded = capsuleAssetBundleBase64.asFile.getText('UTF-8').replaceAll(/\\s+/, '')
+        def archive = capsuleAssetArchive.get().asFile
+        archive.parentFile.mkdirs()
+        archive.bytes = java.util.Base64.decoder.decode(encoded)
+    }
+}
+
+tasks.register('extractCommandCapsuleAssets', Copy) {
+    dependsOn tasks.named('decodeCommandCapsuleAssets')
+    from { tarTree(resources.gzip(capsuleAssetArchive.get().asFile)) }
+    into capsuleAssetOutput
+}
+
+sourceSets.main.resources.srcDir(capsuleAssetOutput)
+tasks.named('processResources').configure {
+    dependsOn tasks.named('extractCommandCapsuleAssets')
+}
+tasks.named('sourcesJar').configure {
+    dependsOn tasks.named('extractCommandCapsuleAssets')
+}
+
 // The 3x3x3 Blockbench mesh is stored compressed in Git. At build time, unpack
 // the model JSON and its four embedded PNG atlases into normal Minecraft assets.
 def capsuleMeshBundleParts = fileTree(layout.projectDirectory.dir('src/model-assets')) {
