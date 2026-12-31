@@ -16,7 +16,7 @@ public final class OrbitalCreativeTabs {
 
     public static final Supplier<CreativeModeTab> ORBITAL = TABS.register("orbital",
             () -> CreativeModeTab.builder()
-                    .title(Component.translatable("itemGroup.create_orbital.orbital"))
+                    .title(Component.literal("Create: Orbital"))
                     .icon(() -> OrbitalBlocks.COMMAND_CAPSULE_ITEM.get().getDefaultInstance())
                     .displayItems((parameters, output) ->
                             output.accept(OrbitalBlocks.COMMAND_CAPSULE_ITEM.get()))
