@@ -31,6 +31,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     private boolean telemetryLinked;
     private double altitude, worldX, worldZ, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed;
+    private double localVelocityX, localVelocityY, localVelocityZ;
     private int telemetryTicks;
 
     public CommandCapsuleBlockEntity(BlockPos pos, BlockState state) {
@@ -80,6 +81,9 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     public double getYaw() { return yaw; }
     public double getRoll() { return roll; }
     public double getAngularSpeed() { return angularSpeed; }
+    public double getLocalVelocityX() { return localVelocityX; }
+    public double getLocalVelocityY() { return localVelocityY; }
+    public double getLocalVelocityZ() { return localVelocityZ; }
 
     @Override
     public void sable$tick(ServerSubLevel subLevel) {
@@ -90,6 +94,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
                 telemetryLinked = false;
                 altitude = worldX = worldZ = horizontalSpeed = verticalSpeed = totalSpeed = 0;
                 pitch = yaw = roll = angularSpeed = 0;
+                localVelocityX = localVelocityY = localVelocityZ = 0;
                 syncClient();
             }
             return;
@@ -99,6 +104,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         Vector3d angular = handle.getAngularVelocity(new Vector3d());
         Quaterniond orientation = new Quaterniond(subLevel.logicalPose().orientation());
         Vector3d euler = orientation.getEulerAnglesXYZ(new Vector3d());
+        Vector3d localLinear = new Quaterniond(orientation).conjugate().transform(linear, new Vector3d());
         altitude = position.y;
         worldX = position.x;
         worldZ = position.z;
@@ -109,6 +115,9 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         yaw = Math.toDegrees(euler.y);
         roll = Math.toDegrees(euler.z);
         angularSpeed = Math.toDegrees(angular.length());
+        localVelocityX = localLinear.x;
+        localVelocityY = localLinear.y;
+        localVelocityZ = localLinear.z;
         telemetryLinked = true;
         syncClient();
     }
@@ -138,6 +147,9 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("TelemetryYaw", yaw);
         tag.putDouble("TelemetryRoll", roll);
         tag.putDouble("TelemetryAngularSpeed", angularSpeed);
+        tag.putDouble("TelemetryLocalVelocityX", localVelocityX);
+        tag.putDouble("TelemetryLocalVelocityY", localVelocityY);
+        tag.putDouble("TelemetryLocalVelocityZ", localVelocityZ);
     }
 
     @Override
@@ -157,6 +169,9 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         yaw = tag.getDouble("TelemetryYaw");
         roll = tag.getDouble("TelemetryRoll");
         angularSpeed = tag.getDouble("TelemetryAngularSpeed");
+        localVelocityX = tag.getDouble("TelemetryLocalVelocityX");
+        localVelocityY = tag.getDouble("TelemetryLocalVelocityY");
+        localVelocityZ = tag.getDouble("TelemetryLocalVelocityZ");
     }
 
     @Override
