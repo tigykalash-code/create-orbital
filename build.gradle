@@ -167,6 +167,9 @@ sourceSets.main.resources.srcDir(capsuleAssetOutput)
 tasks.named('processResources').configure {
     dependsOn tasks.named('extractCommandCapsuleAssets')
 }
+tasks.named('sourcesJar').configure {
+    dependsOn tasks.named('extractCommandCapsuleAssets')
+}
 
 def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
     def replaceProperties = [
