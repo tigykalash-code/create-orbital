@@ -11,28 +11,21 @@ public final class CommandCapsuleLayout {
     }
 
     public static BlockPos partPosition(BlockPos corePos, int part, Direction facing) {
-        int x = part % 3 - 1;
-        int z = (part / 3) % 3 - 1;
-        int y = part / 9 - 1;
-        BlockPos offset = switch (facing) {
-            case EAST -> new BlockPos(-z, y, x);
-            case SOUTH -> new BlockPos(-x, y, -z);
-            case WEST -> new BlockPos(z, y, -x);
-            default -> new BlockPos(x, y, z);
-        };
-        return corePos.offset(offset);
+        CommandCapsuleCoordinates.Offset offset = CommandCapsuleCoordinates.forPart(part, fromDirection(facing));
+        return corePos.offset(offset.x(), offset.y(), offset.z());
     }
 
     public static BlockPos corePosition(BlockPos partPos, int part, Direction facing) {
-        int x = part % 3 - 1;
-        int z = (part / 3) % 3 - 1;
-        int y = part / 9 - 1;
-        BlockPos offset = switch (facing) {
-            case EAST -> new BlockPos(-z, y, x);
-            case SOUTH -> new BlockPos(-x, y, -z);
-            case WEST -> new BlockPos(z, y, -x);
-            default -> new BlockPos(x, y, z);
+        CommandCapsuleCoordinates.Offset offset = CommandCapsuleCoordinates.forPart(part, fromDirection(facing));
+        return partPos.offset(-offset.x(), -offset.y(), -offset.z());
+    }
+
+    private static CommandCapsuleCoordinates.Facing fromDirection(Direction direction) {
+        return switch (direction) {
+            case EAST -> CommandCapsuleCoordinates.Facing.EAST;
+            case SOUTH -> CommandCapsuleCoordinates.Facing.SOUTH;
+            case WEST -> CommandCapsuleCoordinates.Facing.WEST;
+            default -> CommandCapsuleCoordinates.Facing.NORTH;
         };
-        return partPos.subtract(offset);
     }
 }
