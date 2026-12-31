@@ -124,15 +124,17 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         int amber = 0xFFFFB45C;
         int status = linked ? 0xFF7CFF9B : amber;
 
-        // Left MFD — navigation data.
+        // Left MFD — navigation page. The compact text scale is sized to the
+        // 6.75-unit glass so labels and live values remain inside the bezel.
         drawDisplayText(poseStack, buffers, packedLight, 13.45F, 20.95F,
                 new String[]{
-                        "ORBITAL / NAV",
-                        linked ? fmt("ALT %7.0fm", be.getAltitude()) : "ALT  ---",
-                        linked ? fmt("VSPD %+6.1f", be.getVerticalSpeed()) : "VSPD ---",
-                        linked ? fmt("HSPD %6.1f", be.getHorizontalSpeed()) : "HSPD ---",
-                        linked ? "LINK  ONLINE" : "LINK  NO DATA"
-                }, new int[]{cyan, white, white, white, status}, 0.125F);
+                        "NAV / ORBIT",
+                        linked ? fmt("ALT %6.0fm", be.getAltitude()) : "ALT   ---",
+                        linked ? fmt("VSPD %+6.1f", be.getVerticalSpeed()) : "VSPD  ---",
+                        linked ? fmt("HSPD %6.1f", be.getHorizontalSpeed()) : "HSPD  ---",
+                        linked ? fmt("HDG %03.0f", normaliseHeading(be.getYaw())) : "HDG  ---",
+                        linked ? "LINK ONLINE" : "LINK NO DATA"
+                }, new int[]{cyan, white, white, white, white, status}, 0.095F);
 
         // Centre display — heading readout plus a moving pitch ladder.
         // The ladder rotates with roll and shifts with pitch to form a compact
@@ -146,7 +148,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
             drawArtificialHorizon(poseStack, buffers, be);
         } else {
             drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
-                    new String[]{"ATTITUDE", "NO TELEMETRY", "LINK OFFLINE"},
+                    new String[]{"ATTITUDE", "NO DATA", "LINK OFF"},
                     new int[]{cyan, amber, muted}, 0.11F);
         }
 
@@ -159,7 +161,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                         "POWER  --",
                         "ENGINE --",
                         "STAGE  --"
-                }, new int[]{cyan, muted, muted, muted, muted}, 0.125F);
+                }, new int[]{cyan, muted, muted, muted, muted}, 0.095F);
 
         // Small right-hand gauge panel.
         drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.65F,
