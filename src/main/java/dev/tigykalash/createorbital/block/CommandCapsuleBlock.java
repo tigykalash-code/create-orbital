@@ -96,7 +96,7 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public void playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (!level.isClientSide) {
             Direction facing = state.getValue(FACING);
             for (int part = 0; part < 27; part++) {
@@ -109,7 +109,7 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
                 }
             }
         }
-        super.playerWillDestroy(level, pos, state, player);
+        return super.playerWillDestroy(level, pos, state, player);
     }
 
     @Override

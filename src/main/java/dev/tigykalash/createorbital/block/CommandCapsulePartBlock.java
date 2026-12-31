@@ -43,7 +43,7 @@ public final class CommandCapsulePartBlock extends Block {
     }
 
     @Override
-    public void playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (!level.isClientSide) {
             int clickedPart = state.getValue(PART);
             Direction facing = state.getValue(FACING);
@@ -65,6 +65,6 @@ public final class CommandCapsulePartBlock extends Block {
                 }
             }
         }
-        super.playerWillDestroy(level, pos, state, player);
+        return super.playerWillDestroy(level, pos, state, player);
     }
 }
