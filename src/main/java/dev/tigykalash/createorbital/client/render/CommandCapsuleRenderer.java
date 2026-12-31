@@ -141,52 +141,68 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
             int white = 0xFFE4F7F4;
             int muted = 0xFF6A9997;
             int amber = 0xFFFFB45C;
+            int online = 0xFF7CFF9B;
             String hatch = be.isHatchOpen() ? "HATCH OPEN"
                     : be.isHatchInterlockActive()
-                    ? "LOCK " + be.getHatchInterlockSeconds() + "s"
+                    ? "AIRLOCK LOCK " + be.getHatchInterlockSeconds() + "s"
                     : "HATCH SEALED";
 
-            drawDisplayText(poseStack, buffers, packedLight, 13.45F, 20.95F,
+            // Left MFD — translational flight data. Heading comes from the
+            // capsule forward axis; track is derived independently from velocity.
+            drawDisplayText(poseStack, buffers, packedLight, 13.45F, 21.35F,
                     new String[]{
-                            "FLIGHT / NAV",
+                            "NAV / FLIGHT",
                             linked ? fmt("ALT %.0fm", be.getAltitude()) : "ALT ---",
-                            linked ? fmt("VSPD %+.1f", be.getVerticalSpeed()) : "VSPD ---",
-                            linked ? fmt("HSPD %.1f", be.getHorizontalSpeed()) : "HSPD ---",
+                            linked ? fmt("VSPD %+.1fm/s", be.getVerticalSpeed()) : "VSPD ---",
+                            linked ? fmt("HSPD %.1fm/s", be.getHorizontalSpeed()) : "HSPD ---",
                             linked ? fmt("HDG %03.0f", normaliseHeading(be.getYaw())) : "HDG ---",
+                            linked && be.hasGroundTrack()
+                                    ? fmt("TRK %03.0f", normaliseHeading(be.getGroundTrack())) : "TRK ---",
                             linked ? "LINK ONLINE" : "NO TELEMETRY"
-                    }, new int[]{cyan, white, white, white, white, linked ? 0xFF7CFF9B : amber}, 0.082F);
+                    }, new int[]{cyan, white, white, white, white,
+                            linked && be.hasGroundTrack() ? white : muted,
+                            linked ? online : amber}, 0.071F);
 
-            drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
+            // Centre MFD — attitude angles now use the vehicle's transformed
+            // basis, so bank and heading remain consistent during combined turns.
+            drawDisplayText(poseStack, buffers, packedLight, 21.05F, 21.15F,
                     new String[]{
                             "ATTITUDE",
                             linked ? fmt("PITCH %+.1f", be.getPitch()) : "PITCH ---",
-                            linked ? fmt("YAW   %+.1f", be.getYaw()) : "YAW ---",
                             linked ? fmt("ROLL  %+.1f", be.getRoll()) : "ROLL ---",
+                            linked ? fmt("HDG %03.0f", normaliseHeading(be.getYaw())) : "HDG ---",
+                            linked ? fmt("TURN %.1fdeg/s", be.getAngularSpeed()) : "TURN ---",
                             hatch,
                             linked ? "FLIGHT LINK OK" : "LINK OFF"
-                    }, new int[]{cyan, white, white, white, be.isHatchInterlockActive() ? amber : muted,
-                            linked ? 0xFF7CFF9B : amber}, 0.071F);
+                    }, new int[]{cyan, white, white, white, white,
+                            be.isHatchInterlockActive() ? amber : muted,
+                            linked ? online : amber}, 0.068F);
 
-            drawDisplayText(poseStack, buffers, packedLight, 28.45F, 20.95F,
+            // Right MFD — real subsystem adapters are still pending. These
+            // values intentionally remain unavailable rather than fabricated.
+            drawDisplayText(poseStack, buffers, packedLight, 28.45F, 21.15F,
                     new String[]{
                             "VEHICLE SYSTEMS",
-                            "O2 SYS  --",
-                            "FUEL    --",
-                            "POWER   --",
-                            "ENGINE  --",
-                            hatch
-                    }, new int[]{cyan, muted, muted, muted, muted, be.isHatchInterlockActive() ? amber : white}, 0.076F);
+                            "O2 PRESS  --",
+                            "O2 RES    --",
+                            "FUEL      --",
+                            "POWER     --",
+                            "ENGINE    --",
+                            "STAGE     --"
+                    }, new int[]{cyan, muted, muted, muted, muted, muted, muted}, 0.068F);
 
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.78F,
+            // Compact right-hand digital instruments, sourced from the same
+            // server telemetry snapshot as the MFD pages.
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.95F,
                     new String[]{"ALTITUDE"},
                     new int[]{cyan}, 0.070F);
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 19.72F,
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 19.85F,
                     new String[]{linked ? fmt("%.0fm", be.getAltitude()) : "---"},
                     new int[]{white}, 0.075F);
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.35F,
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.25F,
                     new String[]{"VELOCITY"},
                     new int[]{cyan}, 0.070F);
-            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 17.28F,
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 17.15F,
                     new String[]{linked ? fmt("%.1fm/s", be.getTotalSpeed()) : "---"},
                     new int[]{white}, 0.075F);
         } finally {
