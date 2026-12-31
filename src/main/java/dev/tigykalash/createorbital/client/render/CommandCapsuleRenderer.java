@@ -186,9 +186,14 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
 
             // RIGHT MFD — subsystem overview. Unknown subsystem values remain
             // explicitly offline/unavailable until their real adapters exist.
-            String hatchState = be.isHatchOpen() ? "OPEN"
+            String hatchStatus = be.isHatchOpen() ? "OPEN"
                     : be.isHatchInterlockActive()
-                    ? "LOCK " + be.getHatchInterlockSeconds() + "s" : "SEALED";
+                    ? "CHECK " + be.getHatchInterlockSeconds() + "s" : "SEALED";
+            String hatchPrompt = be.isHatchOpen()
+                    ? "CLICK SIDE PAD: CLOSE"
+                    : be.isHatchInterlockActive() ? "CLICK AGAIN: CANCEL" : "CLICK SIDE PAD: OPEN";
+            int hatchColor = be.isHatchOpen() ? red
+                    : be.isHatchInterlockActive() ? amber : green;
             String[] rightRows = new String[]{
                     "+-- VEHICLE SYS --+",
                     "AVIONICS " + (be.isAvionicsPowered() ? "[ ON ]" : "[ OFF ]"),
@@ -198,14 +203,13 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                     "POWER     [ -- ]",
                     "ENGINE    [ -- ]",
                     "STAGE     [ -- ]",
-                    "AIRLOCK " + hatchState,
-                    "SIDE PANELS: HATCH"
+                    "AIRLOCK: " + hatchStatus,
+                    hatchPrompt
             };
             int[] rightColors = new int[]{cyan,
                     be.isAvionicsPowered() ? green : amber,
                     muted, muted, muted, muted, muted, muted,
-                    be.isHatchOpen() || be.isHatchInterlockActive() ? amber : green,
-                    be.isHatchInterlockActive() && blink ? amber : cyan};
+                    hatchColor, be.isHatchInterlockActive() && blink ? amber : cyan};
             drawDisplayText(poseStack, buffers, packedLight, 28.30F, 22.55F,
                     rightRows, rightColors, 0.055F);
 
