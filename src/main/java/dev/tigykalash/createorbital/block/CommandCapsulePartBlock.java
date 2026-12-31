@@ -96,7 +96,6 @@ public final class CommandCapsulePartBlock extends Block {
             if (seat == null) return;
             seat.moveTo(x, y, z, facing.toYRot(), 0.0F);
             seat.setInvisible(true);
-            seat.setMarker(true);
             seat.setNoGravity(true);
             seat.setInvulnerable(true);
             seat.setSilent(true);

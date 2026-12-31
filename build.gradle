@@ -28,6 +28,7 @@ sourceSets.main.resources {
 
 repositories {
     mavenCentral()
+    maven { url = 'https://maven.ryanhcode.dev/releases' }
 
     // Used only by the Stage 2 artifact-resolution check.
     maven {
@@ -100,6 +101,7 @@ configurations {
 dependencies {
     // Compile against the pinned Sable API; runtime presence is declared in neoforge.mods.toml.
     compileOnly "maven.modrinth:${compat_sable_project_id}:${compat_sable_version_id}"
+    compileOnly "dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}:1.6.0"
 
     // External mods are not runtime dependencies yet. Stage 2 pins their exact
     // published files and verifies that Gradle can resolve them from Modrinth.
