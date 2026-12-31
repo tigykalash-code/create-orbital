@@ -127,7 +127,7 @@ public final class CommandCapsulePartBlock extends Block {
             }
             seat.setInvisible(true);
             seat.setNoGravity(true);
-            seat.setNoPhysics(true);
+            seat.noPhysics = true;
             seat.setInvulnerable(true);
             seat.setSilent(true);
             seat.getPersistentData().putBoolean("create_orbital_capsule_seat", true);
