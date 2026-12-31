@@ -47,6 +47,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
 
     private static volatile CapsuleModel cachedModel;
     private static volatile boolean modelLoadFailed;
+    private static volatile boolean instrumentRenderWarningLogged;
     private static final Map<CommandCapsuleBlockEntity, InstrumentAnimation> INSTRUMENT_ANIMATION = new WeakHashMap<>();
 
     public CommandCapsuleRenderer(BlockEntityRendererProvider.Context context) {
@@ -107,12 +108,90 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
             poseStack.popPose();
         }
 
-        // Dev.71 crash-isolation fallback:
-        // Keep the Blockbench cabin mesh active, but skip all client-side MFD,
-        // NavBall and analogue overlay drawing until the affected profile has
-        // been validated. This also avoids submitting custom line/font render
-        // types from the capsule BER while isolating the startup/world crash.
+        // Restore the cockpit instruments using text-only rendering first.
+        // The previous experimental pass submitted custom line render types
+        // from the BER; this safe pass uses the normal Font buffer path only.
+        try {
+            renderStableInstrumentReadouts(blockEntity, poseStack, buffers, packedLight);
+        } catch (RuntimeException exception) {
+            if (!instrumentRenderWarningLogged) {
+                instrumentRenderWarningLogged = true;
+                CreateOrbital.LOGGER.warn("Unable to draw command capsule instrument readouts; keeping the cabin mesh active.", exception);
+            }
+        }
         poseStack.popPose();
+    }
+
+    /**
+     * Crash-safe first restoration pass for the cockpit sensors.
+     * It deliberately avoids RenderType.lines() and custom vertex formats.
+     */
+    private static void renderStableInstrumentReadouts(CommandCapsuleBlockEntity be,
+                                                        PoseStack poseStack,
+                                                        MultiBufferSource buffers,
+                                                        int packedLight) {
+        poseStack.pushPose();
+        try {
+            poseStack.translate(24.0D, 18.25D, 14.775D);
+            poseStack.mulPose(Axis.XP.rotationDegrees(-22.5F));
+            poseStack.translate(-24.0D, -18.25D, -14.775D);
+
+            boolean linked = be.isTelemetryLinked();
+            int cyan = 0xFF62E6E0;
+            int white = 0xFFE4F7F4;
+            int muted = 0xFF6A9997;
+            int amber = 0xFFFFB45C;
+            String hatch = be.isHatchOpen() ? "HATCH OPEN"
+                    : be.isHatchInterlockActive()
+                    ? "LOCK " + be.getHatchInterlockSeconds() + "s"
+                    : "HATCH SEALED";
+
+            drawDisplayText(poseStack, buffers, packedLight, 13.45F, 20.95F,
+                    new String[]{
+                            "FLIGHT / NAV",
+                            linked ? fmt("ALT %.0fm", be.getAltitude()) : "ALT ---",
+                            linked ? fmt("VSPD %+.1f", be.getVerticalSpeed()) : "VSPD ---",
+                            linked ? fmt("HSPD %.1f", be.getHorizontalSpeed()) : "HSPD ---",
+                            linked ? fmt("HDG %03.0f", normaliseHeading(be.getYaw())) : "HDG ---",
+                            linked ? "LINK ONLINE" : "NO TELEMETRY"
+                    }, new int[]{cyan, white, white, white, white, linked ? 0xFF7CFF9B : amber}, 0.082F);
+
+            drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
+                    new String[]{
+                            "ATTITUDE",
+                            linked ? fmt("PITCH %+.1f", be.getPitch()) : "PITCH ---",
+                            linked ? fmt("YAW   %+.1f", be.getYaw()) : "YAW ---",
+                            linked ? fmt("ROLL  %+.1f", be.getRoll()) : "ROLL ---",
+                            hatch,
+                            linked ? "FLIGHT LINK OK" : "LINK OFF"
+                    }, new int[]{cyan, white, white, white, be.isHatchInterlockActive() ? amber : muted,
+                            linked ? 0xFF7CFF9B : amber}, 0.071F);
+
+            drawDisplayText(poseStack, buffers, packedLight, 28.45F, 20.95F,
+                    new String[]{
+                            "VEHICLE SYSTEMS",
+                            "O2 SYS  --",
+                            "FUEL    --",
+                            "POWER   --",
+                            "ENGINE  --",
+                            hatch
+                    }, new int[]{cyan, muted, muted, muted, muted, be.isHatchInterlockActive() ? amber : white}, 0.076F);
+
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.78F,
+                    new String[]{"ALTITUDE"},
+                    new int[]{cyan}, 0.070F);
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 19.72F,
+                    new String[]{linked ? fmt("%.0fm", be.getAltitude()) : "---"},
+                    new int[]{white}, 0.075F);
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.35F,
+                    new String[]{"VELOCITY"},
+                    new int[]{cyan}, 0.070F);
+            drawDisplayText(poseStack, buffers, packedLight, 35.55F, 17.28F,
+                    new String[]{linked ? fmt("%.1fm/s", be.getTotalSpeed()) : "---"},
+                    new int[]{white}, 0.075F);
+        } finally {
+            poseStack.popPose();
+        }
     }
 
     private static void renderInstrumentOverlays(CommandCapsuleBlockEntity be, PoseStack poseStack,
@@ -324,16 +403,19 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
     private static void drawDisplayText(PoseStack poseStack, MultiBufferSource buffers, int packedLight,
                                         float x, float topY, String[] rows, int[] colors, float scale) {
         poseStack.pushPose();
-        // A slight forward offset avoids z-fighting with the screen glass.
-        poseStack.translate(x, topY, 19.235D);
-        poseStack.scale(scale, -scale, scale);
-        net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
-        for (int i = 0; i < rows.length; i++) {
-            font.drawInBatch(rows[i], 0.0F, i * 10.0F, colors[i],
-                    false, poseStack.last().pose(), buffers,
-                    net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0, 0x00F000F0);
+        try {
+            // A slight forward offset avoids z-fighting with the screen glass.
+            poseStack.translate(x, topY, 19.235D);
+            poseStack.scale(scale, -scale, scale);
+            net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+            for (int i = 0; i < rows.length; i++) {
+                font.drawInBatch(rows[i], 0.0F, i * 10.0F, colors[i],
+                        false, poseStack.last().pose(), buffers,
+                        net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0, 0x00F000F0);
+            }
+        } finally {
+            poseStack.popPose();
         }
-        poseStack.popPose();
     }
 
     @Override
