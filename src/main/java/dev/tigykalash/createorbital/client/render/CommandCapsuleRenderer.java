@@ -64,8 +64,8 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         };
 
         poseStack.pushPose();
-        // The controller occupies the middle cell of the 3x3x3 model.
-        poseStack.translate(-1.0D, -1.0D, -1.0D);
+        // The controller occupies the bottom-centre cell of the 3x3x3 model.
+        poseStack.translate(-1.0D, 0.0D, -1.0D);
         poseStack.translate(1.5D, 1.5D, 1.5D);
         poseStack.mulPose(Axis.YP.rotationDegrees(yaw));
         poseStack.translate(-1.5D, -1.5D, -1.5D);

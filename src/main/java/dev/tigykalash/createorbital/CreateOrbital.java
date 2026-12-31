@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import dev.tigykalash.createorbital.compat.IntegrationStatus;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
+import dev.tigykalash.createorbital.registry.OrbitalCreativeTabs;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintCommands;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintEditCommands;
 import net.neoforged.bus.api.IEventBus;
@@ -20,6 +21,7 @@ public final class CreateOrbital {
         LOGGER.info("Create: Orbital bootstrap initialized.");
         IntegrationStatus.logDetectedMods(LOGGER);
         OrbitalBlocks.register(modEventBus);
+        OrbitalCreativeTabs.register(modEventBus);
         OrbitalBlockEntities.register(modEventBus);
         VehicleBlueprintCommands.register();
         VehicleBlueprintEditCommands.register();

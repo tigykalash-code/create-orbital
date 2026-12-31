@@ -1,0 +1,30 @@
+package dev.tigykalash.createorbital.registry;
+
+import dev.tigykalash.createorbital.CreateOrbital;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.function.Supplier;
+
+/** Dedicated creative inventory tab for Create: Orbital components. */
+public final class OrbitalCreativeTabs {
+    private static final DeferredRegister<CreativeModeTab> TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, CreateOrbital.MOD_ID);
+
+    public static final Supplier<CreativeModeTab> ORBITAL = TABS.register("orbital",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.create_orbital.orbital"))
+                    .icon(() -> OrbitalBlocks.COMMAND_CAPSULE_ITEM.get().getDefaultInstance())
+                    .displayItems((parameters, output) ->
+                            output.accept(OrbitalBlocks.COMMAND_CAPSULE_ITEM.get()))
+                    .build());
+
+    private OrbitalCreativeTabs() { }
+
+    public static void register(IEventBus modEventBus) {
+        TABS.register(modEventBus);
+    }
+}
