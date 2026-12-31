@@ -79,17 +79,21 @@ public final class CommandCapsulePartBlock extends Block {
             capsule.requestHatchToggle(player);
             return InteractionResult.CONSUME;
         }
-        if (part >= 12 && part <= 14 && player.isShiftKeyDown()) {
-            // Internal side panels around the pilot seat double as reachable
-            // hatch controls. This provides a closing control after the pilot
-            // has entered, without making the outer hatch block reachable.
+        if (part == 12 || part == 14) {
+            // Left and right inner wall panels are directly reachable from
+            // the cockpit and operate the hatch with an ordinary right-click.
+            // This also works while the player is seated (Shift is not needed).
             capsule.requestHatchToggle(player);
             return InteractionResult.CONSUME;
         }
         if (part == 13) {
-            // Normal click remains dedicated to the seat. Shift-click on the
-            // nearby inner panels operates the pressure hatch from inside.
-            sitInCapsule(level, corePos, state.getValue(FACING), player);
+            // The centre panel is the seat: normal click sits down, while
+            // Shift-click offers a second internal hatch-control target.
+            if (player.isShiftKeyDown()) {
+                capsule.requestHatchToggle(player);
+            } else {
+                sitInCapsule(level, corePos, state.getValue(FACING), player);
+            }
             return InteractionResult.CONSUME;
         }
         return InteractionResult.PASS;
