@@ -72,11 +72,12 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         poseStack.scale(1.0F / 16.0F, 1.0F / 16.0F, 1.0F / 16.0F);
 
         for (Element element : model.elements()) {
-            if (blockEntity.isHatchOpen() && element.name().equals("Aft pressure wall")) continue;
+            if (blockEntity.isHatchOpen() && (element.name().equals("Aft pressure wall")
+                    || element.name().equals("Aft hatch outer frame"))) continue;
             poseStack.pushPose();
             if (blockEntity.isHatchOpen() && (element.name().equals("Aft hatch inset") || element.name().equals("Aft hatch handle"))) {
                 poseStack.translate(24.0D, 29.0D, 47.0D);
-                poseStack.mulPose(Axis.XP.rotationDegrees(-92.0F));
+                poseStack.mulPose(Axis.XP.rotationDegrees(-115.0F));
                 poseStack.translate(-24.0D, -29.0D, -47.0D);
             }
             double[] pivot = element.origin();
