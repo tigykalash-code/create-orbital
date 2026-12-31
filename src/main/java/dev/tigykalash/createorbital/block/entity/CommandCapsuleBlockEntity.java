@@ -32,7 +32,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     private boolean avionicsPowered;
     private boolean hatchOpen;
     private boolean telemetryLinked;
-    private int hatchInterlockTicks;
+    private long hatchUnlockAtGameTime = -1L;
+    private int lastInterlockDisplaySecond = -1;
     private static final int HATCH_INTERLOCK_DURATION_TICKS = 60;
     private double altitude, worldX, worldZ, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed;
@@ -50,8 +51,17 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     public boolean isAvionicsPowered() { return avionicsPowered; }
     public void setAvionicsPowered(boolean value) { avionicsPowered = value; setChanged(); }
     public boolean isHatchOpen() { return hatchOpen; }
-    public boolean isHatchInterlockActive() { return hatchInterlockTicks > 0; }
-    public int getHatchInterlockSeconds() { return (hatchInterlockTicks + 19) / 20; }
+    public boolean isHatchInterlockActive() {
+        Level level = getLevel();
+        return hatchUnlockAtGameTime > 0L && level != null
+                && level.getGameTime() < hatchUnlockAtGameTime;
+    }
+    public int getHatchInterlockSeconds() {
+        Level level = getLevel();
+        if (level == null || hatchUnlockAtGameTime <= 0L) return 0;
+        long remaining = Math.max(0L, hatchUnlockAtGameTime - level.getGameTime());
+        return (int) ((remaining + 19L) / 20L);
+    }
 
     /**
      * Starts a short safety interlock before opening the pressure hatch.
@@ -65,39 +75,55 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
             return;
         }
 
-        if (hatchInterlockTicks > 0) {
-            hatchInterlockTicks = 0;
+        if (isHatchInterlockActive()) {
+            hatchUnlockAtGameTime = -1L;
+            lastInterlockDisplaySecond = -1;
             syncClient();
             player.displayClientMessage(Component.literal(
                     "Цикл открытия отменён. Люк остаётся закрытым."), true);
             return;
         }
 
-        hatchInterlockTicks = HATCH_INTERLOCK_DURATION_TICKS;
+        Level level = getLevel();
+        hatchUnlockAtGameTime = (level == null ? 0L : level.getGameTime())
+                + HATCH_INTERLOCK_DURATION_TICKS;
+        lastInterlockDisplaySecond = -1;
         syncClient();
         player.displayClientMessage(Component.literal(
                 "Предохранитель активирован: проверка давления и разблокировка. 3 секунды."), true);
     }
 
-    /** Called by the controller block ticker on the logical server. */
+    /** Called by both the normal block ticker and Sable's sublevel actor. */
     public void tick() {
-        Level level = getLevel();
-        if (level == null || level.isClientSide || hatchInterlockTicks <= 0) return;
+        tickHatchInterlock();
+    }
 
-        hatchInterlockTicks--;
-        if (hatchInterlockTicks == 0) {
+    private void tickHatchInterlock() {
+        Level level = getLevel();
+        if (level == null || level.isClientSide || hatchUnlockAtGameTime <= 0L) return;
+
+        long remaining = hatchUnlockAtGameTime - level.getGameTime();
+        if (remaining <= 0L) {
+            hatchUnlockAtGameTime = -1L;
+            lastInterlockDisplaySecond = -1;
             applyHatchState(true);
             level.getEntitiesOfClass(Player.class, new AABB(worldPosition).inflate(6.0D))
                     .forEach(player -> player.displayClientMessage(Component.literal(
-                            "Проверка завершена. Люк разблокирован; давление выровнено."), true));
-        } else if (hatchInterlockTicks % 20 == 0) {
+                            "Проверка завершена. Давление выровнено, люк разблокирован."), true));
+            return;
+        }
+
+        int seconds = (int) ((remaining + 19L) / 20L);
+        if (seconds != lastInterlockDisplaySecond) {
+            lastInterlockDisplaySecond = seconds;
             syncClient();
         }
     }
 
     private void applyHatchState(boolean open) {
         hatchOpen = open;
-        hatchInterlockTicks = 0;
+        hatchUnlockAtGameTime = -1L;
+        lastInterlockDisplaySecond = -1;
         Level level = getLevel();
         if (level != null && !level.isClientSide) {
             BlockState coreState = level.getBlockState(worldPosition);
@@ -141,6 +167,10 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
 
     @Override
     public void sable$tick(ServerSubLevel subLevel) {
+        // The ordinary BlockEntity ticker may not run while the capsule is
+        // inside a Sable sublevel. Use the same absolute world-time deadline
+        // here; duplicate ticker calls cannot shorten the interlock.
+        tickHatchInterlock();
         if (++telemetryTicks % 2 != 0) return;
 
         RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
@@ -242,7 +272,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         if (vehicleId != null) tag.putUUID("VehicleId", vehicleId);
         tag.putBoolean("AvionicsPowered", avionicsPowered);
         tag.putBoolean("HatchOpen", hatchOpen);
-        tag.putInt("HatchInterlockTicks", hatchInterlockTicks);
+        tag.putLong("HatchUnlockAtGameTime", hatchUnlockAtGameTime);
         tag.putBoolean("TelemetryLinked", telemetryLinked);
         tag.putDouble("TelemetryAltitude", altitude);
         tag.putDouble("TelemetryX", worldX);
@@ -267,7 +297,9 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         vehicleId = tag.hasUUID("VehicleId") ? tag.getUUID("VehicleId") : null;
         avionicsPowered = tag.getBoolean("AvionicsPowered");
         hatchOpen = tag.getBoolean("HatchOpen");
-        hatchInterlockTicks = tag.getInt("HatchInterlockTicks");
+        hatchUnlockAtGameTime = tag.contains("HatchUnlockAtGameTime")
+                ? tag.getLong("HatchUnlockAtGameTime") : -1L;
+        lastInterlockDisplaySecond = -1;
         telemetryLinked = tag.getBoolean("TelemetryLinked");
         altitude = tag.getDouble("TelemetryAltitude");
         worldX = tag.getDouble("TelemetryX");
