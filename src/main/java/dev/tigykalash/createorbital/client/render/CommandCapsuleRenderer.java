@@ -103,6 +103,91 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
             }
             poseStack.popPose();
         }
+
+        // The three displays are separate overlays on the actual Blockbench
+        // instrument meshes. Values come from the server-synchronised BE snapshot.
+        renderInstrumentOverlays(blockEntity, poseStack, buffers, packedLight);
+        poseStack.popPose();
+    }
+
+    private static void renderInstrumentOverlays(CommandCapsuleBlockEntity be, PoseStack poseStack,
+                                                  MultiBufferSource buffers, int packedLight) {
+        poseStack.pushPose();
+        poseStack.translate(24.0D, 18.25D, 14.775D);
+        poseStack.mulPose(Axis.XP.rotationDegrees(-22.5F));
+        poseStack.translate(-24.0D, -18.25D, -14.775D);
+
+        boolean linked = be.isTelemetryLinked();
+        int cyan = 0xFF62E6E0;
+        int white = 0xFFE4F7F4;
+        int muted = 0xFF6A9997;
+        int amber = 0xFFFFB45C;
+        int status = linked ? 0xFF7CFF9B : amber;
+
+        // Left MFD — navigation data.
+        drawDisplayText(poseStack, buffers, packedLight, 13.45F, 20.95F,
+                new String[]{
+                        "ORBITAL / NAV",
+                        linked ? fmt("ALT %7.0fm", be.getAltitude()) : "ALT  ---",
+                        linked ? fmt("VSPD %+6.1f", be.getVerticalSpeed()) : "VSPD ---",
+                        linked ? fmt("HSPD %6.1f", be.getHorizontalSpeed()) : "HSPD ---",
+                        linked ? "LINK  ONLINE" : "LINK  NO DATA"
+                }, new int[]{cyan, white, white, white, status}, 0.125F);
+
+        // Centre display — a compact attitude / artificial-horizon readout.
+        drawDisplayText(poseStack, buffers, packedLight, 20.95F, 20.95F,
+                new String[]{
+                        "ATTITUDE",
+                        linked ? fmt("P %+.1f", be.getPitch()) : "P  ---",
+                        linked ? fmt("Y %03.0f", normaliseHeading(be.getYaw())) : "Y  ---",
+                        linked ? fmt("R %+.1f", be.getRoll()) : "R  ---",
+                        linked ? "STABLE LINK" : "NO LINK"
+                }, new int[]{cyan, white, white, white, status}, 0.125F);
+
+        // Right MFD — subsystem page. Values stay unavailable until a real
+        // Create/FE/engine adapter exists; never display invented fuel data.
+        drawDisplayText(poseStack, buffers, packedLight, 28.45F, 20.95F,
+                new String[]{
+                        "VEHICLE SYS",
+                        "FUEL   --",
+                        "POWER  --",
+                        "ENGINE --",
+                        "STAGE  --"
+                }, new int[]{cyan, muted, muted, muted, muted}, 0.125F);
+
+        // Small right-hand gauge panel.
+        drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.65F,
+                new String[]{
+                        "ALT",
+                        linked ? fmt("%4.0f", be.getAltitude()) : "---",
+                        "SPD",
+                        linked ? fmt("%4.0f", be.getTotalSpeed()) : "---"
+                }, new int[]{cyan, white, cyan, white}, 0.105F);
+
+        poseStack.popPose();
+    }
+
+    private static String fmt(String pattern, double value) {
+        return String.format(java.util.Locale.ROOT, pattern, value);
+    }
+
+    private static double normaliseHeading(double heading) {
+        double result = heading % 360.0D;
+        return result < 0.0D ? result + 360.0D : result;
+    }
+
+    private static void drawDisplayText(PoseStack poseStack, MultiBufferSource buffers, int packedLight,
+                                        float x, float topY, String[] rows, int[] colors, float scale) {
+        poseStack.pushPose();
+        // A slight forward offset avoids z-fighting with the screen glass.
+        poseStack.translate(x, topY, 19.235D);
+        poseStack.scale(scale, -scale, scale);
+        net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+        for (int i = 0; i < rows.length; i++) {
+            font.drawInBatch(rows[i], 0.0F, i * 10.0F, colors[i],
+                    false, poseStack.last().pose(), buffers,
+                    net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0, 0x00F000F0);
+        }
         poseStack.popPose();
     }
 
