@@ -486,10 +486,6 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         drawCircle(poseStack, buffers, cx, cy, z + 0.005F, 0.045F, needleColor, 12);
     }
 
-    private static double clamp01(double value) {
-        return Math.max(0.0D, Math.min(1.0D, value));
-    }
-
     private static void drawCircle(PoseStack poseStack, MultiBufferSource buffers,
                                    float cx, float cy, float z, float radius, int color, int segments) {
         for (int i = 0; i < segments; i++) {
