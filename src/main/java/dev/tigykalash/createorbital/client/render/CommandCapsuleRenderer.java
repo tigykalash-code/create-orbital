@@ -73,6 +73,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
 
         for (Element element : model.elements()) {
             if (blockEntity.isHatchOpen() && (element.name().equals("Aft pressure wall")
+                    || element.name().equals("Aft inner equipment bulkhead")
                     || element.name().equals("Aft hatch outer frame"))) continue;
             poseStack.pushPose();
             if (blockEntity.isHatchOpen() && (element.name().equals("Aft hatch inset") || element.name().equals("Aft hatch handle"))) {
