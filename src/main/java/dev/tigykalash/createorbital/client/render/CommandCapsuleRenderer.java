@@ -72,7 +72,13 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         poseStack.scale(1.0F / 16.0F, 1.0F / 16.0F, 1.0F / 16.0F);
 
         for (Element element : model.elements()) {
+            if (blockEntity.isHatchOpen() && element.name().equals("Aft pressure wall")) continue;
             poseStack.pushPose();
+            if (blockEntity.isHatchOpen() && (element.name().equals("Aft hatch inset") || element.name().equals("Aft hatch handle"))) {
+                poseStack.translate(24.0D, 29.0D, 47.0D);
+                poseStack.mulPose(Axis.XP.rotationDegrees(-92.0F));
+                poseStack.translate(-24.0D, -29.0D, -47.0D);
+            }
             double[] pivot = element.origin();
             poseStack.translate(pivot[0], pivot[1], pivot[2]);
             poseStack.mulPose(Axis.ZP.rotationDegrees((float) element.rotation()[2]));
@@ -148,7 +154,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                                     sourceFace.get("texture").getAsInt(),
                                     sourceFace.has("rotation") ? sourceFace.get("rotation").getAsInt() : 0));
                         }
-                        elements.add(new Element(from, to, origin, rotation, faces));
+                        elements.add(new Element(source.has("name") ? source.get("name").getAsString() : "", from, to, origin, rotation, faces));
                     }
                     cachedModel = new CapsuleModel(elements);
                 }
@@ -231,6 +237,6 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
     }
 
     private record CapsuleModel(List<Element> elements) { }
-    private record Element(double[] from, double[] to, double[] origin, double[] rotation, List<Face> faces) { }
+    private record Element(String name, double[] from, double[] to, double[] origin, double[] rotation, List<Face> faces) { }
     private record Face(String direction, double u0, double v0, double u1, double v1, int texture, int rotation) { }
 }

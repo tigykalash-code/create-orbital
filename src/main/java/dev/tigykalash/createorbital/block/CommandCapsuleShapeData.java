@@ -131,11 +131,13 @@ final class CommandCapsuleShapeData {
         {23.568, 11.000, 21.065, 24.432, 16.600, 22.085},
         {23.424, 16.200, 20.725, 24.576, 17.800, 22.425}
     };
-    private static final VoxelShape[][] CACHE = new VoxelShape[4][27];
+    private static final VoxelShape[][][] CACHE = new VoxelShape[4][2][27];
 
     private CommandCapsuleShapeData() { }
 
-    static VoxelShape shape(int part, Direction facing) {
+    static VoxelShape shape(int part, Direction facing) { return shape(part, facing, false); }
+
+    static VoxelShape shape(int part, Direction facing, boolean hatchOpen) {
         int directionIndex = switch (facing) {
             case NORTH -> 0;
             case EAST -> 1;
@@ -143,7 +145,8 @@ final class CommandCapsuleShapeData {
             case WEST -> 3;
             default -> 0;
         };
-        VoxelShape cached = CACHE[directionIndex][part];
+        int hatchIndex = hatchOpen ? 1 : 0;
+        VoxelShape cached = CACHE[directionIndex][hatchIndex][part];
         if (cached != null) return cached;
 
         int cellX = part % 3;
@@ -153,7 +156,9 @@ final class CommandCapsuleShapeData {
         double oy = cellY * 16.0;
         double oz = cellZ * 16.0;
         List<VoxelShape> pieces = new ArrayList<>();
-        for (double[] box : BOXES) {
+        for (int boxIndex = 0; boxIndex < BOXES.length; boxIndex++) {
+            if (hatchOpen && (boxIndex == 24 || boxIndex == 87 || boxIndex == 88 || boxIndex == 89)) continue;
+            double[] box = BOXES[boxIndex];
             double minX = Math.max(box[0], ox);
             double minY = Math.max(box[1], oy);
             double minZ = Math.max(box[2], oz);
@@ -179,7 +184,7 @@ final class CommandCapsuleShapeData {
         }
         VoxelShape shape = pieces.isEmpty() ? Shapes.empty()
                 : Shapes.or(Shapes.empty(), pieces.toArray(VoxelShape[]::new));
-        CACHE[directionIndex][part] = shape;
+        CACHE[directionIndex][hatchIndex][part] = shape;
         return shape;
     }
 }

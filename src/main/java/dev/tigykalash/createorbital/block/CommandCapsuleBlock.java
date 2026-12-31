@@ -7,6 +7,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -96,6 +98,9 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (!level.isClientSide) {
+            level.getEntitiesOfClass(ArmorStand.class, new AABB(pos).inflate(2.0D),
+                    stand -> stand.getPersistentData().getBoolean("create_orbital_capsule_seat"))
+                    .forEach(ArmorStand::discard);
             Direction facing = state.getValue(FACING);
             for (int part = 0; part < 27; part++) {
                 if (part == CommandCapsuleLayout.CORE_PART) continue;
@@ -135,8 +140,14 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
             if (level.getBlockEntity(pos) instanceof CommandCapsuleBlockEntity capsule) {
                 String avionics = capsule.isAvionicsPowered() ? "ON" : "OFF";
                 String vehicle = capsule.getVehicleId() == null ? "not assigned" : capsule.getVehicleId().toString();
-                player.displayClientMessage(Component.translatable(
-                        "message.create_orbital.capsule_status", avionics, vehicle), true);
+                if (capsule.isTelemetryLinked()) {
+                    player.displayClientMessage(Component.literal(String.format(java.util.Locale.ROOT,
+                            "AVIONICS %s | ALT %.1f | SPD %.2f m/s | V/S %.2f m/s | P %.1f° Y %.1f° R %.1f°",
+                            avionics, capsule.getAltitude(), capsule.getTotalSpeed(), capsule.getVerticalSpeed(),
+                            capsule.getPitch(), capsule.getYaw(), capsule.getRoll())), true);
+                } else {
+                    player.displayClientMessage(Component.literal("AVIONICS " + avionics + " | NO LINK | Vehicle: " + vehicle), true);
+                }
             } else {
                 player.displayClientMessage(Component.translatable("message.create_orbital.capsule_damaged"), true);
             }
@@ -146,7 +157,8 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return CommandCapsuleShapeData.shape(CommandCapsuleLayout.CORE_PART, state.getValue(FACING));
+        boolean hatchOpen = level.getBlockEntity(pos) instanceof CommandCapsuleBlockEntity capsule && capsule.isHatchOpen();
+        return CommandCapsuleShapeData.shape(CommandCapsuleLayout.CORE_PART, state.getValue(FACING), hatchOpen);
     }
 
     @Override

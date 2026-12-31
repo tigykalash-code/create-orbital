@@ -98,6 +98,9 @@ configurations {
 }
 
 dependencies {
+    // Compile against the pinned Sable API; runtime presence is declared in neoforge.mods.toml.
+    compileOnly "maven.modrinth:${compat_sable_project_id}:${compat_sable_version_id}"
+
     // External mods are not runtime dependencies yet. Stage 2 pins their exact
     // published files and verifies that Gradle can resolve them from Modrinth.
     compatibilityCheck "maven.modrinth:${compat_create_project_id}:${compat_create_version_id}"
