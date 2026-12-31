@@ -194,21 +194,30 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                     : be.isHatchInterlockActive() ? "CLICK AGAIN: CANCEL" : "CLICK SIDE PAD: OPEN";
             int hatchColor = be.isHatchOpen() ? red
                     : be.isHatchInterlockActive() ? amber : green;
+            int oxygenColor = be.getOxygenReserve() <= 5.0D ? red
+                    : be.getOxygenReserve() <= 20.0D ? amber : green;
+            int pressureColor = be.getCabinPressure() <= 20.0D ? red
+                    : be.getCabinPressure() <= 70.0D ? amber : green;
+            int lifeSupportColor = be.getLifeSupportStatus() == 2 ? red
+                    : be.getLifeSupportStatus() == 1 ? amber : green;
             String[] rightRows = new String[]{
                     "+-- VEHICLE SYS --+",
                     "AVIONICS " + (be.isAvionicsPowered() ? "[ ON ]" : "[ OFF ]"),
-                    "O2 PRESS  [ -- ]",
-                    "O2 RES    [ -- ]",
+                    "O2 RES " + fmt("%5.1f%%", be.getOxygenReserve()),
+                    "CABIN " + fmt("%5.1f kPa", be.getCabinPressure()),
+                    fmt("CREW %02d FLOW %s", be.getLifeSupportOccupants(),
+                            be.isOxygenFlowActive() ? "ON" : "OFF"),
+                    "LIFE: " + be.getLifeSupportStatusLabel(),
                     "FUEL      [ -- ]",
                     "POWER     [ -- ]",
-                    "ENGINE    [ -- ]",
-                    "STAGE     [ -- ]",
                     "AIRLOCK: " + hatchStatus,
                     hatchPrompt
             };
             int[] rightColors = new int[]{cyan,
                     be.isAvionicsPowered() ? green : amber,
-                    muted, muted, muted, muted, muted, muted,
+                    oxygenColor, pressureColor,
+                    be.isOxygenFlowActive() ? green : muted,
+                    lifeSupportColor, muted, muted,
                     hatchColor, be.isHatchInterlockActive() && blink ? amber : cyan};
             drawDisplayText(poseStack, buffers, packedLight, 28.30F, 22.55F,
                     rightRows, rightColors, 0.055F);
