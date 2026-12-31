@@ -150,7 +150,7 @@ tasks.register('decodeCommandCapsuleAssets') {
     inputs.file(capsuleAssetBundleBase64)
     outputs.file(capsuleAssetArchive)
     doLast {
-        def encoded = capsuleAssetBundleBase64.asFile.getText('UTF-8').replaceAll(/\\s+/, '')
+        def encoded = capsuleAssetBundleBase64.asFile.getText('UTF-8').replaceAll(/\s+/, '')
         def archive = capsuleAssetArchive.get().asFile
         archive.parentFile.mkdirs()
         archive.bytes = java.util.Base64.decoder.decode(encoded)
