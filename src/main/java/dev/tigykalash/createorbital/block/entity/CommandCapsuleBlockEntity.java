@@ -11,6 +11,9 @@ import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -29,6 +32,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     private boolean avionicsPowered;
     private boolean hatchOpen;
     private boolean telemetryLinked;
+    private int hatchInterlockTicks;
+    private static final int HATCH_INTERLOCK_DURATION_TICKS = 60;
     private double altitude, worldX, worldZ, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed;
     private double localVelocityX, localVelocityY, localVelocityZ;
@@ -43,17 +48,62 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     public boolean isAvionicsPowered() { return avionicsPowered; }
     public void setAvionicsPowered(boolean value) { avionicsPowered = value; setChanged(); }
     public boolean isHatchOpen() { return hatchOpen; }
+    public boolean isHatchInterlockActive() { return hatchInterlockTicks > 0; }
+    public int getHatchInterlockSeconds() { return (hatchInterlockTicks + 19) / 20; }
 
-    public void toggleHatch() {
-        hatchOpen = !hatchOpen;
+    /**
+     * Starts a short safety interlock before opening the pressure hatch.
+     * A second click during the countdown cancels the opening cycle.
+     */
+    public void requestHatchToggle(Player player) {
+        if (hatchOpen) {
+            applyHatchState(false);
+            player.displayClientMessage(Component.literal(
+                    "Люк закрыт. Контур кабины герметизирован."), true);
+            return;
+        }
+
+        if (hatchInterlockTicks > 0) {
+            hatchInterlockTicks = 0;
+            syncClient();
+            player.displayClientMessage(Component.literal(
+                    "Цикл открытия отменён. Люк остаётся закрытым."), true);
+            return;
+        }
+
+        hatchInterlockTicks = HATCH_INTERLOCK_DURATION_TICKS;
+        syncClient();
+        player.displayClientMessage(Component.literal(
+                "Предохранитель активирован: проверка давления и разблокировка. 3 секунды."), true);
+    }
+
+    /** Called by the controller block ticker on the logical server. */
+    public void tick() {
+        Level level = getLevel();
+        if (level == null || level.isClientSide || hatchInterlockTicks <= 0) return;
+
+        hatchInterlockTicks--;
+        if (hatchInterlockTicks == 0) {
+            applyHatchState(true);
+            level.getEntitiesOfClass(Player.class, new AABB(worldPosition).inflate(6.0D))
+                    .forEach(player -> player.displayClientMessage(Component.literal(
+                            "Проверка завершена. Люк разблокирован; давление выровнено."), true));
+        } else if (hatchInterlockTicks % 20 == 0) {
+            syncClient();
+        }
+    }
+
+    private void applyHatchState(boolean open) {
+        hatchOpen = open;
+        hatchInterlockTicks = 0;
         Level level = getLevel();
         if (level != null && !level.isClientSide) {
             BlockState coreState = level.getBlockState(worldPosition);
             if (coreState.is(OrbitalBlocks.COMMAND_CAPSULE.get())) {
                 // Collision shapes are cached by BlockState. Mirror the hatch
-                // flag into every capsule block state so Minecraft switches to
-                // a distinct open/closed shape immediately.
-                BlockState updatedCore = coreState.setValue(CommandCapsuleBlock.HATCH_OPEN, hatchOpen);
+                // flag into every capsule block state so all 27 cells switch
+                // to the matching open/closed collision profile together.
+                BlockState updatedCore = coreState.setValue(CommandCapsuleBlock.HATCH_OPEN, open);
                 level.setBlock(worldPosition, updatedCore, Block.UPDATE_ALL);
                 Direction facing = updatedCore.getValue(CommandCapsuleBlock.FACING);
                 for (int part = 0; part < 27; part++) {
@@ -61,7 +111,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
                     BlockPos partPos = CommandCapsuleLayout.partPosition(worldPosition, part, facing);
                     BlockState partState = level.getBlockState(partPos);
                     if (partState.is(OrbitalBlocks.COMMAND_CAPSULE_PART.get())) {
-                        BlockState updatedPart = partState.setValue(CommandCapsulePartBlock.HATCH_OPEN, hatchOpen);
+                        BlockState updatedPart = partState.setValue(CommandCapsulePartBlock.HATCH_OPEN, open);
                         level.setBlock(partPos, updatedPart, Block.UPDATE_ALL);
                     }
                 }
@@ -136,6 +186,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         if (vehicleId != null) tag.putUUID("VehicleId", vehicleId);
         tag.putBoolean("AvionicsPowered", avionicsPowered);
         tag.putBoolean("HatchOpen", hatchOpen);
+        tag.putInt("HatchInterlockTicks", hatchInterlockTicks);
         tag.putBoolean("TelemetryLinked", telemetryLinked);
         tag.putDouble("TelemetryAltitude", altitude);
         tag.putDouble("TelemetryX", worldX);
@@ -158,6 +209,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         vehicleId = tag.hasUUID("VehicleId") ? tag.getUUID("VehicleId") : null;
         avionicsPowered = tag.getBoolean("AvionicsPowered");
         hatchOpen = tag.getBoolean("HatchOpen");
+        hatchInterlockTicks = tag.getInt("HatchInterlockTicks");
         telemetryLinked = tag.getBoolean("TelemetryLinked");
         altitude = tag.getDouble("TelemetryAltitude");
         worldX = tag.getDouble("TelemetryX");
