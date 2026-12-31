@@ -205,8 +205,8 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                     "AVIONICS " + (be.isAvionicsPowered() ? "[ ON ]" : "[ OFF ]"),
                     "O2 RES " + fmt("%5.1f%%", be.getOxygenReserve()),
                     "CABIN " + fmt("%5.1f kPa", be.getCabinPressure()),
-                    fmt("CREW %02d FLOW %s", be.getLifeSupportOccupants(),
-                            be.isOxygenFlowActive() ? "ON" : "OFF"),
+                    "CREW " + be.getLifeSupportOccupants() + " FLOW "
+                            + (be.isOxygenFlowActive() ? "ON" : "OFF"),
                     "LIFE: " + be.getLifeSupportStatusLabel(),
                     "FUEL      [ -- ]",
                     "POWER     [ -- ]",
