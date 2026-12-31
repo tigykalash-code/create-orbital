@@ -47,9 +47,11 @@ public final class CommandCapsulePartBlock extends Block {
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         int part = state.getValue(PART);
         boolean hatchOpen = state.getValue(HATCH_OPEN);
-        // The seat cushion is tiny in the model. Give its helper cell a reliable
-        // selection target while keeping the real collision shape below.
-        if (part == 13) return Shapes.block();
+        // The internal hatch pads are invisible helper cells, so give them a
+        // full-cell selection box. This is selection only: getCollisionShape()
+        // below still uses the real hull collision, so players do not collide
+        // with an extra invisible cube while walking through the cabin.
+        if (part == 12 || part == 13 || part == 14) return Shapes.block();
         // The closed hatch panel must be easy to target; when open, keep the
         // cut-out selection shape so the player can aim through the aperture.
         if (part == 16 && !hatchOpen) return Shapes.block();
