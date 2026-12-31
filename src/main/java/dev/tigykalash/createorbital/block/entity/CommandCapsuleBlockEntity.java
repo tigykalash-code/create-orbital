@@ -42,6 +42,22 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     private double localVelocityX, localVelocityY, localVelocityZ;
     private int telemetryTicks;
 
+    // Fictional cabin life-support simulation. Values are gameplay units, not
+    // real-world pressure or oxygen engineering specifications.
+    private static final double MAX_OXYGEN_RESERVE = 100.0D;
+    private static final double MAX_CABIN_PRESSURE = 100.0D;
+    private static final double OXYGEN_PER_OCCUPANT_PER_TICK = 0.0005D;
+    private static final double HATCH_VENT_RATE_PER_TICK = 0.20D;
+    private static final double PRESSURE_RECOVERY_PER_TICK = 0.12D;
+    private static final double PRESSURE_LOSS_WITHOUT_OXYGEN_PER_TICK = 0.015D;
+    private double oxygenReserve = MAX_OXYGEN_RESERVE;
+    private double cabinPressure = MAX_CABIN_PRESSURE;
+    private int lifeSupportOccupants;
+    private int lastLifeSupportAlertLevel = -1;
+    private long lastLifeSupportTickGameTime = Long.MIN_VALUE;
+    private int lastOxygenDisplayPercent = -1;
+    private int lastPressureDisplayKpa = -1;
+
     public CommandCapsuleBlockEntity(BlockPos pos, BlockState state) {
         super(OrbitalBlockEntities.COMMAND_CAPSULE.get(), pos, state);
     }
@@ -51,6 +67,25 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
     public boolean isAvionicsPowered() { return avionicsPowered; }
     public void setAvionicsPowered(boolean value) { avionicsPowered = value; setChanged(); }
     public boolean isHatchOpen() { return hatchOpen; }
+    public double getOxygenReserve() { return oxygenReserve; }
+    public double getCabinPressure() { return cabinPressure; }
+    public int getLifeSupportOccupants() { return lifeSupportOccupants; }
+    public boolean isOxygenFlowActive() {
+        return !hatchOpen && oxygenReserve > 0.0D && lifeSupportOccupants > 0;
+    }
+    /** 0 = normal, 1 = warning, 2 = critical. */
+    public int getLifeSupportStatus() {
+        if (oxygenReserve <= 5.0D || cabinPressure <= 20.0D) return 2;
+        if (oxygenReserve <= 20.0D || cabinPressure <= 70.0D) return 1;
+        return 0;
+    }
+    public String getLifeSupportStatusLabel() {
+        if (getLifeSupportStatus() == 2) return "CRITICAL";
+        if (getLifeSupportStatus() == 1) {
+            return oxygenReserve <= 20.0D ? "LOW O2" : "LOW PRESS";
+        }
+        return "NORMAL";
+    }
     public boolean isHatchInterlockActive() {
         Level level = getLevel();
         return hatchUnlockAtGameTime > 0L && level != null
@@ -95,7 +130,91 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
 
     /** Called by both the normal block ticker and Sable's sublevel actor. */
     public void tick() {
+        tickLifeSupport();
         tickHatchInterlock();
+    }
+
+    /**
+     * Updates the cabin's simplified oxygen/pressure simulation once per world
+     * tick. The guard prevents the regular ticker and Sable actor from applying
+     * the same life-support step twice to a moving capsule.
+     */
+    private void tickLifeSupport() {
+        Level level = getLevel();
+        if (level == null || level.isClientSide) return;
+        long gameTime = level.getGameTime();
+        if (gameTime == lastLifeSupportTickGameTime) return;
+        lastLifeSupportTickGameTime = gameTime;
+
+        AABB cabinBounds = new AABB(
+                worldPosition.getX() - 1.0D, worldPosition.getY(), worldPosition.getZ() - 1.0D,
+                worldPosition.getX() + 2.0D, worldPosition.getY() + 3.0D, worldPosition.getZ() + 2.0D);
+        lifeSupportOccupants = level.getEntitiesOfClass(Player.class, cabinBounds,
+                player -> player.isAlive() && !player.isSpectator()).size();
+
+        if (hatchOpen) {
+            // Open hatch: cabin atmosphere vents into the game world's exterior.
+            cabinPressure = Math.max(0.0D, cabinPressure - HATCH_VENT_RATE_PER_TICK);
+        } else if (oxygenReserve > 0.0D) {
+            // Closed hatch: the regulator restores pressure gradually, using a
+            // small amount of the reserve. Occupants consume reserve over time.
+            double pressureBefore = cabinPressure;
+            cabinPressure = Math.min(MAX_CABIN_PRESSURE,
+                    cabinPressure + PRESSURE_RECOVERY_PER_TICK);
+            oxygenReserve -= (cabinPressure - pressureBefore) * 0.02D;
+            if (lifeSupportOccupants > 0 && cabinPressure > 0.0D) {
+                oxygenReserve -= OXYGEN_PER_OCCUPANT_PER_TICK * lifeSupportOccupants;
+            }
+        } else if (lifeSupportOccupants > 0) {
+            // With an empty reserve, a sealed occupied cabin slowly loses pressure.
+            cabinPressure = Math.max(0.0D,
+                    cabinPressure - PRESSURE_LOSS_WITHOUT_OXYGEN_PER_TICK * lifeSupportOccupants);
+        }
+
+        oxygenReserve = clamp(oxygenReserve, 0.0D, MAX_OXYGEN_RESERVE);
+        cabinPressure = clamp(cabinPressure, 0.0D, MAX_CABIN_PRESSURE);
+
+        int alertLevel = getLifeSupportStatus();
+        if (alertLevel != lastLifeSupportAlertLevel) {
+            if (alertLevel == 2) {
+                broadcastLifeSupportMessage(level, cabinPressure <= 20.0D
+                        ? "КРИТИЧЕСКОЕ ДАВЛЕНИЕ В КАБИНЕ!"
+                        : "КРИТИЧЕСКИЙ ЗАПАС КИСЛОРОДА!");
+            } else if (alertLevel == 1) {
+                broadcastLifeSupportMessage(level, cabinPressure <= 70.0D
+                        ? "НИЗКОЕ ДАВЛЕНИЕ В КАБИНЕ."
+                        : "ЗАПАС КИСЛОРОДА НИЗКИЙ.");
+            } else if (lastLifeSupportAlertLevel > 0) {
+                broadcastLifeSupportMessage(level, "СИСТЕМА ЖИЗНЕОБЕСПЕЧЕНИЯ В НОРМЕ.");
+            }
+            lastLifeSupportAlertLevel = alertLevel;
+        }
+
+        // Update the MFD when a displayed value changes, not on every tick.
+        int oxygenDisplay = (int) Math.floor(oxygenReserve);
+        int pressureDisplay = (int) Math.round(cabinPressure);
+        if (oxygenDisplay != lastOxygenDisplayPercent
+                || pressureDisplay != lastPressureDisplayKpa) {
+            lastOxygenDisplayPercent = oxygenDisplay;
+            lastPressureDisplayKpa = pressureDisplay;
+            syncClient();
+        }
+    }
+
+    private void broadcastLifeSupportMessage(Level level, String message) {
+        if (lifeSupportOccupants <= 0) return;
+        AABB bounds = new AABB(
+                worldPosition.getX() - 1.0D, worldPosition.getY(), worldPosition.getZ() - 1.0D,
+                worldPosition.getX() + 2.0D, worldPosition.getY() + 3.0D, worldPosition.getZ() + 2.0D
+        ).inflate(1.0D);
+        level.getEntitiesOfClass(Player.class, bounds,
+                player -> player.isAlive() && !player.isSpectator())
+                .forEach(player -> player.displayClientMessage(Component.literal(message), true));
+    }
+
+    private static double clamp(double value, double min, double max) {
+        if (!Double.isFinite(value)) return min;
+        return Math.max(min, Math.min(max, value));
     }
 
     private void tickHatchInterlock() {
@@ -170,6 +289,7 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         // The ordinary BlockEntity ticker may not run while the capsule is
         // inside a Sable sublevel. Use the same absolute world-time deadline
         // here; duplicate ticker calls cannot shorten the interlock.
+        tickLifeSupport();
         tickHatchInterlock();
         if (++telemetryTicks % 2 != 0) return;
 
@@ -272,6 +392,8 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         if (vehicleId != null) tag.putUUID("VehicleId", vehicleId);
         tag.putBoolean("AvionicsPowered", avionicsPowered);
         tag.putBoolean("HatchOpen", hatchOpen);
+        tag.putDouble("OxygenReserve", oxygenReserve);
+        tag.putDouble("CabinPressure", cabinPressure);
         tag.putLong("HatchUnlockAtGameTime", hatchUnlockAtGameTime);
         tag.putBoolean("TelemetryLinked", telemetryLinked);
         tag.putDouble("TelemetryAltitude", altitude);
@@ -297,6 +419,17 @@ public final class CommandCapsuleBlockEntity extends BlockEntity implements Bloc
         vehicleId = tag.hasUUID("VehicleId") ? tag.getUUID("VehicleId") : null;
         avionicsPowered = tag.getBoolean("AvionicsPowered");
         hatchOpen = tag.getBoolean("HatchOpen");
+        oxygenReserve = tag.contains("OxygenReserve")
+                ? clamp(tag.getDouble("OxygenReserve"), 0.0D, MAX_OXYGEN_RESERVE)
+                : MAX_OXYGEN_RESERVE;
+        cabinPressure = tag.contains("CabinPressure")
+                ? clamp(tag.getDouble("CabinPressure"), 0.0D, MAX_CABIN_PRESSURE)
+                : MAX_CABIN_PRESSURE;
+        lifeSupportOccupants = 0;
+        lastLifeSupportAlertLevel = getLifeSupportStatus();
+        lastLifeSupportTickGameTime = Long.MIN_VALUE;
+        lastOxygenDisplayPercent = (int) Math.floor(oxygenReserve);
+        lastPressureDisplayKpa = (int) Math.round(cabinPressure);
         hatchUnlockAtGameTime = tag.contains("HatchUnlockAtGameTime")
                 ? tag.getLong("HatchUnlockAtGameTime") : -1L;
         lastInterlockDisplaySecond = -1;
