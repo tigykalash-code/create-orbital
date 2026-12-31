@@ -92,26 +92,34 @@ public final class CommandCapsulePartBlock extends Block {
     }
 
     public static void sitInCapsule(Level level, BlockPos corePos, Direction facing, Player player) {
-        // Coordinates come from Gemini / Seat_Cushion in the Blockbench model.
-        // The cushion's upper face is at Y=15.5/16 and its centre is at Z=29.2/16.
-        // The passenger attachment is calculated by Minecraft itself, not guessed
-        // from the ArmorStand's full body height (which previously put the rider
-        // on the capsule roof).
-        double targetX = corePos.getX() + 0.5;
-        double targetY = corePos.getY() + 15.5 / 16.0;
-        double targetZ = corePos.getZ() + 0.5 + (29.2 - 24.0) / 16.0;
+        // The Gemini / Seat_Cushion mesh spans X=18.4..29.6, Y=13.1..15.5,
+        // Z=23.7..34.75. Put the player's feet on the cushion's upper surface.
+        double centerX = corePos.getX() + 0.5;
+        double centerY = corePos.getY() + 15.5 / 16.0;
+        double centerZ = corePos.getZ() + 0.5 + (29.2 - 24.0) / 16.0;
+        double targetX = centerX;
+        double targetZ = centerZ;
         switch (facing) {
-            case EAST -> { double old = targetX; targetX = corePos.getX() + 0.5 - (targetZ - (corePos.getZ() + 0.5)); targetZ = corePos.getZ() + 0.5 + (old - (corePos.getX() + 0.5)); }
-            case SOUTH -> { targetX = corePos.getX() + 0.5 - (targetX - (corePos.getX() + 0.5)); targetZ = corePos.getZ() + 0.5 - (targetZ - (corePos.getZ() + 0.5)); }
-            case WEST -> { double old = targetX; targetX = corePos.getX() + 0.5 + (targetZ - (corePos.getZ() + 0.5)); targetZ = corePos.getZ() + 0.5 - (old - (corePos.getX() + 0.5)); }
+            case EAST -> {
+                targetX = centerX - (centerZ - (corePos.getZ() + 0.5));
+                targetZ = corePos.getZ() + 0.5;
+            }
+            case SOUTH -> {
+                targetX = centerX;
+                targetZ = corePos.getZ() + 0.5 - (centerZ - (corePos.getZ() + 0.5));
+            }
+            case WEST -> {
+                targetX = centerX + (centerZ - (corePos.getZ() + 0.5));
+                targetZ = corePos.getZ() + 0.5;
+            }
             default -> { }
         }
 
-        AABB search = new AABB(corePos).inflate(3.0D);
-        ArmorStand seat = level.getEntitiesOfClass(ArmorStand.class, search,
+        ArmorStand seat = level.getEntitiesOfClass(ArmorStand.class, new AABB(corePos).inflate(3.0D),
                 stand -> stand.getPersistentData().getBoolean("create_orbital_capsule_seat"))
                 .stream().findFirst().orElse(null);
-        if (seat == null) {
+        boolean created = seat == null;
+        if (created) {
             seat = EntityType.ARMOR_STAND.create(level);
             if (seat == null) {
                 player.displayClientMessage(Component.literal("Не удалось создать точку кресла"), true);
@@ -125,18 +133,17 @@ public final class CommandCapsulePartBlock extends Block {
             seat.getPersistentData().putBoolean("create_orbital_capsule_seat", true);
         }
 
-        seat.moveTo(targetX, targetY, targetZ, facing.toYRot(), 0.0F);
-        net.minecraft.world.phys.Vec3 riderOffset = seat.getPassengerRidingPosition(player).subtract(seat.position());
-        seat.moveTo(targetX - riderOffset.x, targetY - riderOffset.y, targetZ - riderOffset.z, facing.toYRot(), 0.0F);
-        if (seat.getPassengers().isEmpty()) {
-            if (seat.getType() != EntityType.ARMOR_STAND || seat.getId() == 0) {
-                if (!level.addFreshEntity(seat)) {
-                    player.displayClientMessage(Component.literal("Не удалось создать точку кресла"), true);
-                    return;
-                }
-            } else if (seat.level() != level) {
-                if (!level.addFreshEntity(seat)) return;
-            }
+        // 1.21.1 exposes the real passenger attachment position. Use it to
+        // compensate for the tall ArmorStand mount instead of placing the
+        // entire stand at seat height (that put the player on the cabin roof).
+        seat.moveTo(targetX, centerY, targetZ, facing.toYRot(), 0.0F);
+        net.minecraft.world.phys.Vec3 attachment = seat.getPassengerRidingPosition(player);
+        net.minecraft.world.phys.Vec3 offset = attachment.subtract(seat.position());
+        seat.moveTo(targetX - offset.x, centerY - offset.y, targetZ - offset.z, facing.toYRot(), 0.0F);
+
+        if (created && !level.addFreshEntity(seat)) {
+            player.displayClientMessage(Component.literal("Не удалось создать точку кресла"), true);
+            return;
         }
         if (!seat.getPassengers().isEmpty() && !seat.hasPassenger(player)) {
             player.displayClientMessage(Component.literal("Кресло уже занято"), true);
