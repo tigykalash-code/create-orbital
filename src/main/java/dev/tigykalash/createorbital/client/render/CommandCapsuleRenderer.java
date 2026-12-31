@@ -101,7 +101,7 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
     @Override
     public AABB getRenderBoundingBox(CommandCapsuleBlockEntity blockEntity) {
         // A normal block-sized AABB would clip the model's other 26 cells.
-        return new AABB(blockEntity.getBlockPos()).inflate(1.0D);
+        return new AABB(blockEntity.getBlockPos()).inflate(1.0D).expandTowards(0.0D, 1.0D, 0.0D);
     }
 
     @Override
