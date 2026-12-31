@@ -1,6 +1,7 @@
 package dev.tigykalash.createorbital.block;
 
 import dev.tigykalash.createorbital.block.entity.CommandCapsuleBlockEntity;
+import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
