@@ -76,15 +76,12 @@ public final class CommandCapsulePartBlock extends Block {
             return InteractionResult.PASS;
         }
         if (part == 16) {
-            capsule.toggleHatch();
-            player.displayClientMessage(Component.literal(capsule.isHatchOpen() ? "Люк открыт" : "Люк закрыт"), true);
+            capsule.requestHatchToggle(player);
             return InteractionResult.CONSUME;
         }
         if (part == 13) {
-            if (!capsule.isHatchOpen()) {
-                player.displayClientMessage(Component.literal("Сначала откройте люк кабины"), true);
-                return InteractionResult.CONSUME;
-            }
+            // Seat interaction is independent of hatch state: the player may
+            // occupy the chair with the hatch sealed or open.
             sitInCapsule(level, corePos, state.getValue(FACING), player);
             return InteractionResult.CONSUME;
         }
@@ -93,9 +90,10 @@ public final class CommandCapsulePartBlock extends Block {
 
     public static void sitInCapsule(Level level, BlockPos corePos, Direction facing, Player player) {
         // The Gemini / Seat_Cushion mesh spans X=18.4..29.6, Y=13.1..15.5,
-        // Z=23.7..34.75. Put the player's feet on the cushion's upper surface.
+        // Z=23.7..34.75. Lower the rider anchor slightly into the cushion so
+        // the player sits down in the chair instead of hovering above it.
         double centerX = corePos.getX() + 0.5;
-        double centerY = corePos.getY() + 15.5 / 16.0;
+        double centerY = corePos.getY() + 14.0 / 16.0;
         double centerZ = corePos.getZ() + 0.5 + (29.2 - 24.0) / 16.0;
         double targetX = centerX;
         double targetZ = centerZ;
