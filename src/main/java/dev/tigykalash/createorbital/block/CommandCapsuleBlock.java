@@ -143,25 +143,15 @@ public final class CommandCapsuleBlock extends Block implements EntityBlock {
                                             Player player, BlockHitResult hit) {
         if (!level.isClientSide) {
             if (level.getBlockEntity(pos) instanceof CommandCapsuleBlockEntity capsule) {
-                // The seat cushion is part of the controller's model cell, not
-                // helper part 13. Right-clicking the controller therefore seats
-                // the player; Shift-right-click keeps the diagnostic readout.
-                if (!player.isShiftKeyDown()) {
-                    // The cockpit seat is usable from inside or outside, even
-                    // while the hatch is sealed. Entry still requires the hatch.
-                    CommandCapsulePartBlock.sitInCapsule(level, pos, state.getValue(FACING), player);
-                    return InteractionResult.CONSUME;
-                }
-                String avionics = capsule.isAvionicsPowered() ? "ON" : "OFF";
-                String vehicle = capsule.getVehicleId() == null ? "not assigned" : capsule.getVehicleId().toString();
-                if (capsule.isTelemetryLinked()) {
-                    player.displayClientMessage(Component.literal(String.format(java.util.Locale.ROOT,
-                            "AVIONICS %s | ALT %.1f | SPD %.2f m/s | V/S %.2f m/s | P %.1f° Y %.1f° R %.1f°",
-                            avionics, capsule.getAltitude(), capsule.getTotalSpeed(), capsule.getVerticalSpeed(),
-                            capsule.getPitch(), capsule.getYaw(), capsule.getRoll())), true);
+                // Shift-right-click is the internal hatch control. The same
+                // pressure interlock is used from either side of the cabin.
+                if (player.isShiftKeyDown()) {
+                    capsule.requestHatchToggle(player);
                 } else {
-                    player.displayClientMessage(Component.literal("AVIONICS " + avionics + " | NO LINK | Vehicle: " + vehicle), true);
+                    // The pilot can sit down independently of the hatch state.
+                    CommandCapsulePartBlock.sitInCapsule(level, pos, state.getValue(FACING), player);
                 }
+                return InteractionResult.CONSUME;
             } else {
                 player.displayClientMessage(Component.translatable("message.create_orbital.capsule_damaged"), true);
             }
