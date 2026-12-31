@@ -142,10 +142,11 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
         if (linked) {
             drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
                     new String[]{
-                            "ATTITUDE",
-                            fmt("H%03.0f P%+03.0f", normaliseHeading(be.getYaw()), be.getPitch())
-                    }, new int[]{cyan, white}, 0.11F);
-            drawArtificialHorizon(poseStack, buffers, be);
+                            "NAVBALL / ATTITUDE",
+                            fmt("HDG %03.0f", normaliseHeading(be.getYaw())),
+                            fmt("P%+03.0f R%+03.0f", be.getPitch(), be.getRoll())
+                    }, new int[]{cyan, white, white}, 0.08F);
+            drawNavBall(poseStack, buffers, be);
         } else {
             drawDisplayText(poseStack, buffers, packedLight, 21.05F, 20.95F,
                     new String[]{"ATTITUDE", "NO DATA", "LINK OFF"},
@@ -163,44 +164,145 @@ public final class CommandCapsuleRenderer implements BlockEntityRenderer<Command
                         "STAGE  --"
                 }, new int[]{cyan, muted, muted, muted, muted}, 0.095F);
 
-        // Small right-hand gauge panel.
-        drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.65F,
-                new String[]{
-                        "ALT",
-                        linked ? fmt("%4.0f", be.getAltitude()) : "---",
-                        "SPD",
-                        linked ? fmt("%4.0f", be.getTotalSpeed()) : "---"
-                }, new int[]{cyan, white, cyan, white}, 0.105F);
+        // Two compact analogue instruments. Their scales are explicit and
+        // the digital readout retains the full value even when the needle
+        // reaches the end stop.
+        drawDisplayText(poseStack, buffers, packedLight, 35.55F, 20.78F,
+                new String[]{"ALT 0-10K"},
+                new int[]{cyan}, 0.075F);
+        drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.82F,
+                new String[]{linked ? fmt("%.0fm", be.getAltitude()) : "NO DATA"},
+                new int[]{white}, 0.075F);
+        drawAnalogGauge(poseStack, buffers, 37.00F, 19.55F, 0.48F,
+                linked ? clamp01(be.getAltitude() / 10000.0D) : 0.0D, linked, cyan, amber);
+
+        drawDisplayText(poseStack, buffers, packedLight, 35.55F, 18.35F,
+                new String[]{"SPD 0-500"},
+                new int[]{cyan}, 0.075F);
+        drawDisplayText(poseStack, buffers, packedLight, 35.55F, 16.55F,
+                new String[]{linked ? fmt("%.0fm/s", be.getTotalSpeed()) : "NO DATA"},
+                new int[]{white}, 0.075F);
+        drawAnalogGauge(poseStack, buffers, 37.00F, 17.28F, 0.48F,
+                linked ? clamp01(be.getTotalSpeed() / 500.0D) : 0.0D, linked, cyan, amber);
 
         poseStack.popPose();
     }
 
-    private static void drawArtificialHorizon(PoseStack poseStack, MultiBufferSource buffers,
-                                               CommandCapsuleBlockEntity be) {
-        float pitchShift = (float) Math.max(-4.0D, Math.min(4.0D, be.getPitch() * 0.35D));
-        float roll = (float) be.getRoll();
-        net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+    private static void drawNavBall(PoseStack poseStack, MultiBufferSource buffers,
+                                    CommandCapsuleBlockEntity be) {
+        final float centerX = 24.0F;
+        final float centerY = 17.18F;
+        final float z = 19.245F;
+        final float radius = 1.04F;
+        final int cyan = 0xFF62E6E0;
+        final int pale = 0xFFB9DCD9;
+        final int dim = 0xFF467A78;
+        final int amber = 0xFFFFB45C;
 
+        drawCircle(poseStack, buffers, centerX, centerY, z, radius, cyan, 48);
+        drawLine(poseStack, buffers, centerX - radius, centerY, centerX + radius, centerY, z, dim);
+        drawLine(poseStack, buffers, centerX, centerY - radius, centerX, centerY + radius, z, dim);
+
+        float pitchShift = (float) Math.max(-0.58D, Math.min(0.58D, be.getPitch() * 0.025D));
         poseStack.pushPose();
-        // The origin is the centre of the middle MFD glass. Rotating this group
-        // makes the ladder bank with the capsule; pitch moves the ladder vertically.
-        poseStack.translate(24.0D, 17.55D, 19.245D);
-        poseStack.mulPose(Axis.ZP.rotationDegrees(-roll));
-        poseStack.scale(0.105F, -0.105F, 0.105F);
+        poseStack.translate(centerX, centerY, z + 0.001F);
+        poseStack.mulPose(Axis.ZP.rotationDegrees((float) -be.getRoll()));
+        poseStack.translate(0.0D, pitchShift, 0.0D);
 
-        drawCenteredScreenText(font, buffers, poseStack, "+20---", -14.0F - pitchShift, 0xFF6A9997);
-        drawCenteredScreenText(font, buffers, poseStack, "+10---", -7.0F - pitchShift, 0xFF8AB9B5);
-        drawCenteredScreenText(font, buffers, poseStack, "---+---", -pitchShift, 0xFF62E6E0);
-        drawCenteredScreenText(font, buffers, poseStack, "-10---", 7.0F - pitchShift, 0xFF8AB9B5);
-        drawCenteredScreenText(font, buffers, poseStack, "-20---", 14.0F - pitchShift, 0xFF6A9997);
+        for (int degrees = -30; degrees <= 30; degrees += 10) {
+            float y = -degrees * 0.027F;
+            if (degrees == 0) {
+                drawLine(poseStack, buffers, -0.74F, y, 0.74F, y, 0.0F, pale);
+            } else {
+                float halfWidth = (float) Math.sqrt(Math.max(0.0F,
+                        radius * radius - y * y)) * 0.62F;
+                drawLine(poseStack, buffers, -halfWidth, y, -halfWidth + 0.20F, y, 0.0F, dim);
+                drawLine(poseStack, buffers, halfWidth - 0.20F, y, halfWidth, y, 0.0F, dim);
+                drawLine(poseStack, buffers, 0.0F, y, 0.13F, y, 0.0F, pale);
+            }
+        }
         poseStack.popPose();
+
+        drawLine(poseStack, buffers, centerX - 0.30F, centerY, centerX - 0.09F, centerY, z + 0.003F, cyan);
+        drawLine(poseStack, buffers, centerX + 0.09F, centerY, centerX + 0.30F, centerY, z + 0.003F, cyan);
+        drawLine(poseStack, buffers, centerX - 0.09F, centerY, centerX, centerY - 0.09F, z + 0.003F, cyan);
+        drawLine(poseStack, buffers, centerX, centerY - 0.09F, centerX + 0.09F, centerY, z + 0.003F, cyan);
+
+        double speed = Math.sqrt(be.getLocalVelocityX() * be.getLocalVelocityX()
+                + be.getLocalVelocityY() * be.getLocalVelocityY()
+                + be.getLocalVelocityZ() * be.getLocalVelocityZ());
+        if (speed > 0.05D) {
+            float markerX = (float) (Math.max(-1.0D, Math.min(1.0D, be.getLocalVelocityX() / speed)) * 0.76D);
+            float markerY = (float) (-Math.max(-1.0D, Math.min(1.0D, be.getLocalVelocityY() / speed)) * 0.76D);
+            float mx = centerX + markerX;
+            float my = centerY + markerY;
+            drawLine(poseStack, buffers, centerX, centerY, mx, my, z + 0.005F, amber);
+            drawCircle(poseStack, buffers, mx, my, z + 0.006F, 0.075F, amber, 16);
+            drawLine(poseStack, buffers, mx - 0.11F, my, mx + 0.11F, my, z + 0.007F, amber);
+            drawLine(poseStack, buffers, mx, my - 0.11F, mx, my + 0.11F, z + 0.007F, amber);
+        }
     }
 
-    private static void drawCenteredScreenText(net.minecraft.client.gui.Font font, MultiBufferSource buffers,
-                                               PoseStack poseStack, String text, float y, int color) {
-        float x = -font.width(text) / 2.0F;
-        font.drawInBatch(text, x, y, color, false, poseStack.last().pose(), buffers,
-                net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0, 0x00F000F0);
+    private static void drawAnalogGauge(PoseStack poseStack, MultiBufferSource buffers,
+                                        float cx, float cy, float radius, double fraction,
+                                        boolean linked, int ringColor, int needleColor) {
+        final float z = 19.247F;
+        final int tickColor = 0xFF6A9997;
+        if (!linked) {
+            drawCircle(poseStack, buffers, cx, cy, z, radius, tickColor, 28);
+            drawLine(poseStack, buffers, cx - 0.11F, cy - 0.11F,
+                    cx + 0.11F, cy + 0.11F, z + 0.002F, tickColor);
+            return;
+        }
+
+        drawCircle(poseStack, buffers, cx, cy, z, radius, ringColor, 32);
+        for (int tick = 0; tick <= 10; tick++) {
+            double angle = Math.toRadians(-135.0D + tick * 27.0D);
+            float outer = radius - 0.015F;
+            float inner = radius - (tick % 5 == 0 ? 0.13F : 0.075F);
+            float x1 = cx + (float) Math.cos(angle) * inner;
+            float y1 = cy + (float) Math.sin(angle) * inner;
+            float x2 = cx + (float) Math.cos(angle) * outer;
+            float y2 = cy + (float) Math.sin(angle) * outer;
+            drawLine(poseStack, buffers, x1, y1, x2, y2, z + 0.001F, tickColor);
+        }
+
+        double needleAngle = Math.toRadians(-135.0D + clamp01(fraction) * 270.0D);
+        float nx = cx + (float) Math.cos(needleAngle) * (radius - 0.16F);
+        float ny = cy + (float) Math.sin(needleAngle) * (radius - 0.16F);
+        drawLine(poseStack, buffers, cx, cy, nx, ny, z + 0.004F, needleColor);
+        drawCircle(poseStack, buffers, cx, cy, z + 0.005F, 0.045F, needleColor, 12);
+    }
+
+    private static double clamp01(double value) {
+        return Math.max(0.0D, Math.min(1.0D, value));
+    }
+
+    private static void drawCircle(PoseStack poseStack, MultiBufferSource buffers,
+                                   float cx, float cy, float z, float radius, int color, int segments) {
+        for (int i = 0; i < segments; i++) {
+            double a0 = Math.PI * 2.0D * i / segments;
+            double a1 = Math.PI * 2.0D * (i + 1) / segments;
+            float x0 = cx + (float) Math.cos(a0) * radius;
+            float y0 = cy + (float) Math.sin(a0) * radius;
+            float x1 = cx + (float) Math.cos(a1) * radius;
+            float y1 = cy + (float) Math.sin(a1) * radius;
+            drawLine(poseStack, buffers, x0, y0, x1, y1, z, color);
+        }
+    }
+
+    private static void drawLine(PoseStack poseStack, MultiBufferSource buffers,
+                                 float x0, float y0, float x1, float y1, float z, int argb) {
+        VertexConsumer lines = buffers.getBuffer(RenderType.lines());
+        PoseStack.Pose pose = poseStack.last();
+        int red = (argb >> 16) & 0xFF;
+        int green = (argb >> 8) & 0xFF;
+        int blue = argb & 0xFF;
+        int alpha = (argb >>> 24) & 0xFF;
+        lines.addVertex(pose, x0, y0, z).setColor(red, green, blue, alpha)
+                .setNormal(pose, 0.0F, 0.0F, -1.0F);
+        lines.addVertex(pose, x1, y1, z).setColor(red, green, blue, alpha)
+                .setNormal(pose, 0.0F, 0.0F, -1.0F);
     }
 
     private static String fmt(String pattern, double... values) {
