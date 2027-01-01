@@ -183,6 +183,20 @@ public final class OrbitalMechanicsSimulation {
                 && orbit.eccentricity() <= clamp(maximumEccentricity, 0.0D, 0.99D);
     }
 
+    /** Integrates only the measured thrust component aligned with the planned impulse. */
+    public static double projectedDeltaV(double thrustNewtons, double massKg,
+                                         double timeStepSeconds, double alignment) {
+        if (!Double.isFinite(thrustNewtons) || !Double.isFinite(massKg)
+                || !Double.isFinite(timeStepSeconds) || !Double.isFinite(alignment)
+                || thrustNewtons <= 0.0D || massKg <= 0.0D || timeStepSeconds <= 0.0D
+                || alignment < 0.75D) {
+            return 0.0D;
+        }
+        double safeAlignment = Math.max(0.0D, Math.min(1.0D, alignment));
+        double deltaV = thrustNewtons / massKg * timeStepSeconds * safeAlignment;
+        return Double.isFinite(deltaV) && deltaV > 0.0D ? deltaV : 0.0D;
+    }
+
     public static double circularOrbitSpeed(double mu, double radius) {
         if (!Double.isFinite(mu) || !Double.isFinite(radius) || mu <= 0.0D || radius <= 0.0D) return 0.0D;
         return Math.sqrt(mu / radius);

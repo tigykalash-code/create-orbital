@@ -80,6 +80,18 @@ class OrbitalMechanicsSimulationTest {
     }
 
     @Test
+    void burnDeltaVUsesActualThrustMassTimeAndAlignment() {
+        assertEquals(5.0D,
+                OrbitalMechanicsSimulation.projectedDeltaV(100.0D, 10.0D, 0.5D, 1.0D), 1.0E-9D);
+        assertEquals(2.5D,
+                OrbitalMechanicsSimulation.projectedDeltaV(100.0D, 10.0D, 0.5D, 0.5D), 1.0E-9D);
+        assertEquals(0.0D,
+                OrbitalMechanicsSimulation.projectedDeltaV(100.0D, 10.0D, 0.5D, 0.74D), 1.0E-9D);
+        assertEquals(0.0D,
+                OrbitalMechanicsSimulation.projectedDeltaV(Double.NaN, 10.0D, 0.5D, 1.0D), 1.0E-9D);
+    }
+
+    @Test
     void hohmannTransferReturnsFiniteDeltaVAndFlightTime() {
         var maneuver = OrbitalMechanicsSimulation.hohmannTransfer(51_000, 3600, 5100);
         assertTrue(maneuver.isFinite());

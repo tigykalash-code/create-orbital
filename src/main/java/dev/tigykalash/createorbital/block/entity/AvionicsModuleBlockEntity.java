@@ -671,18 +671,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return;
         }
 
-        Vector3d worldThrust = orientation.transform(localThrust, new Vector3d());
-        double thrustMagnitude = worldThrust.length();
+        Vector3d worldThrustDirection = orientation.transform(
+                localThrust.normalize(), new Vector3d()).normalize();
+        double thrustMagnitude = Math.max(0.0D, currentEngineThrust);
         if (!Double.isFinite(thrustMagnitude) || thrustMagnitude < 0.01D) {
             transferBurnAlignment = 0.0D;
             return;
         }
         desiredDirection.normalize();
-        transferBurnAlignment = worldThrust.dot(desiredDirection) / thrustMagnitude;
+        transferBurnAlignment = worldThrustDirection.dot(desiredDirection);
         if (!Double.isFinite(transferBurnAlignment) || transferBurnAlignment < 0.75D) return;
 
-        double projectedThrust = worldThrust.dot(desiredDirection);
-        transferBurnProgress += Math.max(0.0D, projectedThrust) / mass * timeStep;
+        transferBurnProgress += OrbitalMechanicsSimulation.projectedDeltaV(
+                thrustMagnitude, mass, timeStep, transferBurnAlignment);
         if (!Double.isFinite(transferBurnProgress)) transferBurnProgress = 0.0D;
         if (transferBurnProgress + 1.0E-6D < transferBurnRequiredDeltaV) return;
 
