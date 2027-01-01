@@ -107,7 +107,7 @@ public final class CelestialSystem {
         Body body = BY_ID.get(bodyId);
         if (body == null || body.isStar() || body.orbitalRadius() <= 0.0D
                 || body.orbitalPeriodTicks() <= 0L) {
-            return new Vector3d();
+            return new Position(0.0D, 0.0D, 0.0D);
         }
 
         double meanAnomaly = Math.IEEEremainder(
@@ -135,7 +135,7 @@ public final class CelestialSystem {
     /** Eight short rows suitable for the physical MFD text area. */
     public static String[] navigationRows(String bodyId, long gameTime) {
         Body body = BY_ID.getOrDefault(bodyId, BY_ID.get("terra"));
-        Vector3d position = positionAt(body.id(), gameTime);
+        Position position = positionAt(body.id(), gameTime);
         String parentName = body.parentId() == null
                 ? "SYSTEM" : BY_ID.get(body.parentId()).nameRu().toUpperCase(Locale.ROOT);
         double periodDays = body.orbitalPeriodTicks() / 24_000.0D;
