@@ -130,11 +130,11 @@ public final class PlanetSurfaceGenerator {
                         double craterRadius = PlanetarySurfaceFeatureSimulation.craterSurfaceRadius(
                                 radius, crater, angle);
                         BlockPos position = new BlockPos(centerX + dx, PLANET_CENTER_Y + dy, centerZ + dz);
-                        if (distance > craterRadius && distance <= radius + 0.1D) {
-                            level.setBlock(position, Blocks.AIR.defaultBlockState(), 2);
-                        } else if (angle > crater.angularRadius() * 0.82D
+                        if (angle > crater.angularRadius() * 0.82D
                                 && distance >= radius - 0.45D) {
                             level.setBlock(position, craterRimBlock(bodyId), 2);
+                        } else if (distance > craterRadius && distance <= radius + 0.1D) {
+                            level.setBlock(position, Blocks.AIR.defaultBlockState(), 2);
                         }
                     }
                 }

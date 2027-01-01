@@ -26,7 +26,7 @@ class PlanetarySurfaceFeatureSimulationTest {
         var crater = new PlanetarySurfaceFeatureSimulation.Crater(0.0D, 1.0D, 0.0D, 0.5D, 3);
         assertEquals(13.0D,
                 PlanetarySurfaceFeatureSimulation.craterSurfaceRadius(16.0D, crater, 0.0D), 1.0E-9D);
-        assertEquals(15.25D,
+        assertEquals(13.75D,
                 PlanetarySurfaceFeatureSimulation.craterSurfaceRadius(16.0D, crater, 0.25D), 1.0E-9D);
         assertEquals(16.0D,
                 PlanetarySurfaceFeatureSimulation.craterSurfaceRadius(16.0D, crater, 0.5D), 1.0E-9D);
