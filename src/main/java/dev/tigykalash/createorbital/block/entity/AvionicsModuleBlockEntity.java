@@ -11,6 +11,7 @@ import dev.tigykalash.createorbital.space.CelestialEnvironmentSimulation;
 import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
+import dev.tigykalash.createorbital.space.OrbitalMechanicsSimulation;
 import dev.tigykalash.createorbital.space.OrbitalMotionSimulation;
 import dev.tigykalash.createorbital.space.OrbitalNavigationSimulation;
 import dev.tigykalash.createorbital.space.OrbitalPhysicsSimulation;
