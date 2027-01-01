@@ -929,7 +929,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         };
         return new String[]{
                 "-- FLIGHT SYSTEM --",
-                "PHASE " + OrbitalFlightSimulation.phaseLabel(flightState),
+                "PHASE " + OrbitalFlightSimulation.phaseLabel(flightState.phase()),
                 "FROM " + current.toUpperCase(Locale.ROOT),
                 "TARGET " + target.toUpperCase(Locale.ROOT),
                 "PROGRESS " + OrbitalFlightSimulation.progressLabel(flightState),
