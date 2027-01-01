@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
+import dev.tigykalash.createorbital.space.CelestialEnvironmentSimulation;
 import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
@@ -228,10 +229,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         : computer.activateFlightAction();
                 player.displayClientMessage(Component.literal(message), true);
             } else {
-                displayPage = (displayPage + 1) % 8;
+                displayPage = (displayPage + 1) % 9;
                 syncClient();
                 player.displayClientMessage(Component.literal(
-                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/8)"), true);
+                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/9)"), true);
             }
             return;
         }
@@ -829,6 +830,29 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         syncClient();
     }
 
+    public String[] getEnvironmentRows() {
+        boolean deepSpace = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER;
+        CelestialEnvironmentSimulation.Conditions conditions = deepSpace
+                ? CelestialEnvironmentSimulation.deepSpace()
+                : CelestialEnvironmentSimulation.conditionsAt(
+                        flightState.currentBodyId(),
+                        OrbitalFlightSimulation.altitudeAboveBody(flightState, altitude));
+        String body = deepSpace ? "DEEP SPACE"
+                : CelestialSystem.findBody(flightState.currentBodyId())
+                        .map(CelestialSystem.Body::nameRu)
+                        .orElse(flightState.currentBodyId()).toUpperCase(Locale.ROOT);
+        return new String[]{
+                "-- ENVIRONMENT --",
+                "LOCATION " + body,
+                String.format(Locale.ROOT, "ALT %5.0fm", conditions.altitude()),
+                String.format(Locale.ROOT, "PRESS %6.2fkPa", conditions.pressureKpa()),
+                String.format(Locale.ROOT, "GRAV %5.2fg", conditions.gravityG()),
+                String.format(Locale.ROOT, "TEMP %+5.0fC", conditions.temperatureC()),
+                "AIR " + conditions.atmosphere(),
+                "STATUS " + conditions.classification()
+        };
+    }
+
     public String[] getDisplayRows() {
         AvionicsModuleBlockEntity computer = getLinkedComputer();
         if (computer == null)
@@ -847,6 +871,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         }
         if (displayPage == 6) return computer.getEngineStatusRows();
         if (displayPage == 7) return computer.getFlightStatusRows();
+        if (displayPage == 8) return computer.getEnvironmentRows();
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -935,6 +960,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 5 -> "SOLAR MAP";
             case 6 -> "ENGINE STATUS";
             case 7 -> "FLIGHT SYSTEM";
+            case 8 -> "ENVIRONMENT";
             default -> "NAV / FLIGHT";
         };
     }
@@ -1004,7 +1030,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 8);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 9);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")

@@ -1,0 +1,102 @@
+package dev.tigykalash.createorbital.space;
+
+import java.util.Locale;
+
+/**
+ * Game-scaled planetary environment profiles used by the cockpit instruments.
+ * The values are gameplay tuning, not real-world environmental guidance.
+ */
+public final class CelestialEnvironmentSimulation {
+    public record Profile(
+            double surfaceGravityG,
+            double surfaceTemperatureC,
+            double surfacePressureKpa,
+            double scaleHeight,
+            double temperatureLapseCPerUnit,
+            String atmosphere,
+            boolean breathable
+    ) {
+        public Profile {
+            surfaceGravityG = finiteClamp(surfaceGravityG, 0.0D, 10.0D, 0.0D);
+            surfaceTemperatureC = finiteClamp(surfaceTemperatureC, -300.0D, 1000.0D, 0.0D);
+            surfacePressureKpa = finiteClamp(surfacePressureKpa, 0.0D, 100_000.0D, 0.0D);
+            scaleHeight = finiteClamp(scaleHeight, 1.0D, 10_000.0D, 1.0D);
+            temperatureLapseCPerUnit = finiteClamp(temperatureLapseCPerUnit, 0.0D, 10.0D, 0.0D);
+            atmosphere = atmosphere == null ? "UNKNOWN" : atmosphere;
+        }
+    }
+
+    public record Conditions(
+            double altitude,
+            double gravityG,
+            double temperatureC,
+            double pressureKpa,
+            String atmosphere,
+            boolean breathable,
+            String classification
+    ) {
+        public String pressureLabel() {
+            return String.format(Locale.ROOT, "%.2f kPa", pressureKpa);
+        }
+    }
+
+    private CelestialEnvironmentSimulation() {
+    }
+
+    public static Profile profile(String bodyId) {
+        return switch (bodyId == null ? "" : bodyId) {
+            case "mercury" -> new Profile(0.38D, 167.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
+            case "venus" -> new Profile(0.90D, 464.0D, 9_200.0D, 75.0D, 0.22D, "CO2 / SO2", false);
+            case "terra" -> new Profile(1.00D, 15.0D, 101.3D, 110.0D, 0.08D, "N2 / O2", true);
+            case "luna" -> new Profile(0.165D, -20.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
+            case "mars" -> new Profile(0.38D, -63.0D, 0.64D, 30.0D, 0.05D, "CO2", false);
+            case "phobos" -> new Profile(0.0006D, -40.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
+            case "deimos" -> new Profile(0.0003D, -40.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
+            case "jupiter" -> new Profile(2.53D, -110.0D, 100.0D, 150.0D, 0.03D, "H2 / He", false);
+            case "europa" -> new Profile(0.134D, -160.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
+            case "saturn" -> new Profile(1.06D, -140.0D, 100.0D, 180.0D, 0.03D, "H2 / He", false);
+            case "titan" -> new Profile(0.138D, -179.0D, 146.7D, 95.0D, 0.04D, "N2 / CH4", false);
+            case "uranus" -> new Profile(0.89D, -195.0D, 100.0D, 125.0D, 0.03D, "H2 / He", false);
+            case "neptune" -> new Profile(1.14D, -200.0D, 100.0D, 130.0D, 0.03D, "H2 / He", false);
+            case "pluto" -> new Profile(0.063D, -225.0D, 0.0001D, 12.0D, 0.02D, "N2 / CH4", false);
+            default -> new Profile(1.00D, 15.0D, 101.3D, 110.0D, 0.08D, "N2 / O2", true);
+        };
+    }
+
+    public static Conditions conditionsAt(String bodyId, double altitude) {
+        Profile profile = profile(bodyId);
+        double safeAltitude = finiteClamp(altitude, 0.0D, 100_000.0D, 0.0D);
+        double pressure = profile.surfacePressureKpa() <= 0.0D
+                ? 0.0D : profile.surfacePressureKpa() * Math.exp(-safeAltitude / profile.scaleHeight());
+        double bodyRadius = CelestialSystem.findBody(bodyId)
+                .map(CelestialSystem.Body::physicalRadius).orElse(16.0D);
+        double gravityRadius = Math.max(8.0D, bodyRadius * 4.0D);
+        double gravity = profile.surfaceGravityG()
+                / Math.pow(1.0D + safeAltitude / gravityRadius, 2.0D);
+        double temperature = Math.max(-270.0D,
+                profile.surfaceTemperatureC() - safeAltitude * profile.temperatureLapseCPerUnit());
+
+        String classification;
+        if (pressure < 0.01D) {
+            classification = "VACUUM";
+        } else if (profile.breathable() && pressure >= 70.0D && pressure <= 130.0D) {
+            classification = "BREATHABLE";
+        } else if (pressure >= 500.0D) {
+            classification = "HIGH PRESSURE";
+        } else {
+            classification = "UNSAFE AIR";
+        }
+        return new Conditions(safeAltitude, gravity, temperature, pressure,
+                profile.atmosphere(), profile.breathable() && pressure >= 70.0D, classification);
+    }
+
+    public static Conditions deepSpace() {
+        return new Conditions(0.0D, 0.0D, -270.0D, 0.0D,
+                "VACUUM", false, "DEEP SPACE");
+    }
+
+    private static double finiteClamp(double value, double min, double max, double fallback) {
+        if (!Double.isFinite(value)) return fallback;
+        return Math.max(min, Math.min(max, value));
+    }
+}

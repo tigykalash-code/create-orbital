@@ -192,6 +192,17 @@ public final class OrbitalFlightSimulation {
         return state;
     }
 
+    public static double altitudeAboveBody(State state, double currentWorldAltitude) {
+        return switch (state.phase()) {
+            case SURFACE -> 0.0D;
+            case ASCENT -> Double.isFinite(currentWorldAltitude)
+                    ? Math.max(0.0D, currentWorldAltitude - state.ascentStartAltitude()) : 0.0D;
+            case LOW_ORBIT, ARRIVAL_ORBIT -> 230.0D;
+            case TRANSFER -> 100_000.0D;
+            case DESCENT -> 230.0D * (1.0D - state.progress());
+        };
+    }
+
     public static CelestialSystem.Position mapPosition(State state, long gameTime, double ascentAltitude) {
         Body current = CelestialSystem.findBody(state.currentBodyId()).orElseThrow();
         CelestialSystem.Position currentPosition = CelestialSystem.positionAt(current.id(), gameTime);
