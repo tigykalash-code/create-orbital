@@ -24,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Placeable computer, multifunction display and flight-control modules. */
 public final class AvionicsModuleBlock extends Block implements EntityBlock {
-    public enum Kind { COMPUTER, DISPLAY, CONTROL, LIFE_SUPPORT }
+    public enum Kind { COMPUTER, DISPLAY, CONTROL, LIFE_SUPPORT, POWER_CELL }
     public static final DirectionProperty FACING = DirectionProperty.create("facing", Direction.Plane.HORIZONTAL);
     private final Kind kind;
 

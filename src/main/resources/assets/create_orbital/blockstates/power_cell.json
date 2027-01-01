@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"create_orbital:block/power_cell"},"facing=east":{"model":"create_orbital:block/power_cell","y":90},"facing=south":{"model":"create_orbital:block/power_cell","y":180},"facing=west":{"model":"create_orbital:block/power_cell","y":270}}}

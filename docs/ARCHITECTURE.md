@@ -143,3 +143,10 @@ This remains a game-scale abstraction. It does not simulate actual atmospheric c
 ## Dev.85 — serviceable oxygen reserve
 
 A consumable `oxygen_cartridge` item refills a linked `life_support_unit` by 50 percentage points, clamped to 100%, and consumes one item outside creative mode. The cartridge can be crafted (iron, copper, redstone and a glass bottle) and is available in the Orbital creative tab. The refill operation is server-side and synchronizes the module state.
+
+
+## Dev.86 — modular power distribution
+
+A placeable `power_cell` stores 1000 game-scale energy units. The flight computer discovers the nearest cell in the same Level/sublevel and draws a small idle load; display/control modules and life support inherit the computer's cell link. Life support draws a higher load while running its regulator. Consumers enter an offline state if their linked cell is disabled or cannot satisfy the next draw. If no cell is linked, modules retain the standalone/internal-power fallback for compatibility with older builds and early test craft.
+
+Right-click on the cell toggles its output. A consumable `power_cartridge` restores 500 units, clamped to the storage capacity. State and network links are persisted/synchronized through BlockEntity NBT. A pure-Java `PowerStorageSimulation` with tests covers capacity, consumption, disabled output, recharge and invalid inputs.

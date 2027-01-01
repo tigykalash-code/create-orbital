@@ -25,7 +25,8 @@ public final class OrbitalBlockEntities {
                     OrbitalBlocks.FLIGHT_COMPUTER.get(),
                     OrbitalBlocks.MFD_DISPLAY.get(),
                     OrbitalBlocks.FLIGHT_CONTROL_PANEL.get(),
-                    OrbitalBlocks.LIFE_SUPPORT_UNIT.get()).build(null));
+                    OrbitalBlocks.LIFE_SUPPORT_UNIT.get(),
+                    OrbitalBlocks.POWER_CELL.get()).build(null));
 
     private OrbitalBlockEntities() { }
     public static void register(IEventBus modEventBus) { BLOCK_ENTITY_TYPES.register(modEventBus); }

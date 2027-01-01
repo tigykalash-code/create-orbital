@@ -185,7 +185,9 @@ tasks.register('mergeOrbitalTranslations') {
                         'block.create_orbital.flight_control_panel': 'Flight Control Panel',
                         'block.create_orbital.pilot_seat': 'Pilot Seat',
                         'block.create_orbital.life_support_unit': 'Life Support Unit',
-                        'item.create_orbital.oxygen_cartridge': 'Oxygen Cartridge'
+                        'item.create_orbital.oxygen_cartridge': 'Oxygen Cartridge',
+                        'block.create_orbital.power_cell': 'Power Cell',
+                        'item.create_orbital.power_cartridge': 'Energy Cartridge'
                 ],
                 'ru_ru': [
                         'block.create_orbital.flight_computer': 'Бортовой компьютер',
@@ -193,7 +195,9 @@ tasks.register('mergeOrbitalTranslations') {
                         'block.create_orbital.flight_control_panel': 'Панель управления полётом',
                         'block.create_orbital.pilot_seat': 'Кресло пилота',
                         'block.create_orbital.life_support_unit': 'Блок жизнеобеспечения',
-                        'item.create_orbital.oxygen_cartridge': 'Кислородный картридж'
+                        'item.create_orbital.oxygen_cartridge': 'Кислородный картридж',
+                        'block.create_orbital.power_cell': 'Аккумуляторный блок',
+                        'item.create_orbital.power_cartridge': 'Энергоячейка'
                 ]
         ]
         overlays.each { locale, additions ->

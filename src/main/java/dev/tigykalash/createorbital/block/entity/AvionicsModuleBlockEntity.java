@@ -7,6 +7,7 @@ import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
+import dev.tigykalash.createorbital.space.PowerStorageSimulation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -39,7 +40,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private BlockPos linkedComputerPos;
     private BlockPos linkedCapsulePos;
     private BlockPos linkedLifeSupportPos;
+    private BlockPos linkedPowerUnitPos;
     private boolean networkPowered;
+    private boolean externalPowerAvailable = true;
+    private PowerStorageSimulation.State powerState = PowerStorageSimulation.State.initial();
+    private int lastPowerDisplayPercent = 100;
     private LifeSupportSimulation.State lifeSupportState = LifeSupportSimulation.State.initial();
     private int lastLifeSupportOxygen = 100;
     private int lastLifeSupportPressure = 100;
@@ -61,7 +66,45 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean isDisplayModule() { return getBlockState().is(OrbitalBlocks.MFD_DISPLAY.get()); }
     public boolean isControlModule() { return getBlockState().is(OrbitalBlocks.FLIGHT_CONTROL_PANEL.get()); }
     public boolean isLifeSupportModule() { return getBlockState().is(OrbitalBlocks.LIFE_SUPPORT_UNIT.get()); }
-    public boolean isPowered() { return powered; }
+    public boolean isPowerModule() { return getBlockState().is(OrbitalBlocks.POWER_CELL.get()); }
+    public boolean isPowered() {
+        return isPowerModule() ? powered && !powerState.isDepleted()
+                : powered && (linkedPowerUnitPos == null || externalPowerAvailable);
+    }
+    public double getPowerCharge() { return powerState.charge(); }
+    public double getPowerPercentage() { return powerState.percentage(); }
+    public boolean isPowerOutputEnabled() { return powerState.outputEnabled(); }
+    public String[] getPowerRows() {
+        return new String[]{
+                "-- POWER CELL --",
+                String.format(Locale.ROOT, "CHARGE %5.1f%%", powerState.percentage()),
+                String.format(Locale.ROOT, "ENERGY %6.1f", powerState.charge()),
+                "OUTPUT " + (isPowered() ? "ONLINE" : "OFFLINE"),
+                powerState.isDepleted() ? "CELL DEPLETED" : "STORAGE READY",
+                "CAPACITY 1000",
+                "POWER STATUS",
+                "RCLICK: OUTPUT"
+        };
+    }
+
+    private boolean drawPower(double amount) {
+        if (!isPowerModule() || !isPowered() || !powerState.canSupply(amount)) return false;
+        int oldPercent = (int) Math.floor(powerState.percentage());
+        powerState = powerState.consume(amount);
+        int newPercent = (int) Math.floor(powerState.percentage());
+        if (newPercent != oldPercent) syncClient();
+        return true;
+    }
+
+    public boolean refillPower(double amount) {
+        if (!isPowerModule() || amount <= 0.0D || powerState.charge() >= PowerStorageSimulation.CAPACITY) {
+            return false;
+        }
+        powerState = powerState.recharge(amount);
+        lastPowerDisplayPercent = (int) Math.floor(powerState.percentage());
+        syncClient();
+        return true;
+    }
     public double getLifeSupportOxygen() { return lifeSupportState.oxygen(); }
     public double getLifeSupportPressure() { return lifeSupportState.pressure(); }
     public int getLifeSupportCrew() { return lifeSupportState.crew(); }
@@ -75,6 +118,24 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 || lifeSupportState.oxygen() >= LifeSupportSimulation.MAX_OXYGEN) return false;
         lifeSupportState = lifeSupportState.withOxygenAdded(amount);
         lastLifeSupportOxygen = (int) Math.floor(lifeSupportState.oxygen());
+        syncClient();
+        return true;
+    }
+
+    public boolean refillPower(double amount) {
+        if (!isPowerModule() || amount <= 0.0D
+                || powerState.charge() >= PowerStorageSimulation.CAPACITY) return false;
+        powerState = powerState.recharge(amount);
+        lastPowerDisplayPercent = (int) Math.floor(powerState.percentage());
+        syncClient();
+        return true;
+    }
+
+    public boolean refillPower(double amount) {
+        if (!isPowerModule() || amount <= 0.0D
+                || powerState.charge() >= PowerStorageSimulation.CAPACITY) return false;
+        powerState = powerState.recharge(amount);
+        lastPowerDisplayPercent = (int) Math.floor(powerState.percentage());
         syncClient();
         return true;
     }
@@ -97,6 +158,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     public void interact(Player player) {
+        if (isPowerModule()) {
+            powered = !powered;
+            powerState = powerState.withOutput(powered);
+            syncClient();
+            player.displayClientMessage(Component.literal(
+                    powered ? "Выход аккумулятора включён." : "Выход аккумулятора отключён."), true);
+            return;
+        }
         if (isComputerModule()) {
             powered = !powered;
             syncClient();
@@ -114,7 +183,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (isLifeSupportModule()) {
             if (player.isShiftKeyDown()) {
                 powered = !powered;
-                lifeSupportState = lifeSupportState.withPower(powered);
+                lifeSupportState = lifeSupportState.withPower(isPowered());
                 player.displayClientMessage(Component.literal(
                         powered ? "Система жизнеобеспечения включена." : "Система жизнеобеспечения выключена."), true);
             } else {
@@ -157,6 +226,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         long now = level.getGameTime();
         if (now == lastTick) return;
         lastTick = now;
+        if (!isPowerModule()) tickPowerConsumer();
         if (isLifeSupportModule()) tickLifeSupport();
         if (++scanTicks < SCAN_INTERVAL) return;
         scanTicks = 0;
@@ -164,15 +234,26 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         BlockPos oldComputer = linkedComputerPos;
         BlockPos oldCapsule = linkedCapsulePos;
         BlockPos oldLifeSupport = linkedLifeSupportPos;
+        BlockPos oldPowerUnit = linkedPowerUnitPos;
         boolean oldPower = networkPowered;
-        if (isComputerModule()) {
+        if (isPowerModule()) {
+            linkedComputerPos = null;
+            linkedCapsulePos = null;
+            linkedLifeSupportPos = null;
+            linkedPowerUnitPos = null;
+            networkPowered = powered && !powerState.isDepleted();
+        } else if (isComputerModule()) {
             linkedComputerPos = null;
             linkedCapsulePos = findNearest(worldPosition, RANGE, 5,
                     be -> be instanceof CommandCapsuleBlockEntity);
             linkedLifeSupportPos = findNearest(worldPosition, RANGE, 5,
                     be -> be instanceof AvionicsModuleBlockEntity module
                             && module != this && module.isLifeSupportModule());
-            networkPowered = powered;
+            linkedPowerUnitPos = findNearest(worldPosition, RANGE, 5,
+                    be -> be instanceof AvionicsModuleBlockEntity module
+                            && module != this && module.isPowerModule());
+            externalPowerAvailable = true;
+            networkPowered = isPowered();
         } else {
             linkedComputerPos = findNearest(worldPosition, RANGE, 5,
                     be -> be instanceof AvionicsModuleBlockEntity module
@@ -183,10 +264,31 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             networkPowered = computer != null && computer.isPowered();
             linkedCapsulePos = computer == null ? null : computer.getLinkedCapsulePos();
             linkedLifeSupportPos = computer == null ? null : computer.getLinkedLifeSupportPos();
+            linkedPowerUnitPos = computer == null ? null : computer.getLinkedPowerUnitPos();
+            externalPowerAvailable = computer == null || computer.isPowered();
         }
         if (!samePos(oldComputer, linkedComputerPos) || !samePos(oldCapsule, linkedCapsulePos)
                 || !samePos(oldLifeSupport, linkedLifeSupportPos)
+                || !samePos(oldPowerUnit, linkedPowerUnitPos)
                 || oldPower != networkPowered) syncClient();
+    }
+
+    private void tickPowerConsumer() {
+        if (isPowerModule()) return;
+        boolean previousAvailability = externalPowerAvailable;
+        if (linkedPowerUnitPos == null) {
+            externalPowerAvailable = true;
+        } else {
+            Level level = getLevel();
+            AvionicsModuleBlockEntity source = level != null
+                    && level.getBlockEntity(linkedPowerUnitPos) instanceof AvionicsModuleBlockEntity module
+                    && module.isPowerModule() ? module : null;
+            double demand = isComputerModule() ? 0.0002D
+                    : isLifeSupportModule() ? 0.001D
+                    : isDisplayModule() ? 0.00005D : 0.0001D;
+            externalPowerAvailable = source != null && source.drawPower(demand);
+        }
+        if (previousAvailability != externalPowerAvailable) syncClient();
     }
 
     private void tickLifeSupport() {
@@ -200,7 +302,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         AABB bounds = new AABB(worldPosition).inflate(8.0D);
         int crew = level.getEntitiesOfClass(Player.class, bounds,
                 player -> player.isAlive() && !player.isSpectator()).size();
-        lifeSupportState = lifeSupportState.withPower(powered).tick(crew);
+        lifeSupportState = lifeSupportState.withPower(isPowered()).tick(crew);
 
         int oxygen = (int) Math.floor(lifeSupportState.oxygen());
         int pressure = (int) Math.round(lifeSupportState.pressure());
@@ -231,6 +333,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     public String[] getLifeSupportRows() {
+        AvionicsModuleBlockEntity battery = findLinkedPowerModule();
         return new String[]{
                 "-- LIFE SUPPORT --",
                 String.format(Locale.ROOT, "O2  %5.1f%%", lifeSupportState.oxygen()),
@@ -238,8 +341,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 "CREW " + lifeSupportState.crew(),
                 "FLOW " + (lifeSupportState.oxygenFlowActive() ? "ON" : "OFF"),
                 "VENT " + (lifeSupportState.ventOpen() ? "OPEN" : "SEALED"),
-                "LIFE " + lifeSupportState.statusLabel(),
-                "RCLICK: VENT SHIFT: POWER"
+                "POWER " + (isPowered() ? "ONLINE" : "OFFLINE"),
+                battery == null ? "RCLICK: VENT SHIFT: POWER"
+                        : String.format(Locale.ROOT, "CELL %3.0f%%", battery.getPowerPercentage())
         };
     }
 
@@ -250,7 +354,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     private void tickPhysicsTelemetry(ServerSubLevel subLevel) {
-        if (!isComputerModule() || !powered) {
+        if (!isComputerModule() || !isPowered()) {
             clearPhysicsTelemetry();
             return;
         }
@@ -335,6 +439,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     private BlockPos getLinkedCapsulePos() { return linkedCapsulePos; }
     private BlockPos getLinkedLifeSupportPos() { return linkedLifeSupportPos; }
+    private BlockPos getLinkedPowerUnitPos() { return linkedPowerUnitPos; }
+
+    private AvionicsModuleBlockEntity findLinkedPowerModule() {
+        Level level = getLevel();
+        AvionicsModuleBlockEntity computer = isComputerModule() ? this : getLinkedComputer();
+        BlockPos source = computer == null ? null : computer.getLinkedPowerUnitPos();
+        return source != null
+                && level != null
+                && level.getBlockEntity(source) instanceof AvionicsModuleBlockEntity module
+                && module.isPowerModule() ? module : null;
+    }
 
     private AvionicsModuleBlockEntity findLinkedLifeSupportModule() {
         Level level = getLevel();
@@ -396,8 +511,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         AvionicsModuleBlockEntity computer = getLinkedComputer();
         if (computer == null)
             return new String[]{"ORBITAL MFD", "NO COMPUTER", "LINK SEARCH...", "", "", "", "", "R-CLICK: PAGE"};
-        if (!computer.powered)
-            return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK AVIONICS", "", "", "", "", "R-CLICK: PAGE"};
+        if (!computer.isPowered())
+            return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK POWER", "", "", "", "", "R-CLICK: PAGE"};
         Level level = getLevel();
         long gameTime = level == null ? 0L : level.getGameTime();
         if (displayPage == 4) {
@@ -462,16 +577,20 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     "CRAFT ORIENTATION",
                     "R-CLICK: PAGE"
             };
-            case 3 -> new String[]{
-                    "-- SYSTEM STATUS --",
-                    "COMPUTER ONLINE",
-                    "AVIONICS " + (cabin == null || cabin.isAvionicsPowered() ? "ON" : "OFF"),
-                    "TELEMETRY OK",
-                    "ALT " + String.format(Locale.ROOT, "%.0fm", computer.altitude),
-                    "SPD " + String.format(Locale.ROOT, "%.1fm/s", computer.totalSpeed),
-                    "CABIN " + (cabin == null ? "NOT FOUND" : "LINKED"),
-                    "R-CLICK: PAGE"
-            };
+            case 3 -> {
+                AvionicsModuleBlockEntity battery = computer.findLinkedPowerModule();
+                yield new String[]{
+                        "-- SYSTEM STATUS --",
+                        "COMPUTER ONLINE",
+                        "AVIONICS " + (cabin == null || cabin.isAvionicsPowered() ? "ON" : "OFF"),
+                        "TELEMETRY OK",
+                        "ALT " + String.format(Locale.ROOT, "%.0fm", computer.altitude),
+                        "SPD " + String.format(Locale.ROOT, "%.1fm/s", computer.totalSpeed),
+                        "POWER " + (battery == null ? "INTERNAL"
+                                : String.format(Locale.ROOT, "%.0f%%", battery.getPowerPercentage())),
+                        "R-CLICK: PAGE"
+                };
+            }
             default -> new String[]{
                     "-- NAV / FLIGHT --",
                     String.format(Locale.ROOT, "ALT  %7.0fm", computer.altitude),
@@ -516,7 +635,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putBoolean("ModulePowered", powered);
         tag.putInt("DisplayPage", displayPage);
         tag.putBoolean("NetworkPowered", networkPowered);
+        tag.putBoolean("ExternalPowerAvailable", externalPowerAvailable);
         if (linkedComputerPos != null) tag.putLong("LinkedComputerPos", linkedComputerPos.asLong());
+        if (linkedPowerUnitPos != null) tag.putLong("LinkedPowerUnitPos", linkedPowerUnitPos.asLong());
+        tag.putDouble("PowerCellCharge", powerState.charge());
+        tag.putBoolean("PowerCellOutput", powerState.outputEnabled());
         if (linkedCapsulePos != null) tag.putLong("LinkedCapsulePos", linkedCapsulePos.asLong());
         if (linkedLifeSupportPos != null) tag.putLong("LinkedLifeSupportPos", linkedLifeSupportPos.asLong());
         tag.putDouble("LifeSupportOxygen", lifeSupportState.oxygen());
@@ -546,15 +669,24 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         displayPage = Math.floorMod(tag.getInt("DisplayPage"), 6);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
+        linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")
+                ? BlockPos.of(tag.getLong("LinkedPowerUnitPos")) : null;
         linkedCapsulePos = tag.contains("LinkedCapsulePos")
                 ? BlockPos.of(tag.getLong("LinkedCapsulePos")) : null;
         linkedLifeSupportPos = tag.contains("LinkedLifeSupportPos")
                 ? BlockPos.of(tag.getLong("LinkedLifeSupportPos")) : null;
         networkPowered = tag.getBoolean("NetworkPowered");
+        externalPowerAvailable = !tag.contains("ExternalPowerAvailable")
+                || tag.getBoolean("ExternalPowerAvailable");
+        powerState = new PowerStorageSimulation.State(
+                tag.contains("PowerCellCharge") ? tag.getDouble("PowerCellCharge")
+                        : PowerStorageSimulation.CAPACITY,
+                !tag.contains("PowerCellOutput") || tag.getBoolean("PowerCellOutput"));
+        lastPowerDisplayPercent = (int) Math.floor(powerState.percentage());
         lifeSupportState = new LifeSupportSimulation.State(
                 tag.contains("LifeSupportOxygen") ? tag.getDouble("LifeSupportOxygen") : 100.0D,
                 tag.contains("LifeSupportPressure") ? tag.getDouble("LifeSupportPressure") : 100.0D,
-                tag.getInt("LifeSupportCrew"), powered, tag.getBoolean("LifeSupportVentOpen"));
+                tag.getInt("LifeSupportCrew"), isPowered(), tag.getBoolean("LifeSupportVentOpen"));
         lastLifeSupportOxygen = (int) Math.floor(lifeSupportState.oxygen());
         lastLifeSupportPressure = (int) Math.round(lifeSupportState.pressure());
         lastLifeSupportCrew = lifeSupportState.crew();

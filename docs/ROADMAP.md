@@ -124,3 +124,18 @@
 - [x] Crafting recipe and dedicated item icon.
 - [x] Server-side refill and stack consumption.
 - [ ] Later: connect larger refill canisters / depot service points to planetary infrastructure.
+
+
+### Dev.86 — power storage and distribution
+- [x] Standalone rechargeable power-cell block.
+- [x] Automatic computer discovery and module-level power distribution.
+- [x] Energy draw for computer, MFD/control and life-support consumers.
+- [x] Offline display state when a connected cell is disabled or depleted.
+- [x] Consumable 50% power cartridge, crafting recipes and custom textures.
+- [x] Unit tests for energy capacity, consumption, recharge and output state.
+
+### Next propulsion and vehicle milestones
+- [ ] Common rocket subsystem registry for engines, tanks, seats and avionics.
+- [ ] Fuel/engine adapters for the installed Create Propulsion and Aeronautics versions.
+- [ ] Engine control, ignition, throttle and stage sequencing through the flight computer.
+- [ ] Persistent spacecraft orbit propagation, orbital transfers, docking and landing.
