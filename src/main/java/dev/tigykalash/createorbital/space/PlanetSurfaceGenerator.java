@@ -19,7 +19,7 @@ public final class PlanetSurfaceGenerator {
     public static BlockPos generateLandingSite(ServerLevel level, Body body, int centerX, int centerZ) {
         if (body.id().equals("terra")) {
             int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, centerX, centerZ);
-            buildLandingPad(level, centerX, groundY, centerZ, Blocks.IRON_BLOCK);
+            buildLandingPad(level, centerX, groundY, centerZ, Blocks.IRON_BLOCK.defaultBlockState());
             return new BlockPos(centerX, groundY + 8, centerZ);
         }
 
