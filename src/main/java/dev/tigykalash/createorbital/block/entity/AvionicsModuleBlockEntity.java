@@ -13,6 +13,7 @@ import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
 import dev.tigykalash.createorbital.space.PlanetSurfaceGenerator;
 import dev.tigykalash.createorbital.space.PowerStorageSimulation;
+import dev.tigykalash.createorbital.space.SolarSystemSavedData;
 import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
 import dev.propulsionteam.propulsionsimulated.content.thruster.thruster.ThrusterBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -517,12 +518,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 || flightState.phase() != OrbitalFlightSimulation.Phase.ASCENT) return;
         Level level = getLevel();
         if (level == null || level.isClientSide) return;
+        if (!(level instanceof ServerLevel serverLevel)) return;
         Vector3d ship = new Vector3d(subLevel.logicalPose().position());
-        CelestialSystem.Position home = CelestialSystem.positionAt(
-                flightState.currentBodyId(), level.getGameTime());
-        solarSystemOffsetX = ship.x - home.x();
-        solarSystemOffsetZ = ship.z - home.z();
-        solarSystemAnchored = true;
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        system.initializeIfAbsent(flightState.currentBodyId(), ship.x, ship.z, level.getGameTime());
+        solarSystemOffsetX = system.originX();
+        solarSystemOffsetZ = system.originZ();
+        solarSystemAnchored = system.isInitialized();
         syncClient();
     }
 
@@ -558,9 +560,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (body == null || !solarSystemAnchored) return;
         Level level = getLevel();
         if (!(level instanceof ServerLevel serverLevel)) return;
-        CelestialSystem.Position bodyPosition = CelestialSystem.positionAt(bodyId, gameTime);
-        double x = solarSystemOffsetX + bodyPosition.x();
-        double z = solarSystemOffsetZ + bodyPosition.z();
+        Vector3d ship = new Vector3d(subLevel.logicalPose().position());
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        system.initializeIfAbsent(flightState.currentBodyId(), ship.x, ship.z, gameTime);
+        CelestialSystem.Position bodyPosition = system.worldPosition(bodyId, gameTime);
+        double x = bodyPosition.x();
+        double z = bodyPosition.z();
         PlanetSurfaceGenerator.generateOrbitBody(serverLevel, body, (int) Math.round(x), (int) Math.round(z));
         double y = 104.0D + bodyPosition.y() * 0.04D
                 + PlanetSurfaceGenerator.visualRadius(body) + 230.0D;
@@ -572,9 +577,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (body == null || !solarSystemAnchored) return;
         Level level = getLevel();
         if (!(level instanceof ServerLevel serverLevel)) return;
-        CelestialSystem.Position bodyPosition = CelestialSystem.positionAt(bodyId, gameTime);
-        int x = (int) Math.round(solarSystemOffsetX + bodyPosition.x());
-        int z = (int) Math.round(solarSystemOffsetZ + bodyPosition.z());
+        Vector3d ship = new Vector3d(subLevel.logicalPose().position());
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        system.initializeIfAbsent(flightState.currentBodyId(), ship.x, ship.z, gameTime);
+        CelestialSystem.Position bodyPosition = system.worldPosition(bodyId, gameTime);
+        int x = (int) Math.round(bodyPosition.x());
+        int z = (int) Math.round(bodyPosition.z());
         BlockPos landing = PlanetSurfaceGenerator.generateLandingSite(serverLevel, body, x, z);
         teleportSubLevel(subLevel, new Vector3d(landing.getX() + 0.5D, landing.getY(), landing.getZ() + 0.5D));
         // The next launch re-aligns the physical system origin to the planet's
