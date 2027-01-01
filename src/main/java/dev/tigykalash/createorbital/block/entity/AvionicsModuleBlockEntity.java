@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
+import dev.tigykalash.createorbital.space.CelestialSystem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -42,6 +43,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double altitude, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed, groundTrack;
     private boolean groundTrackValid;
+    private String targetBodyId = "terra";
 
     public AvionicsModuleBlockEntity(BlockPos pos, BlockState state) {
         super(OrbitalBlockEntities.AVIONICS_MODULE.get(), pos, state);
@@ -78,10 +80,22 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return;
         }
         if (isDisplayModule()) {
-            displayPage = (displayPage + 1) % 4;
+            displayPage = (displayPage + 1) % 5;
             syncClient();
             player.displayClientMessage(Component.literal(
-                    "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/4)"), true);
+                    "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/5)"), true);
+            return;
+        }
+        if (isControlModule() && player.isShiftKeyDown()) {
+            AvionicsModuleBlockEntity computer = getLinkedComputer();
+            if (computer == null) {
+                player.displayClientMessage(Component.literal("Бортовой компьютер не найден."), true);
+            } else {
+                computer.cycleTarget();
+                player.displayClientMessage(Component.literal(
+                        "Цель навигации: " + CelestialSystem.findBody(computer.targetBodyId)
+                                .map(CelestialSystem.Body::nameRu).orElse(computer.targetBodyId)), true);
+            }
             return;
         }
 
@@ -271,6 +285,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return new String[]{"ORBITAL MFD", "NO COMPUTER", "LINK SEARCH...", "", "", "", "", "R-CLICK: PAGE"};
         if (!computer.powered)
             return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK AVIONICS", "", "", "", "", "R-CLICK: PAGE"};
+        if (displayPage == 4) {
+            Level level = getLevel();
+            return CelestialSystem.navigationRows(computer.targetBodyId,
+                    level == null ? 0L : level.getGameTime());
+        }
         if (!computer.telemetryLinked) {
             if (displayPage == 1)
                 return new String[]{"-- LIFE SUPPORT --", "NO CABIN DATA", "LIFE MODULE OFF", "", "", "", "", "R-CLICK: PAGE"};
@@ -324,11 +343,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         };
     }
 
+    public String getTargetBodyId() { return targetBodyId; }
+
+    private void cycleTarget() {
+        targetBodyId = CelestialSystem.nextTargetId(targetBodyId);
+        syncClient();
+    }
+
     private static String pageName(int page) {
         return switch (page) {
             case 1 -> "LIFE SUPPORT";
             case 2 -> "ATTITUDE";
             case 3 -> "SYSTEM STATUS";
+            case 4 -> "SOLAR SYSTEM";
             default -> "NAV / FLIGHT";
         };
     }
@@ -349,6 +376,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (linkedComputerPos != null) tag.putLong("LinkedComputerPos", linkedComputerPos.asLong());
         if (linkedCapsulePos != null) tag.putLong("LinkedCapsulePos", linkedCapsulePos.asLong());
         tag.putBoolean("ComputerTelemetryLinked", telemetryLinked);
+        tag.putString("TargetBodyId", targetBodyId);
         tag.putDouble("ComputerAltitude", altitude);
         tag.putDouble("ComputerHorizontalSpeed", horizontalSpeed);
         tag.putDouble("ComputerVerticalSpeed", verticalSpeed);
@@ -365,13 +393,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 4);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 5);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedCapsulePos = tag.contains("LinkedCapsulePos")
                 ? BlockPos.of(tag.getLong("LinkedCapsulePos")) : null;
         networkPowered = tag.getBoolean("NetworkPowered");
         telemetryLinked = tag.getBoolean("ComputerTelemetryLinked");
+        targetBodyId = tag.contains("TargetBodyId") ? tag.getString("TargetBodyId") : "terra";
+        if (CelestialSystem.findBody(targetBodyId).isEmpty()) targetBodyId = "terra";
         altitude = tag.getDouble("ComputerAltitude");
         horizontalSpeed = tag.getDouble("ComputerHorizontalSpeed");
         verticalSpeed = tag.getDouble("ComputerVerticalSpeed");
