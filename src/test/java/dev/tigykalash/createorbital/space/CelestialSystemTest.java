@@ -40,6 +40,12 @@ class CelestialSystemTest {
     }
 
     @Test
+    void unknownPlanetVisualScaleUsesASafeMinimum() {
+        assertEquals(6, PlanetVisualScale.radiusFor("unknown", Double.NaN));
+        assertEquals(6, PlanetVisualScale.radiusFor("unknown", -10.0D));
+    }
+
+    @Test
     void oneFullGameOrbitReturnsPlanetToItsStartingPosition() {
         CelestialSystem.Body terra = CelestialSystem.findBody("terra").orElseThrow();
         CelestialSystem.Position start = CelestialSystem.positionAt("terra", 0L);

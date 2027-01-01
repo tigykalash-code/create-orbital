@@ -63,9 +63,7 @@ public final class PlanetSurfaceGenerator {
                     if (distanceSquared > radiusSquared) continue;
 
                     BlockState state;
-                    if (dx == 0 && dy == 0 && dz == 0) {
-                        state = Blocks.LODESTONE.defaultBlockState();
-                    } else if (distanceSquared >= innerSquared) {
+                    if (distanceSquared >= innerSquared) {
                         state = surfaceBlock(body.id(), dx, dy, dz, radius);
                     } else {
                         state = interior;
@@ -75,6 +73,9 @@ public final class PlanetSurfaceGenerator {
             }
         }
 
+        // Write the completion marker only after the body is fully generated.
+        // If generation is interrupted, the next visit can safely rebuild it.
+        level.setBlock(center, Blocks.LODESTONE.defaultBlockState(), 3);
         if (body.id().equals("saturn")) generateSaturnRings(level, centerX, centerZ, radius);
     }
 
