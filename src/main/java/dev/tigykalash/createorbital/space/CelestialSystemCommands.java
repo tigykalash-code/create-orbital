@@ -71,9 +71,11 @@ public final class CelestialSystemCommands {
                 "Журнал исследований: " + research.surveyedCount() + "/"
                         + PlanetaryResearchSimulation.surveyableBodyCount() + " доступных твёрдых тел; "
                         + research.landmarkSurveyCount() + " найденных объектов"), false);
-        if (research.surveyedBodies().isEmpty()) {
+        if (research.surveyedBodies().isEmpty()
+                && research.landmarkSurveyors().isEmpty()
+                && research.analyzedLandmarkSurveyors().isEmpty()) {
             context.getSource().sendSuccess(() -> Component.literal(
-                    "Пока нет записей. Используй планетарный сканер на посадочной площадке."), false);
+                    "Пока нет записей. Используй сканер и лабораторный анализатор на планетарных находках."), false);
             return 0;
         }
         for (String id : research.surveyedBodies()) {
@@ -96,7 +98,23 @@ public final class CelestialSystemCommands {
             context.getSource().sendSuccess(() -> Component.literal(
                     "  • " + bodyName + " — " + name + " — первый исследователь: " + entry.getValue()), false);
         }
-        return research.surveyedCount() + research.landmarkSurveyCount();
+        for (var entry : research.analyzedLandmarkSurveyors().entrySet()) {
+            int separator = entry.getKey().indexOf('/');
+            if (separator <= 0) continue;
+            String bodyId = entry.getKey().substring(0, separator);
+            String landmarkId = entry.getKey().substring(separator + 1);
+            int radius = CelestialSystem.findBody(bodyId)
+                    .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
+            String landmarkName = PlanetarySurfaceFeatureSimulation.findLandmark(bodyId, landmarkId, radius)
+                    .map(PlanetarySurfaceFeatureSimulation.Landmark::nameRu).orElse(landmarkId);
+            String bodyName = CelestialSystem.findBody(bodyId).map(Body::nameRu).orElse(bodyId);
+            context.getSource().sendSuccess(() -> Component.literal(
+                    "  ✓ АНАЛИЗ: " + bodyName + " — " + landmarkName
+                            + " — аналитик: " + entry.getValue()), false);
+        }
+        context.getSource().sendSuccess(() -> Component.literal(
+                "Завершено лабораторных анализов: " + research.analysisCount()), false);
+        return research.surveyedCount() + research.landmarkSurveyCount() + research.analysisCount();
     }
 
 

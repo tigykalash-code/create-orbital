@@ -201,7 +201,8 @@ tasks.register('mergeOrbitalTranslations') {
                         'item.create_orbital.space_suit_boots': 'EVA Suit Boots',
                         'item.create_orbital.planetary_survey_scanner': 'Planetary Survey Scanner',
                         'item.create_orbital.satellite_deployment_kit': 'Satellite Deployment Kit',
-                        'item.create_orbital.planetary_sample': 'Planetary Sample'
+                        'item.create_orbital.planetary_sample': 'Planetary Sample',
+                        'item.create_orbital.planetary_sample_analyzer': 'Planetary Sample Analyzer'
                 ],
                 'ru_ru': [
                         'block.create_orbital.flight_computer': 'Бортовой компьютер',
@@ -219,7 +220,8 @@ tasks.register('mergeOrbitalTranslations') {
                         'item.create_orbital.space_suit_boots': 'Ботинки скафандра',
                         'item.create_orbital.planetary_survey_scanner': 'Планетарный сканер',
                         'item.create_orbital.satellite_deployment_kit': 'Комплект развёртывания спутника',
-                        'item.create_orbital.planetary_sample': 'Планетарный образец'
+                        'item.create_orbital.planetary_sample': 'Планетарный образец',
+                        'item.create_orbital.planetary_sample_analyzer': 'Планетарный анализатор образцов'
                 ]
         ]
         overlays.each { locale, additions ->

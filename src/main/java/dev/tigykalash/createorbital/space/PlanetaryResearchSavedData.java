@@ -16,13 +16,14 @@ import java.util.TreeSet;
 /** Shared multiplayer science log, persistent across world restarts. */
 public final class PlanetaryResearchSavedData extends SavedData {
     private static final String DATA_NAME = "create_orbital_planetary_research";
-    private static final int DATA_VERSION = 2;
+    private static final int DATA_VERSION = 3;
     private static final Factory<PlanetaryResearchSavedData> FACTORY =
             new Factory<>(PlanetaryResearchSavedData::new, PlanetaryResearchSavedData::load);
 
     private final Set<String> surveyedBodies = new TreeSet<>();
     private final Map<String, String> firstSurveyors = new TreeMap<>();
     private final Map<String, String> landmarkSurveyors = new TreeMap<>();
+    private final Map<String, String> analyzedLandmarkSurveyors = new TreeMap<>();
 
     public static PlanetaryResearchSavedData get(ServerLevel level) {
         return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
@@ -78,6 +79,30 @@ public final class PlanetaryResearchSavedData extends SavedData {
         return Collections.unmodifiableMap(new TreeMap<>(landmarkSurveyors));
     }
 
+
+    public synchronized boolean recordAnalysis(String bodyId, String landmarkId, String analyst) {
+        int radius = CelestialSystem.findBody(bodyId)
+                .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
+        if (PlanetarySurfaceFeatureSimulation.findLandmark(bodyId, landmarkId, radius).isEmpty()) return false;
+        String key = bodyId + "/" + landmarkId;
+        if (!landmarkSurveyors.containsKey(key) || analyzedLandmarkSurveyors.containsKey(key)) return false;
+        analyzedLandmarkSurveyors.put(key, analyst == null || analyst.isBlank() ? "unknown" : analyst);
+        setDirty();
+        return true;
+    }
+
+    public synchronized boolean isLandmarkAnalyzed(String bodyId, String landmarkId) {
+        return analyzedLandmarkSurveyors.containsKey(bodyId + "/" + landmarkId);
+    }
+
+    public synchronized int analysisCount() {
+        return analyzedLandmarkSurveyors.size();
+    }
+
+    public synchronized Map<String, String> analyzedLandmarkSurveyors() {
+        return Collections.unmodifiableMap(new TreeMap<>(analyzedLandmarkSurveyors));
+    }
+
     @Override
     public synchronized CompoundTag save(CompoundTag root, HolderLookup.Provider registries) {
         root.putInt("data_version", DATA_VERSION);
@@ -100,6 +125,17 @@ public final class PlanetaryResearchSavedData extends SavedData {
             landmarks.add(landmark);
         }
         root.put("landmark_surveys", landmarks);
+        ListTag analyses = new ListTag();
+        for (Map.Entry<String, String> entry : analyzedLandmarkSurveyors.entrySet()) {
+            int separator = entry.getKey().indexOf('/');
+            if (separator <= 0 || separator >= entry.getKey().length() - 1) continue;
+            CompoundTag analysis = new CompoundTag();
+            analysis.putString("body", entry.getKey().substring(0, separator));
+            analysis.putString("id", entry.getKey().substring(separator + 1));
+            analysis.putString("analyst", entry.getValue());
+            analyses.add(analysis);
+        }
+        root.put("landmark_analyses", analyses);
         return root;
     }
 
@@ -125,6 +161,19 @@ public final class PlanetaryResearchSavedData extends SavedData {
                     .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
             if (PlanetarySurfaceFeatureSimulation.findLandmark(bodyId, landmarkId, radius).isEmpty()) continue;
             data.landmarkSurveyors.put(bodyId + "/" + landmarkId, entry.getString("surveyor"));
+        }
+
+        ListTag analyses = root.getList("landmark_analyses", Tag.TAG_COMPOUND);
+        for (int i = 0; i < analyses.size(); i++) {
+            CompoundTag entry = analyses.getCompound(i);
+            String bodyId = entry.getString("body");
+            String landmarkId = entry.getString("id");
+            String key = bodyId + "/" + landmarkId;
+            int radius = CelestialSystem.findBody(bodyId)
+                    .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
+            if (!data.landmarkSurveyors.containsKey(key)
+                    || PlanetarySurfaceFeatureSimulation.findLandmark(bodyId, landmarkId, radius).isEmpty()) continue;
+            data.analyzedLandmarkSurveyors.put(key, entry.getString("analyst"));
         }
         return data;
     }
