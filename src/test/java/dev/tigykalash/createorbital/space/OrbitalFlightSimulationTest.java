@@ -79,6 +79,29 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void arrivalOrbitCanDepartAgainAfterSelectingANewTarget() {
+        var arrival = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "terra", "mars",
+                0.0D, 0, 0, 0, 0, "");
+        var selected = arrival.withTarget("jupiter", "Jupiter selected");
+        var action = OrbitalFlightSimulation.beginTransfer(selected, 100_000L);
+        assertTrue(action.accepted());
+        assertEquals("mars", action.state().currentBodyId());
+        assertEquals("jupiter", action.state().targetBodyId());
+    }
+
+    @Test
+    void lowOrbitCanLandBackOnItsCurrentBody() {
+        var lowOrbit = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
+                0.0D, 0, 0, 0, 0, "");
+        var action = OrbitalFlightSimulation.beginLanding(lowOrbit);
+        assertTrue(action.accepted());
+        assertEquals(OrbitalFlightSimulation.Phase.DESCENT, action.state().phase());
+        assertEquals("terra", action.state().targetBodyId());
+    }
+
+    @Test
     void transferCannotStartFromSurfaceOrTargetCurrentBody() {
         assertFalse(OrbitalFlightSimulation.beginTransfer(
                 OrbitalFlightSimulation.State.initial(), 0L).accepted());

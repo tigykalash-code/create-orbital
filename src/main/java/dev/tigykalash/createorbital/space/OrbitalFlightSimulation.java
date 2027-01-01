@@ -114,10 +114,12 @@ public final class OrbitalFlightSimulation {
     }
 
     public static Action beginTransfer(State state, long gameTime) {
-        if (state.phase() != Phase.LOW_ORBIT) {
+        if (state.phase() != Phase.LOW_ORBIT && state.phase() != Phase.ARRIVAL_ORBIT) {
             return reject(state, "Межпланетный манёвр доступен только с низкой орбиты.");
         }
-        Body from = CelestialSystem.findBody(state.currentBodyId()).orElse(null);
+        String departureBodyId = state.phase() == Phase.ARRIVAL_ORBIT
+                ? state.targetBodyId() : state.currentBodyId();
+        Body from = CelestialSystem.findBody(departureBodyId).orElse(null);
         Body target = CelestialSystem.findBody(state.targetBodyId()).orElse(null);
         if (from == null || target == null || target.isStar()) {
             return reject(state, "Выбрана недоступная цель.");
@@ -138,14 +140,16 @@ public final class OrbitalFlightSimulation {
     }
 
     public static Action beginLanding(State state) {
-        if (state.phase() != Phase.ARRIVAL_ORBIT) {
-            return reject(state, "Посадка доступна после выхода на орбиту цели.");
+        if (state.phase() != Phase.LOW_ORBIT && state.phase() != Phase.ARRIVAL_ORBIT) {
+            return reject(state, "Посадка доступна только с орбиты.");
         }
-        Body target = CelestialSystem.findBody(state.targetBodyId()).orElse(null);
+        String landingBodyId = state.phase() == Phase.LOW_ORBIT
+                ? state.currentBodyId() : state.targetBodyId();
+        Body target = CelestialSystem.findBody(landingBodyId).orElse(null);
         if (target == null || !target.isLandable()) {
             return reject(state, "У этого тела нет доступной твёрдой поверхности. Выбери его спутник.");
         }
-        State next = new State(Phase.DESCENT, state.currentBodyId(), state.targetBodyId(),
+        State next = new State(Phase.DESCENT, state.currentBodyId(), landingBodyId,
                 state.ascentStartAltitude(), 0, 0,
                 LANDING_DURATION_TICKS, LANDING_DURATION_TICKS,
                 "Начато снижение к поверхности " + target.nameRu());
@@ -179,7 +183,7 @@ public final class OrbitalFlightSimulation {
             int remaining = Math.max(0, state.transferTicksRemaining() - 1);
             if (remaining == 0) {
                 Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
-                return new State(Phase.ARRIVAL_ORBIT, state.currentBodyId(), state.targetBodyId(),
+                return new State(Phase.ARRIVAL_ORBIT, target.id(), target.id(),
                         state.ascentStartAltitude(), state.transferTicksTotal(), 0, 0, 0,
                         "Прибытие к " + target.nameRu() + ". Корабль на орбите цели.");
             }
