@@ -189,6 +189,7 @@ tasks.register('mergeOrbitalTranslations') {
                         'block.create_orbital.life_support_unit': 'Life Support Unit',
                         'item.create_orbital.oxygen_cartridge': 'Oxygen Cartridge',
                         'block.create_orbital.power_cell': 'Power Cell',
+                        'block.create_orbital.engine_control': 'Engine Control Panel',
                         'item.create_orbital.power_cartridge': 'Energy Cartridge'
                 ],
                 'ru_ru': [
@@ -199,6 +200,7 @@ tasks.register('mergeOrbitalTranslations') {
                         'block.create_orbital.life_support_unit': 'Блок жизнеобеспечения',
                         'item.create_orbital.oxygen_cartridge': 'Кислородный картридж',
                         'block.create_orbital.power_cell': 'Аккумуляторный блок',
+                        'block.create_orbital.engine_control': 'Панель управления двигателями',
                         'item.create_orbital.power_cartridge': 'Энергоячейка'
                 ]
         ]

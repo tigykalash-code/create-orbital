@@ -32,3 +32,10 @@ type="required"
 versionRange="[2.0.7,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="createpropulsion"
+type="required"
+versionRange="[2.1,)"
+ordering="AFTER"
+side="BOTH"

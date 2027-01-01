@@ -139,3 +139,18 @@
 - [ ] Fuel/engine adapters for the installed Create Propulsion and Aeronautics versions.
 - [ ] Engine control, ignition, throttle and stage sequencing through the flight computer.
 - [ ] Persistent spacecraft orbit propagation, orbital transfers, docking and landing.
+
+
+### Dev.87 — Propulsion engine control
+- [x] Dedicated engine-control panel, recipe and custom front texture.
+- [x] Compile against the pinned Create Propulsion: Simulated API and declare its runtime dependency.
+- [x] Discover thruster controller BlockEntities on the same Sable sublevel.
+- [x] Master ARM/SAFE and 25% throttle steps through Propulsion digital input.
+- [x] Display active engine count, actual/max thrust and summed liquid fuel.
+- [x] Start/reload in SAFE and return disconnected engines to NORMAL control mode.
+- [x] Unit tests for throttle, arm state and power/link interlocks.
+
+### Next: tanks and staging
+- [ ] Placeable Orbital propellant tanks with Create pipe compatibility.
+- [ ] Fuel-transfer adapters to Propulsion liquid-thruster tanks.
+- [ ] Stage groups, separation couplers and sequenced staging controls.

@@ -150,3 +150,10 @@ A consumable `oxygen_cartridge` item refills a linked `life_support_unit` by 50 
 A placeable `power_cell` stores 1000 game-scale energy units. The flight computer discovers the nearest cell in the same Level/sublevel and draws a small idle load; display/control modules and life support inherit the computer's cell link. Life support draws a higher load while running its regulator. Consumers enter an offline state if their linked cell is disabled or cannot satisfy the next draw. If no cell is linked, modules retain the standalone/internal-power fallback for compatibility with older builds and early test craft.
 
 Right-click on the cell toggles its output. A consumable `power_cartridge` restores 500 units, clamped to the storage capacity. State and network links are persisted/synchronized through BlockEntity NBT. A pure-Java `PowerStorageSimulation` with tests covers capacity, consumption, disabled output, recharge and invalid inputs.
+
+
+## Dev.87 — Propulsion engine adapter
+
+A standalone engine_control panel connects to the modular flight computer. The computer discovers AbstractThrusterBlockEntity controller blocks within the current Sable sublevel and reads current/maximum thrust and active-controller count. Liquid fuel values are obtained from the concrete ThrusterBlockEntity implementation, because the abstract base intentionally returns zero for generic fuel accounting.
+
+The panel writes Propulsion digital input only while the computer and panel are powered. Right-click advances 0/25/50/75/100% throttle; Shift-right-click toggles the master arm. Each change is applied immediately. A new or reloaded controller starts SAFE at zero throttle. Removing or powering off the panel resets the digital input and restores Propulsion NORMAL control mode. Propulsion continues to own force, fuel and engine startup simulation.
