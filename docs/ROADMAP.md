@@ -97,3 +97,10 @@
 - [x] Plot current orbital positions for planets and parented moons.
 - [x] Highlight the selected navigation target.
 - [x] Add an automated test for MFD solar-map output.
+
+
+### Dev.83 — craft-aware celestial navigation
+- [x] Persist physical rocket X/Z position in the modular flight computer.
+- [x] Show game-scale range to the selected body on Solar Nav.
+- [x] Plot the active craft marker on Solar Map.
+- [x] Keep no-telemetry states explicit and test them independently.

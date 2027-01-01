@@ -118,3 +118,10 @@ The MFD's fifth page, **SOLAR NAV**, shows a selected body, its type and parent,
 ## Dev.82 — orbital map display
 
 The modular MFD now has six pages. Page five is the target/orbit data view; page six is a compact top-down 19x5 orbital map. Each celestial body is plotted from the deterministic game-time position, the Sun is marked at the centre, and the selected target is shown with an uppercase marker. Page selection remains ordinary right-click on the MFD; Shift+right-click on the flight-control panel advances the computer's target.
+
+
+## Dev.83 — craft position overlay
+
+The modular flight computer persists the physical sublevel's X/Z coordinates along with altitude. The MFD solar-navigation page computes a game-scale distance from the craft position to the selected celestial body; the solar map draws the craft as `@`. When no valid physics telemetry exists, the display explicitly reports `RANGE NO LINK` / `SHIP NO LINK`. No synthetic position is substituted.
+
+The celestial map is centred on the current system origin (world X/Z origin in this prototype). The coordinate-origin/spawn anchoring and actual transfer/landing transitions remain future work.
