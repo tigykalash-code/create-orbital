@@ -122,23 +122,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         return true;
     }
 
-    public boolean refillPower(double amount) {
-        if (!isPowerModule() || amount <= 0.0D
-                || powerState.charge() >= PowerStorageSimulation.CAPACITY) return false;
-        powerState = powerState.recharge(amount);
-        lastPowerDisplayPercent = (int) Math.floor(powerState.percentage());
-        syncClient();
-        return true;
-    }
 
-    public boolean refillPower(double amount) {
-        if (!isPowerModule() || amount <= 0.0D
-                || powerState.charge() >= PowerStorageSimulation.CAPACITY) return false;
-        powerState = powerState.recharge(amount);
-        lastPowerDisplayPercent = (int) Math.floor(powerState.percentage());
-        syncClient();
-        return true;
-    }
     public boolean isNetworkPowered() { return isComputerModule() ? powered : networkPowered; }
     public boolean hasComputerLink() { return isComputerModule() || linkedComputerPos != null; }
     public boolean isTelemetryLinked() { return telemetryLinked; }
