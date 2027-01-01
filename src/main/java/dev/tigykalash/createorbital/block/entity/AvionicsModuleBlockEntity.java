@@ -69,6 +69,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean isOxygenFlowActive() { return lifeSupportState.oxygenFlowActive(); }
     public int getLifeSupportAlertLevel() { return lifeSupportState.alertLevel(); }
     public String getLifeSupportStatusLabel() { return lifeSupportState.statusLabel(); }
+
+    public boolean refillOxygen(double amount) {
+        if (!isLifeSupportModule() || amount <= 0.0D
+                || lifeSupportState.oxygen() >= LifeSupportSimulation.MAX_OXYGEN) return false;
+        lifeSupportState = lifeSupportState.withOxygenAdded(amount);
+        lastLifeSupportOxygen = (int) Math.floor(lifeSupportState.oxygen());
+        syncClient();
+        return true;
+    }
     public boolean isNetworkPowered() { return isComputerModule() ? powered : networkPowered; }
     public boolean hasComputerLink() { return isComputerModule() || linkedComputerPos != null; }
     public boolean isTelemetryLinked() { return telemetryLinked; }
