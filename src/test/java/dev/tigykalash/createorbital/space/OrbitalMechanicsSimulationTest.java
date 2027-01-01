@@ -212,14 +212,18 @@ class OrbitalMechanicsSimulationTest {
     }
 
     @Test
-    void rendezvousStatesRequireBothRangeAndRelativeVelocity() {
+    void rendezvousStatusUsesRangeRateToDistinguishClosingAndRecedingTargets() {
         assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.OUT_OF_RANGE,
-                OrbitalMechanicsSimulation.rendezvousStatus(100, 0.1, 20, 1));
+                OrbitalMechanicsSimulation.rendezvousStatus(100, 0.1, -1.0, 20, 1));
         assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.CLOSING,
-                OrbitalMechanicsSimulation.rendezvousStatus(40, 0.5, 20, 1));
+                OrbitalMechanicsSimulation.rendezvousStatus(40, 0.5, -0.2, 20, 1));
+        assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.RECEDING,
+                OrbitalMechanicsSimulation.rendezvousStatus(40, 0.5, 0.2, 20, 1));
+        assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.TANGENTIAL,
+                OrbitalMechanicsSimulation.rendezvousStatus(40, 0.5, 0.0, 20, 1));
         assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.CAPTURE_READY,
-                OrbitalMechanicsSimulation.rendezvousStatus(10, 0.5, 20, 1));
+                OrbitalMechanicsSimulation.rendezvousStatus(10, 0.5, -0.2, 20, 1));
         assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.DOCKED,
-                OrbitalMechanicsSimulation.rendezvousStatus(1, 0.1, 20, 1));
+                OrbitalMechanicsSimulation.rendezvousStatus(1, 0.1, 0.0, 20, 1));
     }
 }

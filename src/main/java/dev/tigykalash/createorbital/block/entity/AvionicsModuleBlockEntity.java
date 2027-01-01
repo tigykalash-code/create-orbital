@@ -1406,6 +1406,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 ? "ALIGN PORTS" : switch (snapshot.status()) {
                     case OUT_OF_RANGE -> "OUT OF RANGE";
                     case CLOSING -> "APPROACH";
+                    case RECEDING -> "RECEDING";
+                    case TANGENTIAL -> "HOLDING RANGE";
                     case CAPTURE_READY -> "CAPTURE READY";
                     case DOCKED -> "DOCK READY";
                 };
@@ -1463,6 +1465,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 Vector3d relativePosition = new Vector3d(otherAnchorWorld).sub(ownAnchorWorld);
                 Vector3d relativeVelocity = new Vector3d(otherVelocity).sub(ownVelocity);
                 double relativeSpeed = relativeVelocity.length();
+                double rangeRate = distance > 1.0E-6D
+                        ? relativePosition.dot(relativeVelocity) / distance : 0.0D;
                 OrbitalMechanicsSimulation.ClosestApproach closest =
                         OrbitalMechanicsSimulation.closestApproach(
                                 new OrbitalMechanicsSimulation.Vector3(
@@ -1477,7 +1481,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 double cosine = Math.max(0.0D, Math.min(1.0D, Math.abs(relativeOrientation.w)));
                 double alignmentDegrees = Math.toDegrees(2.0D * Math.acos(cosine));
                 OrbitalMechanicsSimulation.RendezvousStatus status =
-                        OrbitalMechanicsSimulation.rendezvousStatus(distance, relativeSpeed, 8.0D, 0.8D);
+                        OrbitalMechanicsSimulation.rendezvousStatus(distance, relativeSpeed, rangeRate, 8.0D, 0.8D);
                 nearestDistance = distance;
                 nearest = new DockingSnapshot(otherSubLevel, otherComputer,
                         ownAnchorLocal, otherAnchorLocal, relativeOrientation,

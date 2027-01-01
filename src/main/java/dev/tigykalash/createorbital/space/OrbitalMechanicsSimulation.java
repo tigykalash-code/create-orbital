@@ -123,6 +123,8 @@ public final class OrbitalMechanicsSimulation {
     public enum RendezvousStatus {
         OUT_OF_RANGE,
         CLOSING,
+        RECEDING,
+        TANGENTIAL,
         CAPTURE_READY,
         DOCKED
     }
@@ -360,8 +362,8 @@ public final class OrbitalMechanicsSimulation {
     }
 
     public static RendezvousStatus rendezvousStatus(double distance, double relativeSpeed,
-                                                     double captureDistance, double dockingSpeed) {
-        if (!Double.isFinite(distance) || !Double.isFinite(relativeSpeed)
+                                                     double rangeRate, double captureDistance, double dockingSpeed) {
+        if (!Double.isFinite(distance) || !Double.isFinite(relativeSpeed) || !Double.isFinite(rangeRate)
                 || !Double.isFinite(captureDistance) || !Double.isFinite(dockingSpeed)
                 || distance < 0.0D || relativeSpeed < 0.0D
                 || captureDistance <= 0.0D || dockingSpeed < 0.0D) {
@@ -373,8 +375,16 @@ public final class OrbitalMechanicsSimulation {
         if (distance <= captureDistance && relativeSpeed <= dockingSpeed) {
             return RendezvousStatus.CAPTURE_READY;
         }
-        return distance <= captureDistance * 4.0D
-                ? RendezvousStatus.CLOSING : RendezvousStatus.OUT_OF_RANGE;
+        if (distance > captureDistance * 4.0D) return RendezvousStatus.OUT_OF_RANGE;
+        if (rangeRate < -0.01D) return RendezvousStatus.CLOSING;
+        if (rangeRate > 0.01D) return RendezvousStatus.RECEDING;
+        return RendezvousStatus.TANGENTIAL;
+    }
+
+    /** Compatibility overload for callers without a measured range rate. */
+    public static RendezvousStatus rendezvousStatus(double distance, double relativeSpeed,
+                                                     double captureDistance, double dockingSpeed) {
+        return rendezvousStatus(distance, relativeSpeed, -0.02D, captureDistance, dockingSpeed);
     }
 
     private static OrbitElements invalidOrbit() {
