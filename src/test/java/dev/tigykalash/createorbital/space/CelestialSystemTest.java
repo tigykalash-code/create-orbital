@@ -52,6 +52,16 @@ class CelestialSystemTest {
     }
 
     @Test
+    void solarMapShowsTheSelectedTarget() {
+        String[] rows = CelestialSystem.orbitalMapRows("terra", 321_000L);
+        assertEquals(8, rows.length);
+        assertEquals("-- SOLAR MAP --", rows[0]);
+        assertTrue(rows[1].startsWith("|") && rows[5].endsWith("|"));
+        assertEquals("TARGET ТЕРРА", rows[6]);
+        assertTrue(rows[7].contains("NEXT"));
+    }
+
+    @Test
     void unknownNavigationTargetFallsBackToTerra() {
         assertArrayEquals(
                 CelestialSystem.navigationRows("terra", 12_345L),
