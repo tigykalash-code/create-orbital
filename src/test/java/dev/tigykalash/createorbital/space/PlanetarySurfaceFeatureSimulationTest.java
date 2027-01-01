@@ -87,6 +87,36 @@ class PlanetarySurfaceFeatureSimulationTest {
     }
 
     @Test
+    void geologicalMaterialPatchesAreSpatiallyCoherent() {
+        int[][] variants = new int[17][17];
+        java.util.Set<Integer> distinct = new java.util.HashSet<>();
+        int sameNeighbourEdges = 0;
+        int totalEdges = 0;
+        for (int x = 0; x < 17; x++) {
+            for (int z = 0; z < 17; z++) {
+                variants[x][z] = PlanetarySurfaceFeatureSimulation.surfaceVariant(
+                        "europa", x - 8, 8, z - 8);
+                distinct.add(variants[x][z]);
+            }
+        }
+        for (int x = 0; x < 17; x++) {
+            for (int z = 0; z < 17; z++) {
+                if (x < 16) {
+                    totalEdges++;
+                    if (variants[x][z] == variants[x + 1][z]) sameNeighbourEdges++;
+                }
+                if (z < 16) {
+                    totalEdges++;
+                    if (variants[x][z] == variants[x][z + 1]) sameNeighbourEdges++;
+                }
+            }
+        }
+        assertTrue(distinct.size() > 1);
+        assertTrue(sameNeighbourEdges > totalEdges / 2,
+                "Surface materials should form coherent patches, not per-block noise");
+    }
+
+    @Test
     void invalidCraterAndBodyValuesAreSafelyClamped() {
         var crater = new PlanetarySurfaceFeatureSimulation.Crater(Double.NaN, 0.0D, 0.0D, Double.NaN, 99);
         assertEquals(0.0D, crater.normalX());

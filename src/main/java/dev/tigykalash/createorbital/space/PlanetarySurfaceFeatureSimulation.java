@@ -218,14 +218,25 @@ public final class PlanetarySurfaceFeatureSimulation {
                 .findFirst();
     }
 
-    /** Deterministic 0..3 material variation for block-built planetary terrain. */
+    /**
+     * Coherent deterministic 0..3 terrain zones. Low-frequency waves create
+     * connected geological patches instead of per-block random speckling.
+     */
     public static int surfaceVariant(String bodyId, int x, int y, int z) {
         if (bodyId == null) return 0;
-        int mixed = x * 73_856_093 ^ y * 19_349_663 ^ z * 83_492_791 ^ bodyId.hashCode();
-        mixed ^= mixed >>> 13;
-        mixed *= 0x5bd1e995;
-        mixed ^= mixed >>> 15;
-        return Math.floorMod(mixed, 4);
+        int seed = bodyId.hashCode();
+        double phaseX = (seed & 0xFFFF) * 0.0001D;
+        double phaseY = ((seed >>> 8) & 0xFFFF) * 0.0001D;
+        double phaseZ = ((seed >>> 16) & 0xFFFF) * 0.0001D;
+        double px = x * 0.19D + phaseX;
+        double py = y * 0.19D + phaseY;
+        double pz = z * 0.19D + phaseZ;
+        double field = 0.5D
+                + 0.23D * Math.sin(px + pz * 0.21D)
+                + 0.18D * Math.cos(pz - py * 0.16D)
+                + 0.11D * Math.sin((px - py) * 0.6D + pz * 0.3D);
+        field = Math.max(0.0D, Math.min(0.999999D, field));
+        return Math.min(3, (int) Math.floor(field * 4.0D));
     }
 
     public static boolean isCrateredBody(String bodyId) {
