@@ -272,15 +272,14 @@ public final class OrbitalFlightSimulation {
         }
         if (state.phase() == Phase.TRANSFER) {
             int remaining = Math.max(0, state.transferTicksRemaining() - 1);
-            if (remaining == 0) {
-                Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
-                return new State(Phase.ARRIVAL_ORBIT, target.id(), target.id(),
-                        state.ascentStartAltitude(), state.transferTicksTotal(), 0, 0, 0,
-                        "Прибытие к " + target.nameRu() + ". Корабль на орбите цели.");
-            }
+            String message = remaining == 0 && state.transferTicksRemaining() > 0
+                    ? "Расчётное время перелёта истекло. Продолжай сближение и выполни захват орбиты."
+                    : state.message();
+            // ETA is a navigation estimate, not an arrival trigger. Capture is confirmed
+            // only from the live rigid-body state around the selected destination.
             return new State(Phase.TRANSFER, state.currentBodyId(), state.targetBodyId(),
                     state.ascentStartAltitude(), state.transferTicksTotal(), remaining,
-                    0, 0, state.message());
+                    0, 0, message);
         }
         if (state.phase() == Phase.DESCENT) {
             int remaining = Math.max(0, state.descentTicksRemaining() - 1);

@@ -702,9 +702,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     generateBodyForOrbit(level, flightState.currentBodyId(), now);
                 }
                 case TRANSFER -> {
-                    engineControlState = EngineControlSimulation.State.safe();
-                    scanAndControlEngines(level, true);
-                    stabilizeCraft(subLevel);
+                    transferStabilized = false;
+                    transferMotionReady = false;
+                    transferTargetBodyId = flightState.targetBodyId();
                 }
                 case DESCENT -> prepareDescentMotion(subLevel, flightState.targetBodyId(), now);
                 case SURFACE -> {
@@ -724,11 +724,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             // No velocity snapping or position correction: gravity and inertia keep the orbit.
             transferStabilized = false;
         } else if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
-            if (!transferStabilized) {
-                stabilizeCraft(subLevel);
-                transferStabilized = true;
-            }
-            tickTransferMotion(subLevel);
+            tickTransferMotion(subLevel, now);
         } else if (flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT) {
             tickDescentMotion(subLevel, now);
         }
@@ -890,6 +886,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     private CelestialSystem.Position getFlightMapPosition(long gameTime) {
+        if (telemetryLinked && solarSystemAnchored
+                && Double.isFinite(worldX) && Double.isFinite(worldZ)) {
+            return new CelestialSystem.Position(
+                    worldX - solarSystemOffsetX, 0.0D, worldZ - solarSystemOffsetZ);
+        }
         return OrbitalFlightSimulation.mapPosition(flightState, gameTime, altitude);
     }
 
@@ -1195,55 +1196,51 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 syncClient();
                 return flightState.message();
             }
-            engineControlState = EngineControlSimulation.State.safe();
-            scanAndControlEngines(serverLevel, true);
-            prepareTransferMotion(serverLevel, now);
+            // Keep the already armed controller active: propulsion must perform the
+            // real departure burn. Sable gravity then carries the vehicle through coast.
         }
         syncClient();
         return flightState.message();
     }
 
-    private void prepareTransferMotion(ServerLevel level, long gameTime) {
-        CelestialSystem.Body destination = CelestialSystem.findBody(flightState.targetBodyId()).orElse(null);
-        if (destination == null || !SolarSystemSavedData.get(level).isInitialized()
-                || !telemetryLinked || !Double.isFinite(worldX)
-                || !Double.isFinite(altitude) || !Double.isFinite(worldZ)) {
-            transferMotionReady = false;
-            transferTargetBodyId = "";
-            flightState = new OrbitalFlightSimulation.State(
-                    OrbitalFlightSimulation.Phase.LOW_ORBIT,
-                    flightState.currentBodyId(), flightState.currentBodyId(),
-                    flightState.ascentStartAltitude(), 0, 0, 0, 0,
-                    "Перелёт отменён: нет координат корабля или системы.");
+    private void tickTransferMotion(ServerSubLevel subLevel, long gameTime) {
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel serverLevel)) return;
+        CelestialSystem.Body target = CelestialSystem.findBody(flightState.targetBodyId()).orElse(null);
+        if (target == null || target.isStar()) return;
+
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
+        if (!system.isInitialized() || handle == null || !handle.isValid()) return;
+
+        Vector3d position = new Vector3d(subLevel.logicalPose().position());
+        Vector3d velocity = handle.getLinearVelocity(new Vector3d());
+        if (!finite(position) || !finite(velocity)) return;
+        OrbitalMechanicsSimulation.OrbitElements targetOrbit = OrbitalPhysicsSimulation.calculateOrbit(
+                target.id(),
+                new OrbitalMechanicsSimulation.Vector3(position.x, position.y, position.z),
+                new OrbitalMechanicsSimulation.Vector3(velocity.x, velocity.y, velocity.z),
+                system, gameTime);
+        double targetRadius = OrbitalPhysicsSimulation.referenceRadius(target.id());
+        if (!OrbitalMechanicsSimulation.isSafeOrbit(
+                targetOrbit, targetRadius + 24.0D,
+                targetRadius + OrbitalFlightSimulation.ORBIT_ALTITUDE * 3.0D, 0.45D)) {
             return;
         }
 
-        SolarSystemSavedData system = SolarSystemSavedData.get(level);
-        CelestialSystem.Position destinationCenter = system.worldPosition(destination.id(), gameTime);
-        transferStartX = worldX;
-        transferStartY = altitude;
-        transferStartZ = worldZ;
-        transferEndX = destinationCenter.x()
-                + PlanetSurfaceGenerator.visualRadius(destination) + OrbitalFlightSimulation.ORBIT_ALTITUDE;
-        transferEndY = PlanetSurfaceGenerator.PLANET_CENTER_Y;
-        transferEndZ = destinationCenter.z();
-        transferArcHeight = Math.min(48.0D,
-                Math.max(12.0D, Math.sqrt(Math.pow(transferEndX - transferStartX, 2.0D)
-                        + Math.pow(transferEndZ - transferStartZ, 2.0D)) * 0.02D));
-        transferTargetBodyId = destination.id();
-        transferMotionReady = true;
-    }
-
-    private void tickTransferMotion(ServerSubLevel subLevel) {
-        if (!transferMotionReady || !flightState.targetBodyId().equals(transferTargetBodyId)) {
-            stabilizeCraft(subLevel);
-            return;
-        }
-        OrbitalMotionSimulation.Vector position = OrbitalMotionSimulation.transferPosition(
-                new OrbitalMotionSimulation.Vector(transferStartX, transferStartY, transferStartZ),
-                new OrbitalMotionSimulation.Vector(transferEndX, transferEndY, transferEndZ),
-                flightState.progress(), transferArcHeight);
-        teleportSubLevel(subLevel, new Vector3d(position.x(), position.y(), position.z()));
+        // A destination is reached only when the measured ship trajectory is
+        // captured by the target body's gravity, not when the ETA counter expires.
+        flightState = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT,
+                target.id(), target.id(), flightState.ascentStartAltitude(),
+                flightState.transferTicksTotal(), 0, 0, 0,
+                "Перехват успешен: корабль захвачен орбитой " + target.nameRu() + ".");
+        transferMotionReady = false;
+        transferTargetBodyId = "";
+        engineControlState = EngineControlSimulation.State.safe();
+        scanAndControlEngines(serverLevel, true);
+        generateBodyForOrbit(serverLevel, target.id(), gameTime);
+        syncClient();
     }
 
     public String beginFlightLanding() {

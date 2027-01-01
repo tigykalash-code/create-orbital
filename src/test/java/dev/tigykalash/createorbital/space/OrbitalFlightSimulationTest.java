@@ -136,7 +136,7 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
-    void transferCountsDownAndArrivesAtTheSelectedBody() {
+    void transferEtaExpiresWithoutFakingArrival() {
         var state = new OrbitalFlightSimulation.State(
                 OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
                 64.0D, 0, 0, 0, 0, "Ready");
@@ -148,8 +148,12 @@ class OrbitalFlightSimulationTest {
         for (int i = 0; i < action.state().transferTicksTotal(); i++) {
             current = OrbitalFlightSimulation.tick(current, 0.0D, 0.0D);
         }
-        assertEquals(OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, current.phase());
-        assertEquals("mars", current.targetBodyId());
+        assertEquals(OrbitalFlightSimulation.Phase.TRANSFER, current.phase());
+        assertEquals(0, current.transferTicksRemaining());
+        assertTrue(current.message().contains("захват"));
+        var afterEta = OrbitalFlightSimulation.tick(current, 0.0D, 0.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.TRANSFER, afterEta.phase());
+        assertEquals("mars", afterEta.targetBodyId());
     }
 
     @Test
