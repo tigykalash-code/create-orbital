@@ -25,6 +25,12 @@ public final class OrbitalFlightSimulation {
         return new LaunchRequirements(altitudeGain, horizontalSpeed);
     }
 
+    public static String launchRequirementsLabel(String bodyId) {
+        LaunchRequirements requirements = launchRequirements(bodyId);
+        return String.format(Locale.ROOT, "REQ H%3.0f V%2.0f",
+                requirements.altitudeGain(), requirements.horizontalSpeed());
+    }
+
     public record LaunchRequirements(double altitudeGain, double horizontalSpeed) {
     }
 

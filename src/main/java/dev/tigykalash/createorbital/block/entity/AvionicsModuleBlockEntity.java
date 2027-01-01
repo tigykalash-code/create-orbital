@@ -944,11 +944,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 .map(CelestialSystem.Body::nameRu).orElse(flightState.currentBodyId());
         String target = CelestialSystem.findBody(flightState.targetBodyId())
                 .map(CelestialSystem.Body::nameRu).orElse(flightState.targetBodyId());
-        String eta = flightState.remainingTicks() > 0
-                ? String.format(Locale.ROOT, "ETA %ds", (int) Math.ceil(flightState.remainingTicks() / 20.0D))
-                : estimatedTransferTicks > 0
-                        ? String.format(Locale.ROOT, "NEXT %ds", (int) Math.ceil(estimatedTransferTicks / 20.0D))
-                        : "ETA --";
+        String eta = flightState.phase() == OrbitalFlightSimulation.Phase.SURFACE
+                ? OrbitalFlightSimulation.launchRequirementsLabel(flightState.currentBodyId())
+                : flightState.remainingTicks() > 0
+                        ? String.format(Locale.ROOT, "ETA %ds", (int) Math.ceil(flightState.remainingTicks() / 20.0D))
+                        : estimatedTransferTicks > 0
+                                ? String.format(Locale.ROOT, "NEXT %ds", (int) Math.ceil(estimatedTransferTicks / 20.0D))
+                                : "ETA --";
         String action = switch (flightState.phase()) {
             case SURFACE -> "LAUNCH";
             case LOW_ORBIT, ARRIVAL_ORBIT -> landingActionSelected ? "LAND" : "TRANSFER";

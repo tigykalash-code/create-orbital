@@ -65,6 +65,17 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void cockpitLaunchRequirementLabelReflectsTheCurrentBodyGravity() {
+        String terra = OrbitalFlightSimulation.launchRequirementsLabel("terra");
+        String luna = OrbitalFlightSimulation.launchRequirementsLabel("luna");
+        assertTrue(terra.startsWith("REQ H160"));
+        assertTrue(luna.startsWith("REQ H"));
+        assertNotEquals(terra, luna);
+        assertTrue(terra.length() <= 22);
+        assertTrue(luna.length() <= 22);
+    }
+
+    @Test
     void gasGiantsAndTheSunCannotLaunchFromAPlanetarySurface() {
         var onJupiter = new OrbitalFlightSimulation.State(
                 OrbitalFlightSimulation.Phase.SURFACE, "jupiter", "jupiter",
