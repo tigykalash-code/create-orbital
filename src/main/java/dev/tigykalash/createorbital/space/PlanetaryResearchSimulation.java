@@ -14,4 +14,12 @@ public final class PlanetaryResearchSimulation {
     public static int surveyableBodyCount() {
         return (int) CelestialSystem.BODIES.stream().filter(body -> isSurveyable(body.id())).count();
     }
+
+    public static int surveyableLandmarkCount() {
+        return CelestialSystem.BODIES.stream()
+                .filter(body -> isSurveyable(body.id()))
+                .mapToInt(body -> PlanetarySurfaceFeatureSimulation.landmarksFor(
+                        body.id(), PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).size())
+                .sum();
+    }
 }

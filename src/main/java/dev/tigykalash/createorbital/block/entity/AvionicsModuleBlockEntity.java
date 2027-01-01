@@ -101,6 +101,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private int satelliteTelemetryLocal;
     private int estimatedTransferTicks;
     private int estimatedTransferFuelMb;
+    private int scienceVisitedBodies;
+    private int scienceDiscoveredLandmarks;
+    private int scienceAnalyzedLandmarks;
+    private int scienceTotalBodies;
+    private int scienceTotalLandmarks;
     private String satelliteTelemetryBody = "terra";
     private String[] satelliteTelemetryIds = new String[]{"", "", "", ""};
     private double transferStartX, transferStartY, transferStartZ;
@@ -275,13 +280,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     }
                     displayPage = 8;
                     syncClient();
-                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/10)"), true);
+                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/12)"), true);
                 }
             } else {
-                displayPage = (displayPage + 1) % 11;
+                displayPage = (displayPage + 1) % 12;
                 syncClient();
                 player.displayClientMessage(Component.literal(
-                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/11)"), true);
+                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/12)"), true);
             }
             return;
         }
@@ -1231,6 +1236,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private void refreshSatelliteTelemetry(ServerLevel level) {
         if (!isComputerModule()) return;
         OrbitalSatelliteSavedData data = OrbitalSatelliteSavedData.get(level);
+        PlanetaryResearchSavedData research = PlanetaryResearchSavedData.get(level);
+        int nextScienceBodies = research.surveyedCount();
+        int nextScienceLandmarks = research.landmarkSurveyCount();
+        int nextScienceAnalyses = research.analysisCount();
+        int nextScienceBodyTotal = PlanetaryResearchSimulation.surveyableBodyCount();
+        int nextScienceLandmarkTotal = PlanetaryResearchSimulation.surveyableLandmarkCount();
         SolarSystemSavedData solarSystem = SolarSystemSavedData.get(level);
         boolean epochValid = solarSystem.isInitialized();
         long epochGameTime = epochValid ? solarSystem.epochGameTime() : 0L;
@@ -1270,6 +1281,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 || !java.util.Arrays.equals(satelliteTelemetryIds, ids)
                 || estimatedTransferTicks != nextEstimate
                 || estimatedTransferFuelMb != nextFuelEstimate
+                || scienceVisitedBodies != nextScienceBodies
+                || scienceDiscoveredLandmarks != nextScienceLandmarks
+                || scienceAnalyzedLandmarks != nextScienceAnalyses
+                || scienceTotalBodies != nextScienceBodyTotal
+                || scienceTotalLandmarks != nextScienceLandmarkTotal
                 || solarSystemEpochValid != epochValid
                 || solarSystemEpochGameTime != epochGameTime;
         if (!changed) return;
@@ -1279,6 +1295,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         satelliteTelemetryIds = ids;
         estimatedTransferTicks = nextEstimate;
         estimatedTransferFuelMb = nextFuelEstimate;
+        scienceVisitedBodies = nextScienceBodies;
+        scienceDiscoveredLandmarks = nextScienceLandmarks;
+        scienceAnalyzedLandmarks = nextScienceAnalyses;
+        scienceTotalBodies = nextScienceBodyTotal;
+        scienceTotalLandmarks = nextScienceLandmarkTotal;
         solarSystemEpochValid = epochValid;
         solarSystemEpochGameTime = epochGameTime;
         syncClient();
@@ -1298,6 +1319,21 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 satelliteTelemetryIds[3].isEmpty() ? "SAT --" : satelliteTelemetryIds[3]
         };
         return rows;
+    }
+
+
+    public String[] getScienceRows() {
+        int pending = Math.max(0, scienceDiscoveredLandmarks - scienceAnalyzedLandmarks);
+        return new String[]{
+                "-- SCIENCE LOG --",
+                "BODIES " + scienceVisitedBodies + "/" + scienceTotalBodies,
+                "POI " + scienceDiscoveredLandmarks + "/" + scienceTotalLandmarks,
+                "ANALYZED " + scienceAnalyzedLandmarks,
+                "PENDING " + pending,
+                "STATUS WORLD SHARED",
+                "SCANNER / LAB LINKED",
+                "/orbital research"
+        };
     }
 
     public String[] getEnvironmentRows() {
@@ -1346,6 +1382,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (displayPage == 8) return computer.getEnvironmentRows();
         if (displayPage == 9) return computer.getSatelliteRows();
         if (displayPage == 10) return CelestialSystem.orbitProfileRows(computer.flightState.targetBodyId());
+        if (displayPage == 11) return computer.getScienceRows();
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -1437,6 +1474,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 8 -> "ENVIRONMENT";
             case 9 -> "SATELLITES";
             case 10 -> "ORBIT PROFILE";
+            case 11 -> "SCIENCE";
             default -> "NAV / FLIGHT";
         };
     }
@@ -1524,6 +1562,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putInt("SatelliteTelemetryTotal", satelliteTelemetryTotal);
         tag.putInt("EstimatedTransferTicks", estimatedTransferTicks);
         tag.putInt("EstimatedTransferFuelMb", estimatedTransferFuelMb);
+        tag.putInt("ScienceVisitedBodies", scienceVisitedBodies);
+        tag.putInt("ScienceDiscoveredLandmarks", scienceDiscoveredLandmarks);
+        tag.putInt("ScienceAnalyzedLandmarks", scienceAnalyzedLandmarks);
+        tag.putInt("ScienceTotalBodies", scienceTotalBodies);
+        tag.putInt("ScienceTotalLandmarks", scienceTotalLandmarks);
         tag.putInt("SatelliteTelemetryLocal", satelliteTelemetryLocal);
         tag.putString("SatelliteTelemetryBody", satelliteTelemetryBody);
         for (int i = 0; i < satelliteTelemetryIds.length; i++) {
@@ -1535,7 +1578,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 11);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 12);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")
@@ -1626,6 +1669,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         satelliteTelemetryTotal = Math.max(0, tag.getInt("SatelliteTelemetryTotal"));
         estimatedTransferTicks = Math.max(0, tag.getInt("EstimatedTransferTicks"));
         estimatedTransferFuelMb = Math.max(0, tag.getInt("EstimatedTransferFuelMb"));
+        scienceVisitedBodies = Math.max(0, tag.getInt("ScienceVisitedBodies"));
+        scienceDiscoveredLandmarks = Math.max(0, tag.getInt("ScienceDiscoveredLandmarks"));
+        scienceAnalyzedLandmarks = Math.max(0, tag.getInt("ScienceAnalyzedLandmarks"));
+        scienceTotalBodies = Math.max(0, tag.getInt("ScienceTotalBodies"));
+        scienceTotalLandmarks = Math.max(0, tag.getInt("ScienceTotalLandmarks"));
         satelliteTelemetryLocal = Math.max(0, tag.getInt("SatelliteTelemetryLocal"));
         satelliteTelemetryBody = tag.contains("SatelliteTelemetryBody")
                 ? tag.getString("SatelliteTelemetryBody") : "terra";

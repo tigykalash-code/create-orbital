@@ -31,6 +31,13 @@ class PlanetaryResearchSimulationTest {
     }
 
     @Test
+    void totalLandmarkCatalogIsStableAndLargerThanTheBodyCatalog() {
+        int total = PlanetaryResearchSimulation.surveyableLandmarkCount();
+        assertTrue(total > PlanetaryResearchSimulation.surveyableBodyCount());
+        assertEquals(total, PlanetaryResearchSimulation.surveyableLandmarkCount());
+    }
+
+    @Test
     void researchProgressCountsOnlySolidNonTerraDestinations() {
         assertEquals(28, PlanetaryResearchSimulation.surveyableBodyCount());
     }
