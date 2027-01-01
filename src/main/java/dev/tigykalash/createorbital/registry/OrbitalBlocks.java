@@ -37,6 +37,8 @@ public final class OrbitalBlocks {
             "life_support_unit", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.LIFE_SUPPORT), moduleProperties());
     public static final DeferredBlock<AvionicsModuleBlock> POWER_CELL = BLOCKS.registerBlock(
             "power_cell", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.POWER_CELL), moduleProperties());
+    public static final DeferredBlock<AvionicsModuleBlock> ENGINE_CONTROL = BLOCKS.registerBlock(
+            "engine_control", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.ENGINE_CONTROL), moduleProperties());
     public static final DeferredBlock<AvionicsModuleBlock> FLIGHT_COMPUTER = BLOCKS.registerBlock(
             "flight_computer", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.COMPUTER), moduleProperties());
     public static final DeferredBlock<AvionicsModuleBlock> MFD_DISPLAY = BLOCKS.registerBlock(
@@ -50,6 +52,7 @@ public final class OrbitalBlocks {
             "pilot_seat", () -> new BlockItem(PILOT_SEAT.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> LIFE_SUPPORT_UNIT_ITEM = registerBlockItem("life_support_unit", LIFE_SUPPORT_UNIT);
     public static final DeferredItem<BlockItem> POWER_CELL_ITEM = registerBlockItem("power_cell", POWER_CELL);
+    public static final DeferredItem<BlockItem> ENGINE_CONTROL_ITEM = registerBlockItem("engine_control", ENGINE_CONTROL);
     public static final DeferredItem<OxygenCartridgeItem> OXYGEN_CARTRIDGE = ITEMS.register(
             "oxygen_cartridge", () -> new OxygenCartridgeItem(new Item.Properties().stacksTo(16)));
     public static final DeferredItem<PowerCellItem> POWER_CARTRIDGE = ITEMS.register(
