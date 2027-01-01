@@ -11,6 +11,7 @@ import dev.tigykalash.createorbital.space.PlanetSurfaceGenerator;
 import dev.tigykalash.createorbital.space.SolarSystemSavedData;
 import dev.tigykalash.createorbital.space.OrbitalSatelliteSavedData;
 import dev.tigykalash.createorbital.space.SatelliteDeploymentSimulation;
+import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -65,10 +66,20 @@ public final class PlanetarySurveyScannerItem extends Item {
         boolean newLandmark = landmark != null
                 && research.recordLandmark(body.id(), landmark.landmark().id(), surveyor);
 
+        boolean sampleAwarded = false;
+        if (newLandmark) {
+            ItemStack sample = new ItemStack(OrbitalBlocks.PLANETARY_SAMPLE.get());
+            sample.setHoverName(Component.literal(
+                    "Образец: " + body.nameRu() + " — " + landmark.landmark().nameRu()));
+            if (!player.addItem(sample)) player.drop(sample, false);
+            sampleAwarded = true;
+        }
+
         String result = firstSurvey ? "НОВОЕ ИССЛЕДОВАНИЕ" : "ДАННЫЕ УЖЕ В ЖУРНАЛЕ";
         String landmarkReport = landmark == null ? "ОБЪЕКТ РЯДОМ: НЕТ"
                 : (newLandmark ? "НАЙДЕН ОБЪЕКТ: " : "ОБЪЕКТ УЖЕ ИЗУЧЕН: ")
-                        + landmark.landmark().nameRu();
+                        + landmark.landmark().nameRu()
+                        + (sampleAwarded ? " / ОБРАЗЕЦ +1" : "");
         player.displayClientMessage(Component.literal(
                 result + ": " + body.nameRu()
                         + " | g " + String.format(Locale.ROOT, "%.2f", conditions.gravityG())

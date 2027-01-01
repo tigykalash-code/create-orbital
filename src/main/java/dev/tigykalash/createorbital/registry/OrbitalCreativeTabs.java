@@ -34,6 +34,7 @@ public final class OrbitalCreativeTabs {
                         output.accept(OrbitalBlocks.SPACE_SUIT_LEGGINGS.get());
                         output.accept(OrbitalBlocks.SPACE_SUIT_BOOTS.get());
                         output.accept(OrbitalBlocks.PLANETARY_SURVEY_SCANNER.get());
+                        output.accept(OrbitalBlocks.PLANETARY_SAMPLE.get());
                         output.accept(OrbitalBlocks.SATELLITE_DEPLOYMENT_KIT.get());
                     }).build());
 

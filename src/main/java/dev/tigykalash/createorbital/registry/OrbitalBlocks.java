@@ -8,6 +8,7 @@ import dev.tigykalash.createorbital.item.OxygenCartridgeItem;
 import dev.tigykalash.createorbital.item.PowerCellItem;
 import dev.tigykalash.createorbital.item.SpaceSuitHelmetItem;
 import dev.tigykalash.createorbital.item.PlanetarySurveyScannerItem;
+import dev.tigykalash.createorbital.item.PlanetarySampleItem;
 import dev.tigykalash.createorbital.item.SatelliteDeploymentKitItem;
 import dev.tigykalash.createorbital.block.CommandCapsulePartBlock;
 import net.minecraft.core.Holder;
@@ -89,6 +90,8 @@ public final class OrbitalBlocks {
             "power_cartridge", () -> new PowerCellItem(new Item.Properties().stacksTo(16)));
     public static final DeferredItem<PlanetarySurveyScannerItem> PLANETARY_SURVEY_SCANNER = ITEMS.register(
             "planetary_survey_scanner", () -> new PlanetarySurveyScannerItem(new Item.Properties()));
+    public static final DeferredItem<PlanetarySampleItem> PLANETARY_SAMPLE = ITEMS.register(
+            "planetary_sample", () -> new PlanetarySampleItem(new Item.Properties().stacksTo(16)));
     public static final DeferredItem<SatelliteDeploymentKitItem> SATELLITE_DEPLOYMENT_KIT = ITEMS.register(
             "satellite_deployment_kit", () -> new SatelliteDeploymentKitItem(new Item.Properties()));
     public static final DeferredItem<SpaceSuitHelmetItem> SPACE_SUIT_HELMET = ITEMS.register(
