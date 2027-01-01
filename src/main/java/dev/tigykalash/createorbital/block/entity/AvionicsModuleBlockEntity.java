@@ -3,11 +3,14 @@ package dev.tigykalash.createorbital.block.entity;
 import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import net.minecraft.server.level.ServerLevel;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
 import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
+import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
+import dev.tigykalash.createorbital.space.PlanetSurfaceGenerator;
 import dev.tigykalash.createorbital.space.PowerStorageSimulation;
 import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
 import dev.propulsionteam.propulsionsimulated.content.thruster.thruster.ThrusterBlockEntity;
@@ -70,7 +73,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double altitude, worldX, worldZ, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed, groundTrack;
     private boolean groundTrackValid;
-    private String targetBodyId = "terra";
+    private OrbitalFlightSimulation.State flightState = OrbitalFlightSimulation.State.initial();
+    private long lastFlightTick = Long.MIN_VALUE;
+    private int flightSyncTicks;
+    private boolean solarSystemAnchored;
+    private double solarSystemOffsetX;
+    private double solarSystemOffsetZ;
 
     public AvionicsModuleBlockEntity(BlockPos pos, BlockState state) {
         super(OrbitalBlockEntities.AVIONICS_MODULE.get(), pos, state);
@@ -213,10 +221,18 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return;
         }
         if (isDisplayModule()) {
-            displayPage = (displayPage + 1) % 7;
-            syncClient();
-            player.displayClientMessage(Component.literal(
-                    "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/7)"), true);
+            if (player.isShiftKeyDown()) {
+                AvionicsModuleBlockEntity computer = getLinkedComputer();
+                String message = computer == null
+                        ? "Бортовой компьютер не найден."
+                        : computer.activateFlightAction();
+                player.displayClientMessage(Component.literal(message), true);
+            } else {
+                displayPage = (displayPage + 1) % 8;
+                syncClient();
+                player.displayClientMessage(Component.literal(
+                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/8)"), true);
+            }
             return;
         }
         if (isEngineControlModule()) {
@@ -256,8 +272,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             } else {
                 computer.cycleTarget();
                 player.displayClientMessage(Component.literal(
-                        "Цель навигации: " + CelestialSystem.findBody(computer.targetBodyId)
-                                .map(CelestialSystem.Body::nameRu).orElse(computer.targetBodyId)), true);
+                        "Цель навигации: " + CelestialSystem.findBody(computer.flightState.targetBodyId())
+                                .map(CelestialSystem.Body::nameRu).orElse(computer.flightState.targetBodyId())), true);
             }
             return;
         }
@@ -491,6 +507,90 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public void sable$tick(ServerSubLevel subLevel) {
         serverTick();
         tickPhysicsTelemetry(subLevel);
+        captureSolarSystemAnchor(subLevel);
+        tickFlightSimulation(subLevel);
+    }
+
+    private void captureSolarSystemAnchor(ServerSubLevel subLevel) {
+        if (!isComputerModule() || solarSystemAnchored
+                || flightState.phase() != OrbitalFlightSimulation.Phase.ASCENT) return;
+        Level level = getLevel();
+        if (level == null || level.isClientSide) return;
+        Vector3d ship = new Vector3d(subLevel.logicalPose().position());
+        CelestialSystem.Position home = CelestialSystem.positionAt(
+                flightState.currentBodyId(), level.getGameTime());
+        solarSystemOffsetX = ship.x - home.x();
+        solarSystemOffsetZ = ship.z - home.z();
+        solarSystemAnchored = true;
+        syncClient();
+    }
+
+    private void tickFlightSimulation(ServerSubLevel subLevel) {
+        if (!isComputerModule()) return;
+        Level level = getLevel();
+        if (level == null || level.isClientSide) return;
+        long now = level.getGameTime();
+        if (now == lastFlightTick) return;
+        lastFlightTick = now;
+
+        OrbitalFlightSimulation.State previous = flightState;
+        flightState = OrbitalFlightSimulation.tick(flightState, altitude, horizontalSpeed);
+        if (previous.phase() != flightState.phase()) {
+            if (flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT) {
+                teleportToOrbit(subLevel, flightState.targetBodyId(), now);
+            } else if (previous.phase() == OrbitalFlightSimulation.Phase.DESCENT
+                    && flightState.phase() == OrbitalFlightSimulation.Phase.SURFACE) {
+                teleportToLandingSite(subLevel, flightState.currentBodyId(), now);
+            }
+            flightSyncTicks = 0;
+            syncClient();
+        } else if ((flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER
+                || flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT)
+                && ++flightSyncTicks >= 20) {
+            flightSyncTicks = 0;
+            syncClient();
+        }
+    }
+
+    private void teleportToOrbit(ServerSubLevel subLevel, String bodyId, long gameTime) {
+        CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
+        if (body == null || !solarSystemAnchored) return;
+        CelestialSystem.Position bodyPosition = CelestialSystem.positionAt(bodyId, gameTime);
+        double x = solarSystemOffsetX + bodyPosition.x();
+        double z = solarSystemOffsetZ + bodyPosition.z();
+        double y = 104.0D + bodyPosition.y() * 0.04D
+                + Math.max(8.0D, body.physicalRadius()) + 230.0D;
+        teleportSubLevel(subLevel, new Vector3d(x, y, z));
+    }
+
+    private void teleportToLandingSite(ServerSubLevel subLevel, String bodyId, long gameTime) {
+        CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
+        if (body == null || !solarSystemAnchored) return;
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel serverLevel)) return;
+        CelestialSystem.Position bodyPosition = CelestialSystem.positionAt(bodyId, gameTime);
+        int x = (int) Math.round(solarSystemOffsetX + bodyPosition.x());
+        int z = (int) Math.round(solarSystemOffsetZ + bodyPosition.z());
+        BlockPos landing = PlanetSurfaceGenerator.generateLandingSite(serverLevel, body, x, z);
+        teleportSubLevel(subLevel, new Vector3d(landing.getX() + 0.5D, landing.getY(), landing.getZ() + 0.5D));
+        // The next launch re-aligns the physical system origin to the planet's
+        // current orbital position, keeping later transfers anchored to the pad.
+        solarSystemAnchored = false;
+    }
+
+    private void teleportSubLevel(ServerSubLevel subLevel, Vector3d destination) {
+        RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
+        if (handle == null || !handle.isValid()) return;
+        Vector3d linear = handle.getLinearVelocity(new Vector3d());
+        Vector3d angular = handle.getAngularVelocity(new Vector3d());
+        handle.addLinearAndAngularVelocity(linear.negate(), angular.negate());
+        subLevel.logicalPose().position().set(destination);
+        handle.teleport(destination, subLevel.logicalPose().orientation());
+        subLevel.updateLastPose();
+    }
+
+    private CelestialSystem.Position getFlightMapPosition(long gameTime) {
+        return OrbitalFlightSimulation.mapPosition(flightState, gameTime, altitude);
     }
 
     private void tickPhysicsTelemetry(ServerSubLevel subLevel) {
@@ -648,6 +748,87 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     private static boolean samePos(BlockPos a, BlockPos b) { return a == null ? b == null : a.equals(b); }
 
+    public String[] getFlightStatusRows() {
+        String current = CelestialSystem.findBody(flightState.currentBodyId())
+                .map(CelestialSystem.Body::nameRu).orElse(flightState.currentBodyId());
+        String target = CelestialSystem.findBody(flightState.targetBodyId())
+                .map(CelestialSystem.Body::nameRu).orElse(flightState.targetBodyId());
+        String eta = flightState.remainingTicks() > 0
+                ? String.format(Locale.ROOT, "ETA %ds", (int) Math.ceil(flightState.remainingTicks() / 20.0D))
+                : "ETA --";
+        String message = flightState.message();
+        if (message.length() > 22) message = message.substring(0, 22);
+        return new String[]{
+                "-- FLIGHT SYSTEM --",
+                "PHASE " + OrbitalFlightSimulation.phaseLabel(flightState.phase()),
+                "FROM " + current.toUpperCase(Locale.ROOT),
+                "TARGET " + target.toUpperCase(Locale.ROOT),
+                "PROGRESS " + OrbitalFlightSimulation.progressLabel(flightState),
+                eta,
+                "MASTER " + (engineControlState.armed() ? "ARM" : "SAFE")
+                        + " GAS " + Math.round(engineControlState.throttle() * 100.0F) + "%",
+                message
+        };
+    }
+
+    public String getFlightStatusMessage() {
+        return OrbitalFlightSimulation.phaseLabel(flightState.phase())
+                + " | " + flightState.currentBodyId() + " -> " + flightState.targetBodyId()
+                + " | " + OrbitalFlightSimulation.progressLabel(flightState)
+                + " | " + flightState.message();
+    }
+
+    public String launchFlight() {
+        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginLaunch(
+                flightState, telemetryLinked, engineControlWasLinked,
+                engineControlState.armed(), engineControlState.throttle(), engineCount, altitude);
+        flightState = action.state();
+        if (action.accepted()) solarSystemAnchored = false;
+        syncClient();
+        return flightState.message();
+    }
+
+    public String beginFlightTransfer() {
+        Level level = getLevel();
+        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginTransfer(
+                flightState, level == null ? 0L : level.getGameTime());
+        flightState = action.state();
+        syncClient();
+        return flightState.message();
+    }
+
+    public String beginFlightLanding() {
+        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginLanding(flightState);
+        flightState = action.state();
+        syncClient();
+        return flightState.message();
+    }
+
+    public String abortFlight() {
+        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.abort(flightState);
+        flightState = action.state();
+        syncClient();
+        return flightState.message();
+    }
+
+    public String activateFlightAction() {
+        return switch (flightState.phase()) {
+            case SURFACE -> launchFlight();
+            case LOW_ORBIT -> beginFlightTransfer();
+            case ARRIVAL_ORBIT -> beginFlightLanding();
+            default -> "Действие недоступно в фазе " + OrbitalFlightSimulation.phaseLabel(flightState.phase());
+        };
+    }
+
+    public String getTargetBodyId() { return flightState.targetBodyId(); }
+
+    private void cycleTarget() {
+        String nextTarget = CelestialSystem.nextTargetId(flightState.targetBodyId());
+        flightState = flightState.withTarget(nextTarget, "Цель выбрана: "
+                + CelestialSystem.findBody(nextTarget).map(CelestialSystem.Body::nameRu).orElse(nextTarget));
+        syncClient();
+    }
+
     public String[] getDisplayRows() {
         AvionicsModuleBlockEntity computer = getLinkedComputer();
         if (computer == null)
@@ -657,16 +838,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         Level level = getLevel();
         long gameTime = level == null ? 0L : level.getGameTime();
         if (displayPage == 4) {
-            CelestialSystem.Position craft = computer.telemetryLinked
-                    ? new CelestialSystem.Position(computer.worldX, 0.0D, computer.worldZ) : null;
-            return CelestialSystem.navigationRows(computer.targetBodyId, gameTime, craft);
+            return CelestialSystem.navigationRows(
+                    computer.flightState.targetBodyId(), gameTime, computer.getFlightMapPosition(gameTime));
         }
         if (displayPage == 5) {
-            CelestialSystem.Position craft = computer.telemetryLinked
-                    ? new CelestialSystem.Position(computer.worldX, 0.0D, computer.worldZ) : null;
-            return CelestialSystem.orbitalMapRows(computer.targetBodyId, gameTime, craft);
+            return CelestialSystem.orbitalMapRows(
+                    computer.flightState.targetBodyId(), gameTime, computer.getFlightMapPosition(gameTime));
         }
         if (displayPage == 6) return computer.getEngineStatusRows();
+        if (displayPage == 7) return computer.getFlightStatusRows();
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -746,13 +926,6 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         };
     }
 
-    public String getTargetBodyId() { return targetBodyId; }
-
-    private void cycleTarget() {
-        targetBodyId = CelestialSystem.nextTargetId(targetBodyId);
-        syncClient();
-    }
-
     private static String pageName(int page) {
         return switch (page) {
             case 1 -> "LIFE SUPPORT";
@@ -761,6 +934,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 4 -> "SOLAR NAV";
             case 5 -> "SOLAR MAP";
             case 6 -> "ENGINE STATUS";
+            case 7 -> "FLIGHT SYSTEM";
             default -> "NAV / FLIGHT";
         };
     }
@@ -800,7 +974,6 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putInt("LifeSupportCrew", lifeSupportState.crew());
         tag.putBoolean("LifeSupportVentOpen", lifeSupportState.ventOpen());
         tag.putBoolean("ComputerTelemetryLinked", telemetryLinked);
-        tag.putString("TargetBodyId", targetBodyId);
         tag.putDouble("ComputerAltitude", altitude);
         tag.putDouble("ComputerWorldX", worldX);
         tag.putDouble("ComputerWorldZ", worldZ);
@@ -813,13 +986,25 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("ComputerAngularSpeed", angularSpeed);
         tag.putDouble("ComputerGroundTrack", groundTrack);
         tag.putBoolean("ComputerGroundTrackValid", groundTrackValid);
+        tag.putString("FlightPhase", flightState.phase().name());
+        tag.putString("FlightCurrentBody", flightState.currentBodyId());
+        tag.putString("FlightTargetBody", flightState.targetBodyId());
+        tag.putDouble("FlightAscentStartAltitude", flightState.ascentStartAltitude());
+        tag.putInt("FlightTransferTicksTotal", flightState.transferTicksTotal());
+        tag.putInt("FlightTransferTicksRemaining", flightState.transferTicksRemaining());
+        tag.putInt("FlightDescentTicksTotal", flightState.descentTicksTotal());
+        tag.putInt("FlightDescentTicksRemaining", flightState.descentTicksRemaining());
+        tag.putString("FlightMessage", flightState.message());
+        tag.putBoolean("SolarSystemAnchored", solarSystemAnchored);
+        tag.putDouble("SolarSystemOffsetX", solarSystemOffsetX);
+        tag.putDouble("SolarSystemOffsetZ", solarSystemOffsetZ);
     }
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 7);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 8);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")
@@ -859,8 +1044,32 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         lastLifeSupportCrew = lifeSupportState.crew();
         lastLifeSupportAlert = lifeSupportState.alertLevel();
         telemetryLinked = tag.getBoolean("ComputerTelemetryLinked");
-        targetBodyId = tag.contains("TargetBodyId") ? tag.getString("TargetBodyId") : "terra";
-        if (CelestialSystem.findBody(targetBodyId).isEmpty()) targetBodyId = "terra";
+        OrbitalFlightSimulation.Phase loadedPhase;
+        try {
+            loadedPhase = tag.contains("FlightPhase")
+                    ? OrbitalFlightSimulation.Phase.valueOf(tag.getString("FlightPhase"))
+                    : OrbitalFlightSimulation.Phase.SURFACE;
+        } catch (IllegalArgumentException ignored) {
+            loadedPhase = OrbitalFlightSimulation.Phase.SURFACE;
+        }
+        String loadedCurrentBody = tag.contains("FlightCurrentBody")
+                ? tag.getString("FlightCurrentBody") : "terra";
+        String loadedTargetBody = tag.contains("FlightTargetBody")
+                ? tag.getString("FlightTargetBody")
+                : tag.contains("TargetBodyId") ? tag.getString("TargetBodyId") : loadedCurrentBody;
+        flightState = new OrbitalFlightSimulation.State(
+                loadedPhase,
+                loadedCurrentBody,
+                loadedTargetBody,
+                tag.getDouble("FlightAscentStartAltitude"),
+                tag.getInt("FlightTransferTicksTotal"),
+                tag.getInt("FlightTransferTicksRemaining"),
+                tag.getInt("FlightDescentTicksTotal"),
+                tag.getInt("FlightDescentTicksRemaining"),
+                tag.getString("FlightMessage"));
+        solarSystemAnchored = tag.getBoolean("SolarSystemAnchored");
+        solarSystemOffsetX = tag.getDouble("SolarSystemOffsetX");
+        solarSystemOffsetZ = tag.getDouble("SolarSystemOffsetZ");
         altitude = tag.getDouble("ComputerAltitude");
         worldX = tag.getDouble("ComputerWorldX");
         worldZ = tag.getDouble("ComputerWorldZ");
@@ -875,6 +1084,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         groundTrackValid = tag.getBoolean("ComputerGroundTrackValid");
         physicsTicks = 0;
         lastPhysicsTick = Long.MIN_VALUE;
+        lastFlightTick = Long.MIN_VALUE;
+        flightSyncTicks = 0;
         scanTicks = SCAN_INTERVAL - 1;
         lastTick = Long.MIN_VALUE;
     }

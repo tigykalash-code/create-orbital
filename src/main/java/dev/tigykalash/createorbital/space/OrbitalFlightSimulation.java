@@ -1,0 +1,252 @@
+package dev.tigykalash.createorbital.space;
+
+import dev.tigykalash.createorbital.space.CelestialSystem.Body;
+
+import java.util.Locale;
+
+/**
+ * Server-authoritative arcade flight state machine for the modular rocket.
+ * Distances and durations are compressed gameplay values, not real flight data.
+ */
+public final class OrbitalFlightSimulation {
+    public static final double ORBIT_ALTITUDE = 160.0D;
+    public static final double ORBITAL_SPEED = 24.0D;
+    public static final int LANDING_DURATION_TICKS = 240;
+
+    public enum Phase {
+        SURFACE,
+        ASCENT,
+        LOW_ORBIT,
+        TRANSFER,
+        ARRIVAL_ORBIT,
+        DESCENT
+    }
+
+    public record State(
+            Phase phase,
+            String currentBodyId,
+            String targetBodyId,
+            double ascentStartAltitude,
+            int transferTicksTotal,
+            int transferTicksRemaining,
+            int descentTicksTotal,
+            int descentTicksRemaining,
+            String message
+    ) {
+        public State {
+            if (phase == null) phase = Phase.SURFACE;
+            if (CelestialSystem.findBody(currentBodyId).isEmpty()) currentBodyId = "terra";
+            if (CelestialSystem.findBody(targetBodyId).isEmpty()) targetBodyId = currentBodyId;
+            if (!Double.isFinite(ascentStartAltitude)) ascentStartAltitude = 0.0D;
+            transferTicksTotal = Math.max(0, transferTicksTotal);
+            transferTicksRemaining = Math.max(0, Math.min(transferTicksTotal, transferTicksRemaining));
+            descentTicksTotal = Math.max(0, descentTicksTotal);
+            descentTicksRemaining = Math.max(0, Math.min(descentTicksTotal, descentTicksRemaining));
+            message = message == null ? "" : message;
+        }
+
+        public static State initial() {
+            return new State(Phase.SURFACE, "terra", "terra", 0.0D,
+                    0, 0, 0, 0, "Готовность: поверхность Терры");
+        }
+
+        public double progress() {
+            if (phase == Phase.TRANSFER && transferTicksTotal > 0) {
+                return 1.0D - transferTicksRemaining / (double) transferTicksTotal;
+            }
+            if (phase == Phase.DESCENT && descentTicksTotal > 0) {
+                return 1.0D - descentTicksRemaining / (double) descentTicksTotal;
+            }
+            return switch (phase) {
+                case LOW_ORBIT, ARRIVAL_ORBIT -> 1.0D;
+                default -> 0.0D;
+            };
+        }
+
+        public int remainingTicks() {
+            return switch (phase) {
+                case TRANSFER -> transferTicksRemaining;
+                case DESCENT -> descentTicksRemaining;
+                default -> 0;
+            };
+        }
+
+        public State withTarget(String newTargetId, String newMessage) {
+            return new State(phase, currentBodyId, newTargetId, ascentStartAltitude,
+                    transferTicksTotal, transferTicksRemaining, descentTicksTotal,
+                    descentTicksRemaining, newMessage);
+        }
+    }
+
+    public record Action(State state, boolean accepted) {
+    }
+
+    private OrbitalFlightSimulation() {
+    }
+
+    public static Action beginLaunch(State state, boolean telemetryLinked, boolean engineControlLinked,
+                                     boolean enginesArmed, float throttle, int engineCount, double altitude) {
+        if (state.phase() != Phase.SURFACE) {
+            return reject(state, "Старт разрешён только с поверхности.");
+        }
+        if (!telemetryLinked) {
+            return reject(state, "Нет связи с физикой корабля. Установи бортовой компьютер на собранный аппарат.");
+        }
+        if (!engineControlLinked || engineCount < 1) {
+            return reject(state, "Двигатели или панель управления не обнаружены.");
+        }
+        if (!enginesArmed || !Float.isFinite(throttle) || throttle < 0.25F) {
+            return reject(state, "Для старта нужен режим ARM и газ не ниже 25%.");
+        }
+        State next = new State(Phase.ASCENT, state.currentBodyId(), state.targetBodyId(),
+                altitude, 0, 0, 0, 0, "Старт подтверждён. Набирай высоту и горизонтальную скорость.");
+        return new Action(next, true);
+    }
+
+    public static Action beginTransfer(State state, long gameTime) {
+        if (state.phase() != Phase.LOW_ORBIT) {
+            return reject(state, "Межпланетный манёвр доступен только с низкой орбиты.");
+        }
+        Body from = CelestialSystem.findBody(state.currentBodyId()).orElse(null);
+        Body target = CelestialSystem.findBody(state.targetBodyId()).orElse(null);
+        if (from == null || target == null || target.isStar()) {
+            return reject(state, "Выбрана недоступная цель.");
+        }
+        if (from.id().equals(target.id())) {
+            return reject(state, "Выбери другое небесное тело на панели навигации.");
+        }
+
+        CelestialSystem.Position fromPosition = CelestialSystem.positionAt(from.id(), gameTime);
+        CelestialSystem.Position toPosition = CelestialSystem.positionAt(target.id(), gameTime);
+        double distance = fromPosition.distance(toPosition);
+        int duration = (int) Math.ceil(600.0D + distance * 0.55D);
+        duration = Math.max(600, Math.min(18_000, duration));
+        State next = new State(Phase.TRANSFER, from.id(), target.id(),
+                state.ascentStartAltitude(), duration, duration, 0, 0,
+                "Межпланетный перелёт начат: " + from.nameRu() + " → " + target.nameRu());
+        return new Action(next, true);
+    }
+
+    public static Action beginLanding(State state) {
+        if (state.phase() != Phase.ARRIVAL_ORBIT) {
+            return reject(state, "Посадка доступна после выхода на орбиту цели.");
+        }
+        Body target = CelestialSystem.findBody(state.targetBodyId()).orElse(null);
+        if (target == null || !target.isLandable()) {
+            return reject(state, "У этого тела нет доступной твёрдой поверхности. Выбери его спутник.");
+        }
+        State next = new State(Phase.DESCENT, state.currentBodyId(), state.targetBodyId(),
+                state.ascentStartAltitude(), 0, 0,
+                LANDING_DURATION_TICKS, LANDING_DURATION_TICKS,
+                "Начато снижение к поверхности " + target.nameRu());
+        return new Action(next, true);
+    }
+
+    public static Action abort(State state) {
+        return switch (state.phase()) {
+            case ASCENT -> new Action(new State(Phase.SURFACE, state.currentBodyId(), state.targetBodyId(),
+                    0.0D, 0, 0, 0, 0, "Набор высоты отменён."), true);
+            case TRANSFER -> new Action(new State(Phase.LOW_ORBIT, state.currentBodyId(), state.currentBodyId(),
+                    state.ascentStartAltitude(), 0, 0, 0, 0, "Перелёт отменён. Корабль остался на исходной орбите."), true);
+            case DESCENT -> new Action(new State(Phase.ARRIVAL_ORBIT, state.currentBodyId(), state.targetBodyId(),
+                    state.ascentStartAltitude(), 0, 0, 0, 0, "Снижение отменено. Корабль удерживает орбиту."), true);
+            default -> reject(state, "Сейчас нечего отменять.");
+        };
+    }
+
+    public static State tick(State state, double altitude, double horizontalSpeed) {
+        if (state.phase() == Phase.ASCENT) {
+            if (Double.isFinite(altitude) && Double.isFinite(horizontalSpeed)
+                    && altitude - state.ascentStartAltitude() >= ORBIT_ALTITUDE
+                    && horizontalSpeed >= ORBITAL_SPEED) {
+                return new State(Phase.LOW_ORBIT, state.currentBodyId(), state.targetBodyId(),
+                        state.ascentStartAltitude(), 0, 0, 0, 0,
+                        "Низкая орбита достигнута. Можно рассчитывать межпланетный перелёт.");
+            }
+            return state;
+        }
+        if (state.phase() == Phase.TRANSFER) {
+            int remaining = Math.max(0, state.transferTicksRemaining() - 1);
+            if (remaining == 0) {
+                Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
+                return new State(Phase.ARRIVAL_ORBIT, state.currentBodyId(), state.targetBodyId(),
+                        state.ascentStartAltitude(), state.transferTicksTotal(), 0, 0, 0,
+                        "Прибытие к " + target.nameRu() + ". Корабль на орбите цели.");
+            }
+            return new State(Phase.TRANSFER, state.currentBodyId(), state.targetBodyId(),
+                    state.ascentStartAltitude(), state.transferTicksTotal(), remaining,
+                    0, 0, state.message());
+        }
+        if (state.phase() == Phase.DESCENT) {
+            int remaining = Math.max(0, state.descentTicksRemaining() - 1);
+            if (remaining == 0) {
+                Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
+                return new State(Phase.SURFACE, target.id(), target.id(),
+                        state.ascentStartAltitude(), 0, 0, 0, 0,
+                        "Посадка завершена: " + target.nameRu());
+            }
+            return new State(Phase.DESCENT, state.currentBodyId(), state.targetBodyId(),
+                    state.ascentStartAltitude(), 0, 0, state.descentTicksTotal(), remaining,
+                    state.message());
+        }
+        return state;
+    }
+
+    public static CelestialSystem.Position mapPosition(State state, long gameTime, double ascentAltitude) {
+        Body current = CelestialSystem.findBody(state.currentBodyId()).orElseThrow();
+        CelestialSystem.Position currentPosition = CelestialSystem.positionAt(current.id(), gameTime);
+        double currentOffset = current.physicalRadius() + 4.0D;
+
+        if (state.phase() == Phase.TRANSFER) {
+            Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
+            CelestialSystem.Position targetPosition = CelestialSystem.positionAt(target.id(), gameTime);
+            double t = state.progress();
+            double arc = Math.sin(t * Math.PI) * 420.0D;
+            return new CelestialSystem.Position(
+                    currentPosition.x() + (targetPosition.x() - currentPosition.x()) * t,
+                    currentPosition.y() + (targetPosition.y() - currentPosition.y()) * t + arc,
+                    currentPosition.z() + (targetPosition.z() - currentPosition.z()) * t);
+        }
+
+        if (state.phase() == Phase.ARRIVAL_ORBIT || state.phase() == Phase.DESCENT) {
+            Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
+            CelestialSystem.Position targetPosition = CelestialSystem.positionAt(target.id(), gameTime);
+            double height = target.physicalRadius() + 230.0D;
+            if (state.phase() == Phase.DESCENT) height = target.physicalRadius() + 230.0D * (1.0D - state.progress());
+            return targetPosition.add(new CelestialSystem.Position(0.0D, height, 0.0D));
+        }
+
+        double height = currentOffset;
+        if (state.phase() == Phase.ASCENT) {
+            height += Math.max(0.0D, Math.min(ORBIT_ALTITUDE, ascentAltitude - state.ascentStartAltitude()));
+        } else if (state.phase() == Phase.LOW_ORBIT) {
+            height += 230.0D;
+        }
+        return currentPosition.add(new CelestialSystem.Position(0.0D, height, 0.0D));
+    }
+
+    public static String phaseLabel(Phase phase) {
+        return switch (phase) {
+            case SURFACE -> "SURFACE";
+            case ASCENT -> "ASCENT";
+            case LOW_ORBIT -> "LOW ORBIT";
+            case TRANSFER -> "TRANSFER";
+            case ARRIVAL_ORBIT -> "ARRIVAL ORBIT";
+            case DESCENT -> "DESCENT";
+        };
+    }
+
+    public static String progressLabel(State state) {
+        if (state.phase() == Phase.TRANSFER || state.phase() == Phase.DESCENT) {
+            return String.format(Locale.ROOT, "%3.0f%%", state.progress() * 100.0D);
+        }
+        return state.phase() == Phase.LOW_ORBIT || state.phase() == Phase.ARRIVAL_ORBIT
+                ? "100%" : "---";
+    }
+
+    private static Action reject(State state, String message) {
+        return new Action(new State(state.phase(), state.currentBodyId(), state.targetBodyId(),
+                state.ascentStartAltitude(), state.transferTicksTotal(), state.transferTicksRemaining(),
+                state.descentTicksTotal(), state.descentTicksRemaining(), message), false);
+    }
+}

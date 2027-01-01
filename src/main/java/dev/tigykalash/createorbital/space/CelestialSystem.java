@@ -51,6 +51,13 @@ public final class CelestialSystem {
         public boolean isMoon() {
             return "MOON".equals(type);
         }
+
+        public boolean isLandable() {
+            return switch (type) {
+                case "STAR", "GAS_GIANT", "RINGED_GIANT", "ICE_GIANT" -> false;
+                default -> true;
+            };
+        }
     }
 
     public static final List<Body> BODIES = List.of(

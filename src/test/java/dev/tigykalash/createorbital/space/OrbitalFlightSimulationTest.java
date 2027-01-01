@@ -1,0 +1,114 @@
+package dev.tigykalash.createorbital.space;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class OrbitalFlightSimulationTest {
+    @Test
+    void launchRequiresPhysicalTelemetryAndArmedEngines() {
+        var initial = OrbitalFlightSimulation.State.initial();
+
+        assertFalse(OrbitalFlightSimulation.beginLaunch(
+                initial, false, true, true, 1.0F, 2, 64.0D).accepted());
+        assertFalse(OrbitalFlightSimulation.beginLaunch(
+                initial, true, true, false, 1.0F, 2, 64.0D).accepted());
+        assertFalse(OrbitalFlightSimulation.beginLaunch(
+                initial, true, true, true, 0.0F, 2, 64.0D).accepted());
+        assertTrue(OrbitalFlightSimulation.beginLaunch(
+                initial, true, true, true, 0.5F, 2, 64.0D).accepted());
+    }
+
+    @Test
+    void ascentOnlyCompletesAfterAltitudeAndHorizontalSpeedThresholds() {
+        var launched = OrbitalFlightSimulation.beginLaunch(
+                OrbitalFlightSimulation.State.initial(), true, true, true, 0.75F, 1, 70.0D).state();
+
+        var tooLow = OrbitalFlightSimulation.tick(launched, 200.0D, 40.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.ASCENT, tooLow.phase());
+
+        var tooSlow = OrbitalFlightSimulation.tick(launched, 240.0D, 10.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.ASCENT, tooSlow.phase());
+
+        var orbit = OrbitalFlightSimulation.tick(launched, 240.0D, 30.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.LOW_ORBIT, orbit.phase());
+    }
+
+    @Test
+    void transferCountsDownAndArrivesAtTheSelectedBody() {
+        var state = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
+                64.0D, 0, 0, 0, 0, "Ready");
+        var action = OrbitalFlightSimulation.beginTransfer(state, 100_000L);
+        assertTrue(action.accepted());
+        assertEquals(OrbitalFlightSimulation.Phase.TRANSFER, action.state().phase());
+
+        var current = action.state();
+        for (int i = 0; i < action.state().transferTicksTotal(); i++) {
+            current = OrbitalFlightSimulation.tick(current, 0.0D, 0.0D);
+        }
+        assertEquals(OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, current.phase());
+        assertEquals("mars", current.targetBodyId());
+    }
+
+    @Test
+    void transferCannotStartFromSurfaceOrTargetCurrentBody() {
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                OrbitalFlightSimulation.State.initial(), 0L).accepted());
+
+        var sameBody = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "terra",
+                0.0D, 0, 0, 0, 0, "");
+        assertFalse(OrbitalFlightSimulation.beginTransfer(sameBody, 0L).accepted());
+    }
+
+    @Test
+    void gasGiantsHaveNoLandingButTheirMoonsDo() {
+        var jupiter = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "terra", "jupiter",
+                0.0D, 0, 0, 0, 0, "");
+        assertFalse(OrbitalFlightSimulation.beginLanding(jupiter).accepted());
+
+        var europa = jupiter.withTarget("europa", "Europa selected");
+        assertTrue(OrbitalFlightSimulation.beginLanding(europa).accepted());
+    }
+
+    @Test
+    void descentFinishesOnTheDestinationSurface() {
+        var arrival = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "terra", "luna",
+                0.0D, 0, 0, 0, 0, "");
+        var action = OrbitalFlightSimulation.beginLanding(arrival);
+        assertTrue(action.accepted());
+
+        var current = action.state();
+        for (int i = 0; i < OrbitalFlightSimulation.LANDING_DURATION_TICKS; i++) {
+            current = OrbitalFlightSimulation.tick(current, 0.0D, 0.0D);
+        }
+        assertEquals(OrbitalFlightSimulation.Phase.SURFACE, current.phase());
+        assertEquals("luna", current.currentBodyId());
+    }
+
+    @Test
+    void abortReturnsToThePreviousSafePhase() {
+        var transfer = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.TRANSFER, "terra", "mars",
+                0.0D, 1000, 500, 0, 0, "");
+        var aborted = OrbitalFlightSimulation.abort(transfer);
+        assertTrue(aborted.accepted());
+        assertEquals(OrbitalFlightSimulation.Phase.LOW_ORBIT, aborted.state().phase());
+        assertEquals("terra", aborted.state().targetBodyId());
+    }
+
+    @Test
+    void mapPositionIsFiniteAcrossAllPhases() {
+        var base = OrbitalFlightSimulation.State.initial();
+        var lowOrbit = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
+                64.0D, 0, 0, 0, 0, "");
+        var transfer = OrbitalFlightSimulation.beginTransfer(lowOrbit, 123_456L).state();
+        assertTrue(OrbitalFlightSimulation.mapPosition(base, 123_456L, 64.0D).isFinite());
+        assertTrue(OrbitalFlightSimulation.mapPosition(lowOrbit, 123_456L, 64.0D).isFinite());
+        assertTrue(OrbitalFlightSimulation.mapPosition(transfer, 123_456L, 64.0D).isFinite());
+    }
+}
