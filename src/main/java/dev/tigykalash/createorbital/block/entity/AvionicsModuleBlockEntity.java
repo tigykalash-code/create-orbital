@@ -6,9 +6,11 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
+import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.PowerStorageSimulation;
 import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
+import dev.propulsionteam.propulsionsimulated.content.thruster.thruster.ThrusterBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -47,8 +49,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private PowerStorageSimulation.State powerState = PowerStorageSimulation.State.initial();
     private int lastPowerDisplayPercent = 100;
     private BlockPos linkedEngineControlPos;
-    private boolean enginesArmed;
-    private float targetThrottle;
+    private EngineControlSimulation.State engineControlState = EngineControlSimulation.State.safe();
     private int engineScanTicks;
     private long lastEngineScanGameTime = Long.MIN_VALUE;
     private int engineCount;
@@ -112,9 +113,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private String[] getEngineStatusRows() {
         return new String[]{
                 "-- ENGINE CONTROL --",
-                "MASTER " + (enginesArmed ? "ARMED" : "SAFE"),
-                String.format(Locale.ROOT, "THROTTLE %3.0f%%", targetThrottle * 100.0F),
-                "ENGINES " + engineCount + " / " + activeEngineCount,
+                "MASTER " + (engineControlState.armed() ? "ARMED" : "SAFE"),
+                String.format(Locale.ROOT, "THROTTLE %3.0f%%", engineControlState.throttle() * 100.0F),
+                "ENGINES " + activeEngineCount + "/" + engineCount,
                 String.format(Locale.ROOT, "THRUST %.0f/%.0f", currentEngineThrust, maximumEngineThrust),
                 String.format(Locale.ROOT, "FUEL %d/%dmB", engineFuelAmountMb, engineFuelCapacityMb),
                 engineControlWasLinked ? "CONTROL LINK OK" : "CONTROL LINK OFF",
@@ -123,14 +124,22 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     private void cycleEngineThrottle() {
-        targetThrottle += 0.25F;
-        if (targetThrottle > 1.0001F) targetThrottle = 0.0F;
-        syncClient();
+        engineControlState = engineControlState.nextThrottle();
+        updateEngineControlState();
     }
 
     private void toggleEngineMaster() {
-        enginesArmed = !enginesArmed;
-        syncClient();
+        engineControlState = engineControlState.toggleArm();
+        updateEngineControlState();
+    }
+
+    private void updateEngineControlState() {
+        Level level = getLevel();
+        if (level != null && !level.isClientSide && isComputerModule()) {
+            scanAndControlEngines(level, true);
+        } else {
+            syncClient();
+        }
     }
 
     private boolean drawPower(double amount) {
@@ -217,11 +226,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             } else if (player.isShiftKeyDown()) {
                 computer.toggleEngineMaster();
                 player.displayClientMessage(Component.literal(
-                        computer.enginesArmed ? "Двигатели поставлены на боевой режим." : "Двигатели заблокированы."), true);
+                        computer.engineControlState.armed() ? "Главный контур двигателей ARM." : "Двигатели заблокированы SAFE."), true);
             } else {
                 computer.cycleEngineThrottle();
                 player.displayClientMessage(Component.literal(
-                        String.format(Locale.ROOT, "Заданный газ: %.0f%%", computer.targetThrottle * 100.0F)), true);
+                        String.format(Locale.ROOT, "Заданный газ: %.0f%%", computer.engineControlState.throttle() * 100.0F)), true);
             }
             syncClient();
             return;
@@ -357,9 +366,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     private void scanAndControlEngines(Level level, boolean forceSync) {
-        boolean controlLinked = linkedEngineControlPos != null
+        boolean controlLinked = isPowered() && linkedEngineControlPos != null
                 && level.getBlockEntity(linkedEngineControlPos) instanceof AvionicsModuleBlockEntity panel
-                && panel.isEngineControlModule();
+                && panel.isEngineControlModule() && panel.isPowered();
         boolean previousLink = engineControlWasLinked;
         int previousCount = engineCount;
         int previousActive = activeEngineCount;
@@ -387,16 +396,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     if (engineThrust > 0.01D) active++;
                     thrust += engineThrust;
                     maxThrust += Math.max(0.0D, thruster.getMaxThrustPn());
-                    fuel += Math.max(0, thruster.getFuelAmountMb());
-                    fuelCapacity += Math.max(0, thruster.getFuelCapacityMb());
+                    if (thruster instanceof ThrusterBlockEntity liquidThruster) {
+                        fuel += Math.max(0, liquidThruster.getFuelAmountMb());
+                        fuelCapacity += Math.max(0, liquidThruster.getFuelCapacityMb());
+                    }
 
                     // The engine-control unit deliberately takes ownership of
                     // Propulsion's digital input. Without that panel, manual
                     // redstone/peripheral behaviour is left untouched.
                     if (controlLinked) {
                         thruster.setControlMode(AbstractThrusterBlockEntity.ControlMode.PERIPHERAL);
-                        thruster.setDigitalInput(enginesArmed && isPowered() ? targetThrottle : 0.0F);
+                        thruster.setDigitalInput(engineControlState.output(isPowered(), controlLinked));
                     } else if (previousLink) {
+                        thruster.setDigitalInput(0.0F);
                         thruster.setControlMode(AbstractThrusterBlockEntity.ControlMode.NORMAL);
                     }
                 }
@@ -769,8 +781,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putBoolean("ExternalPowerAvailable", externalPowerAvailable);
         if (linkedComputerPos != null) tag.putLong("LinkedComputerPos", linkedComputerPos.asLong());
         if (linkedEngineControlPos != null) tag.putLong("LinkedEngineControlPos", linkedEngineControlPos.asLong());
-        tag.putBoolean("EnginesArmed", enginesArmed);
-        tag.putFloat("TargetThrottle", targetThrottle);
+        tag.putBoolean("EnginesArmed", engineControlState.armed());
+        tag.putFloat("TargetThrottle", engineControlState.throttle());
         tag.putInt("EngineCount", engineCount);
         tag.putInt("ActiveEngineCount", activeEngineCount);
         tag.putDouble("CurrentEngineThrust", currentEngineThrust);
@@ -821,9 +833,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         networkPowered = tag.getBoolean("NetworkPowered");
         externalPowerAvailable = !tag.contains("ExternalPowerAvailable")
                 || tag.getBoolean("ExternalPowerAvailable");
-        enginesArmed = tag.getBoolean("EnginesArmed");
-        targetThrottle = Math.max(0.0F, Math.min(1.0F,
-                tag.contains("TargetThrottle") ? tag.getFloat("TargetThrottle") : 0.0F));
+        engineControlState = new EngineControlSimulation.State(
+                tag.getBoolean("EnginesArmed"),
+                tag.contains("TargetThrottle") ? tag.getFloat("TargetThrottle") : 0.0F);
         engineCount = Math.max(0, tag.getInt("EngineCount"));
         activeEngineCount = Math.max(0, tag.getInt("ActiveEngineCount"));
         currentEngineThrust = Math.max(0.0D, tag.getDouble("CurrentEngineThrust"));
