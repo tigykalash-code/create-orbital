@@ -58,7 +58,25 @@ class CelestialSystemTest {
         assertEquals("-- SOLAR MAP --", rows[0]);
         assertTrue(rows[1].startsWith("|") && rows[5].endsWith("|"));
         assertEquals("TARGET ТЕРРА", rows[6]);
-        assertTrue(rows[7].contains("NEXT"));
+        assertEquals("SHIP NO LINK", rows[7]);
+    }
+
+    @Test
+    void solarMapPlotsTheCraftWhenTelemetryIsAvailable() {
+        CelestialSystem.Position craft = new CelestialSystem.Position(21_000.0D, 0.0D, -18_000.0D);
+        String[] rows = CelestialSystem.orbitalMapRows("terra", 321_000L, craft);
+
+        assertEquals("@ SHIP / SHIFT NEXT", rows[7]);
+        assertTrue(java.util.Arrays.stream(rows, 1, 6).anyMatch(row -> row.indexOf('@') >= 0));
+    }
+
+    @Test
+    void navigationPageShowsRangeWhenCraftCoordinatesAreAvailable() {
+        CelestialSystem.Position craft = new CelestialSystem.Position(0.0D, 0.0D, 0.0D);
+        String[] rows = CelestialSystem.navigationRows("terra", 321_000L, craft);
+
+        assertTrue(rows[6].startsWith("RANGE "));
+        assertFalse(rows[6].contains("NO LINK"));
     }
 
     @Test
