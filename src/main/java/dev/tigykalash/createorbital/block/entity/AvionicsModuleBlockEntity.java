@@ -66,7 +66,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean hasGroundTrack() { return groundTrackValid; }
     public boolean hasTelemetrySource() {
         AvionicsModuleBlockEntity computer = getLinkedComputer();
-        return computer != null && computer.isTelemetryLinked();
+        return computer != null && computer.isPowered() && computer.isTelemetryLinked();
     }
 
     public void interact(Player player) {
@@ -209,11 +209,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     private AvionicsModuleBlockEntity getLinkedComputer() {
-        if (isComputerModule()) return powered ? this : null;
+        if (isComputerModule()) return this;
         Level level = getLevel();
         if (level != null && linkedComputerPos != null
                 && level.getBlockEntity(linkedComputerPos) instanceof AvionicsModuleBlockEntity computer
-                && computer.isComputerModule() && computer.isPowered()) return computer;
+                && computer.isComputerModule()) return computer;
         return null;
     }
 
@@ -269,6 +269,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         AvionicsModuleBlockEntity computer = getLinkedComputer();
         if (computer == null)
             return new String[]{"ORBITAL MFD", "NO COMPUTER", "LINK SEARCH...", "", "", "", "", "R-CLICK: PAGE"};
+        if (!computer.powered)
+            return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK AVIONICS", "", "", "", "", "R-CLICK: PAGE"};
         if (!computer.telemetryLinked) {
             if (displayPage == 1)
                 return new String[]{"-- LIFE SUPPORT --", "NO CABIN DATA", "LIFE MODULE OFF", "", "", "", "", "R-CLICK: PAGE"};
