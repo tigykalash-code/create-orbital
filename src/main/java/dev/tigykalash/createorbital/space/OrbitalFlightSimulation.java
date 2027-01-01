@@ -197,13 +197,23 @@ public final class OrbitalFlightSimulation {
         if (!engineControlLinked || engineCount < 1) {
             return reject(state, "Не обнаружены двигатели или панель управления.");
         }
-        if (fuelCapacityMb > 0 && fuelAmountMb <= 0) {
-            return reject(state, "Для межпланетного импульса нужны заправленные баки.");
+        if (!Double.isFinite(physicalRouteDistance) || physicalRouteDistance < 0.0D) {
+            return reject(state, "Не удалось рассчитать расстояние до цели.");
+        }
+        int requiredFuel = transferFuelCostMb(physicalRouteDistance);
+        if (fuelCapacityMb > 0 && fuelAmountMb < requiredFuel) {
+            return reject(state, "Недостаточно топлива для межпланетного импульса. Нужно "
+                    + requiredFuel + " mB.");
         }
         if (!enginesArmed || !Float.isFinite(throttle) || throttle < 0.25F) {
             return reject(state, "Для межпланетного импульса включи ARM и газ не ниже 25%.");
         }
         return beginTransfer(state, gameTime, physicalRouteDistance);
+    }
+
+    public static int transferFuelCostMb(double distance) {
+        if (!Double.isFinite(distance) || distance < 0.0D) return 0;
+        return (int) Math.max(5.0D, Math.min(200.0D, Math.ceil(5.0D + Math.sqrt(distance) * 0.18D)));
     }
 
     public static int transferDurationTicks(double distance) {

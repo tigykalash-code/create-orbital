@@ -178,6 +178,32 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void transferFuelCostScalesWithRouteDistanceAndIsBounded() {
+        assertEquals(5, OrbitalFlightSimulation.transferFuelCostMb(0.0D));
+        assertEquals(14, OrbitalFlightSimulation.transferFuelCostMb(2_000.0D));
+        assertEquals(62, OrbitalFlightSimulation.transferFuelCostMb(100_000.0D));
+        assertEquals(200, OrbitalFlightSimulation.transferFuelCostMb(10_000_000.0D));
+        assertEquals(0, OrbitalFlightSimulation.transferFuelCostMb(Double.NaN));
+    }
+
+    @Test
+    void transferRequiresEnoughFuelForTheCalculatedImpulse() {
+        var state = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
+                0.0D, 0, 0, 0, 0, "");
+        int cost = OrbitalFlightSimulation.transferFuelCostMb(2_000.0D);
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                state, 0L, 2_000.0D, true, true, true, 1.0F,
+                1, cost - 1, 1000).accepted());
+        assertTrue(OrbitalFlightSimulation.beginTransfer(
+                state, 0L, 2_000.0D, true, true, true, 1.0F,
+                1, cost, 1000).accepted());
+        assertTrue(OrbitalFlightSimulation.beginTransfer(
+                state, 0L, 2_000.0D, true, true, true, 1.0F,
+                1, 0, 0).accepted());
+    }
+
+    @Test
     void cockpitTransferRequiresTelemetryArmedEnginesAndFuel() {
         var lowOrbit = new OrbitalFlightSimulation.State(
                 OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",

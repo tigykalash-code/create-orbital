@@ -93,6 +93,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double descentStartX, descentStartY, descentStartZ;
     private double descentTargetX, descentTargetY, descentTargetZ;
     private boolean transferMotionReady;
+    private boolean transferStabilized;
     private String transferTargetBodyId = "";
     private boolean landingActionSelected;
     private long lastSatelliteTelemetryTick = Long.MIN_VALUE;
@@ -632,8 +633,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
         if (flightState.phase() == OrbitalFlightSimulation.Phase.LOW_ORBIT
                 || flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT) {
+            transferStabilized = false;
             tickOrbitalHold(subLevel, now);
         } else if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
+            if (!transferStabilized) {
+                stabilizeCraft(subLevel);
+                transferStabilized = true;
+            }
             tickTransferMotion(subLevel);
         } else if (flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT) {
             tickDescentMotion(subLevel, now);
@@ -994,9 +1000,44 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         return flightState.message();
     }
 
+
+    private int consumeOrbitalTransferFuel(ServerLevel level, double routeDistance) {
+        if (engineFuelCapacityMb <= 0) return 0;
+        int remaining = OrbitalFlightSimulation.transferFuelCostMb(routeDistance);
+        if (remaining <= 0) return 0;
+        int consumed = 0;
+
+        for (int dx = -24; dx <= 24 && remaining > 0; dx++) {
+            for (int dy = -8; dy <= 8 && remaining > 0; dy++) {
+                for (int dz = -24; dz <= 24 && remaining > 0; dz++) {
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 32) continue;
+                    BlockPos candidate = worldPosition.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(candidate)) continue;
+                    if (!(level.getBlockEntity(candidate) instanceof ThrusterBlockEntity thruster)
+                            || !thruster.isController() || thruster.tank == null) continue;
+                    var handler = thruster.tank.getPrimaryHandler();
+                    int available = Math.max(0, handler.getFluidAmount());
+                    int request = Math.min(remaining, available);
+                    if (request <= 0) continue;
+                    int drained = handler.drain(
+                            request, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE)
+                            .getAmount();
+                    consumed += drained;
+                    remaining -= drained;
+                    thruster.setChanged();
+                    thruster.notifyUpdate();
+                }
+            }
+        }
+
+        scanAndControlEngines(level, true);
+        return consumed;
+    }
+
     public String beginFlightTransfer() {
         Level level = getLevel();
         long now = level == null ? 0L : level.getGameTime();
+        if (level != null && !level.isClientSide) scanAndControlEngines(level, true);
         double physicalRouteDistance = Double.NaN;
         if (level instanceof ServerLevel serverLevel) {
             SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
@@ -1019,6 +1060,21 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         flightState = action.state();
         if (action.accepted()) landingActionSelected = false;
         if (action.accepted() && level instanceof ServerLevel serverLevel) {
+            transferStabilized = false;
+            int expectedFuel = engineFuelCapacityMb > 0
+                    ? OrbitalFlightSimulation.transferFuelCostMb(physicalRouteDistance) : 0;
+            if (expectedFuel > 0
+                    && consumeOrbitalTransferFuel(serverLevel, physicalRouteDistance) < expectedFuel) {
+                flightState = new OrbitalFlightSimulation.State(
+                        OrbitalFlightSimulation.Phase.LOW_ORBIT,
+                        flightState.currentBodyId(), flightState.targetBodyId(),
+                        flightState.ascentStartAltitude(), 0, 0, 0, 0,
+                        "Импульс отменён: не удалось списать нужное количество топлива.");
+                syncClient();
+                return flightState.message();
+            }
+            engineControlState = EngineControlSimulation.State.safe();
+            scanAndControlEngines(serverLevel, true);
             prepareTransferMotion(serverLevel, now);
         }
         syncClient();
