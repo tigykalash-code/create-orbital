@@ -58,6 +58,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private static final int RANGE = 12;
     private boolean powered = true;
     private int displayPage;
+    private int solarMapZoomLevel;
     private int scanTicks;
     private long lastTick = Long.MIN_VALUE;
     private BlockPos linkedComputerPos;
@@ -322,7 +323,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         ? "Бортовой компьютер не найден."
                         : displayPage == 13
                                 ? computer.activateDockingAction()
-                                : computer.activateFlightAction();
+                                : displayPage == 5
+                                        ? cycleSolarMapZoom()
+                                        : computer.activateFlightAction();
                 player.displayClientMessage(Component.literal(message), true);
             } else if (displayPage == 7) {
                 AvionicsModuleBlockEntity computer = getLinkedComputer();
@@ -2105,6 +2108,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         };
     }
 
+    private String cycleSolarMapZoom() {
+        solarMapZoomLevel = (solarMapZoomLevel + 1) % CelestialSystem.SOLAR_MAP_ZOOM_LEVELS;
+        syncClient();
+        return "Масштаб карты: " + CelestialSystem.solarMapZoomLabel(solarMapZoomLevel)
+                + ". ПКМ — следующая страница.";
+    }
+
     public String[] getDisplayRows() {
         AvionicsModuleBlockEntity computer = getLinkedComputer();
         if (computer == null)
@@ -2121,7 +2131,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         }
         if (displayPage == 5) {
             return CelestialSystem.orbitalMapRows(
-                    computer.flightState.targetBodyId(), mapTime, computer.getFlightMapPosition(mapTime));
+                    computer.flightState.targetBodyId(), mapTime,
+                    computer.getFlightMapPosition(mapTime), solarMapZoomLevel);
         }
         if (displayPage == 6) return computer.getEngineStatusRows();
         if (displayPage == 7) return computer.getFlightStatusRows();
@@ -2241,6 +2252,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         super.saveAdditional(tag, registries);
         tag.putBoolean("ModulePowered", powered);
         tag.putInt("DisplayPage", displayPage);
+        tag.putInt("SolarMapZoomLevel", solarMapZoomLevel);
         tag.putBoolean("NetworkPowered", networkPowered);
         tag.putBoolean("ExternalPowerAvailable", externalPowerAvailable);
         if (linkedComputerPos != null) tag.putLong("LinkedComputerPos", linkedComputerPos.asLong());
@@ -2350,6 +2362,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
         displayPage = Math.floorMod(tag.getInt("DisplayPage"), 14);
+        solarMapZoomLevel = CelestialSystem.clampSolarMapZoom(tag.getInt("SolarMapZoomLevel"));
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")

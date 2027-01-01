@@ -183,52 +183,96 @@ public final class CelestialSystem {
      * Compact 19x5 top-down map for the MFD. The selected body is uppercase;
      * moons and planets are plotted at their current positions relative to Sol.
      */
+    public static final int SOLAR_MAP_ZOOM_LEVELS = 5;
+
+    public static int clampSolarMapZoom(int zoomLevel) {
+        return Math.max(0, Math.min(SOLAR_MAP_ZOOM_LEVELS - 1, zoomLevel));
+    }
+
+    public static String solarMapZoomLabel(int zoomLevel) {
+        return "x" + (1 << clampSolarMapZoom(zoomLevel));
+    }
+
     public static String[] orbitalMapRows(String selectedBodyId, long gameTime) {
-        return orbitalMapRows(selectedBodyId, gameTime, null);
+        return orbitalMapRows(selectedBodyId, gameTime, null, 0);
     }
 
     public static String[] orbitalMapRows(String selectedBodyId, long gameTime, Position craftPosition) {
+        return orbitalMapRows(selectedBodyId, gameTime, craftPosition, 0);
+    }
+
+    /**
+     * Draws a compact MFD map. Zoom 0 shows the whole system around Sol;
+     * higher levels centre the map on the selected body to reveal its local
+     * neighbourhood and moons without changing the navigation ephemeris.
+     */
+    public static String[] orbitalMapRows(
+            String selectedBodyId, long gameTime, Position craftPosition, int requestedZoomLevel) {
         final int width = 19;
         final int height = 5;
         final int centreX = width / 2;
         final int centreZ = height / 2;
-        final double mapRadius = 23_000.0D;
+        final int zoomLevel = clampSolarMapZoom(requestedZoomLevel);
+        final double mapRadius = 23_000.0D / (1 << zoomLevel);
+        Body selected = BY_ID.getOrDefault(selectedBodyId, BY_ID.get("terra"));
+        Position focus = zoomLevel == 0
+                ? new Position(0.0D, 0.0D, 0.0D)
+                : positionAt(selected.id(), gameTime);
+
         char[][] grid = new char[height][width];
         for (int row = 0; row < height; row++) {
             java.util.Arrays.fill(grid[row], '.');
         }
-        grid[centreZ][centreX] = '*';
+        grid[centreZ][centreX] = zoomLevel == 0
+                ? '*' : Character.toUpperCase(mapSymbol(selected.id()));
+
+        if (zoomLevel > 0) {
+            Position sun = positionAt("sol", gameTime);
+            double sunX = sun.x() - focus.x();
+            double sunZ = sun.z() - focus.z();
+            if (Math.abs(sunX) <= mapRadius && Math.abs(sunZ) <= mapRadius) {
+                int x = centreX + (int) Math.round(sunX / mapRadius * (centreX - 1));
+                int z = centreZ + (int) Math.round(sunZ / mapRadius * centreZ);
+                if (grid[z][x] == '.') grid[z][x] = '*';
+            }
+        }
 
         for (Body body : NAVIGABLE) {
             Position position = positionAt(body.id(), gameTime);
-            int x = centreX + (int) Math.round(position.x() / mapRadius * (centreX - 1));
-            int z = centreZ + (int) Math.round(position.z() / mapRadius * (centreZ));
-            x = Math.max(0, Math.min(width - 1, x));
-            z = Math.max(0, Math.min(height - 1, z));
+            double relativeX = position.x() - focus.x();
+            double relativeZ = position.z() - focus.z();
+            if (Math.abs(relativeX) > mapRadius || Math.abs(relativeZ) > mapRadius) continue;
 
+            int x = centreX + (int) Math.round(relativeX / mapRadius * (centreX - 1));
+            int z = centreZ + (int) Math.round(relativeZ / mapRadius * centreZ);
             char marker = mapSymbol(body.id());
-            if (body.id().equals(selectedBodyId)) marker = Character.toUpperCase(marker);
-            if (grid[z][x] == '.' || body.id().equals(selectedBodyId)) {
+            if (body.id().equals(selected.id())) marker = Character.toUpperCase(marker);
+            if (grid[z][x] == '.' || body.id().equals(selected.id())) {
                 grid[z][x] = marker;
             }
         }
 
+        boolean craftVisible = false;
         if (craftPosition != null && craftPosition.isFinite()) {
-            int craftX = centreX + (int) Math.round(craftPosition.x() / mapRadius * (centreX - 1));
-            int craftZ = centreZ + (int) Math.round(craftPosition.z() / mapRadius * centreZ);
-            craftX = Math.max(0, Math.min(width - 1, craftX));
-            craftZ = Math.max(0, Math.min(height - 1, craftZ));
-            grid[craftZ][craftX] = '@';
+            double relativeX = craftPosition.x() - focus.x();
+            double relativeZ = craftPosition.z() - focus.z();
+            if (Math.abs(relativeX) <= mapRadius && Math.abs(relativeZ) <= mapRadius) {
+                int craftX = centreX + (int) Math.round(relativeX / mapRadius * (centreX - 1));
+                int craftZ = centreZ + (int) Math.round(relativeZ / mapRadius * centreZ);
+                grid[craftZ][craftX] = '@';
+                craftVisible = true;
+            }
         }
 
-        Body selected = BY_ID.getOrDefault(selectedBodyId, BY_ID.get("terra"));
         String[] rows = new String[8];
-        rows[0] = "-- SOLAR MAP --";
+        rows[0] = zoomLevel == 0 ? "-- SOLAR MAP --"
+                : "-- SOLAR MAP " + solarMapZoomLabel(zoomLevel) + " --";
         for (int row = 0; row < height; row++) {
             rows[row + 1] = "|" + new String(grid[row]) + "|";
         }
         rows[6] = "TARGET " + selected.nameRu().toUpperCase(Locale.ROOT);
-        rows[7] = craftPosition == null ? "SHIP NO LINK" : "@ SHIP / SHIFT NEXT";
+        rows[7] = craftPosition == null ? "SHIP NO LINK"
+                : craftVisible ? "@ SHIP / SHIFT ZOOM" : "SHIP OFF MAP";
         return rows;
     }
 

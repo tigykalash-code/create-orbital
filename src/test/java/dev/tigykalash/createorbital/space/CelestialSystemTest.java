@@ -126,8 +126,39 @@ class CelestialSystemTest {
         CelestialSystem.Position craft = new CelestialSystem.Position(21_000.0D, 0.0D, -18_000.0D);
         String[] rows = CelestialSystem.orbitalMapRows("terra", 321_000L, craft);
 
-        assertEquals("@ SHIP / SHIFT NEXT", rows[7]);
+        assertEquals("@ SHIP / SHIFT ZOOM", rows[7]);
         assertTrue(java.util.Arrays.stream(rows, 1, 6).anyMatch(row -> row.indexOf('@') >= 0));
+    }
+
+    @Test
+    void solarMapZoomRecentresTheSelectedBody() {
+        String[] rows = CelestialSystem.orbitalMapRows("jupiter", 123L, null, 2);
+
+        assertEquals(8, rows.length);
+        assertEquals("-- SOLAR MAP x4 --", rows[0]);
+        assertEquals('J', rows[3].charAt(10));
+        assertEquals("TARGET ЮПИТЕР", rows[6]);
+        assertEquals("SHIP NO LINK", rows[7]);
+    }
+
+    @Test
+    void maximumSolarMapZoomSeparatesTheMajorJupiterMoons() {
+        String[] rows = CelestialSystem.orbitalMapRows("jupiter", 123L, null, 4);
+        String map = String.join("", java.util.Arrays.copyOfRange(rows, 1, 6));
+
+        assertEquals("-- SOLAR MAP x16 --", rows[0]);
+        assertTrue(map.contains("o"), "Io should be visible at local-system zoom");
+        assertTrue(map.contains("e"), "Europa should be visible at local-system zoom");
+        assertTrue(map.contains("g"), "Ganymede should be visible at local-system zoom");
+        assertTrue(map.contains("k"), "Callisto should be visible at local-system zoom");
+    }
+
+    @Test
+    void solarMapZoomIsClampedToTheSupportedRange() {
+        assertEquals(0, CelestialSystem.clampSolarMapZoom(-10));
+        assertEquals(4, CelestialSystem.clampSolarMapZoom(100));
+        assertEquals("x1", CelestialSystem.solarMapZoomLabel(-1));
+        assertEquals("x16", CelestialSystem.solarMapZoomLabel(99));
     }
 
     @Test
