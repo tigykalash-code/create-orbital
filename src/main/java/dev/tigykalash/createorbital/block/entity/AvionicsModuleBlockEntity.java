@@ -40,7 +40,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private boolean telemetryLinked;
     private int physicsTicks;
     private long lastPhysicsTick = Long.MIN_VALUE;
-    private double altitude, horizontalSpeed, verticalSpeed, totalSpeed;
+    private double altitude, worldX, worldZ, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed, groundTrack;
     private boolean groundTrackValid;
     private String targetBodyId = "terra";
@@ -192,6 +192,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         roll = Math.toDegrees(Math.atan2(-right.dot(referenceUp), up.dot(referenceUp)));
 
         altitude = position.y;
+        worldX = position.x;
+        worldZ = position.z;
         horizontalSpeed = Math.sqrt(linear.x * linear.x + linear.z * linear.z);
         verticalSpeed = linear.y;
         totalSpeed = linear.length();
@@ -208,7 +210,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (!telemetryLinked) return;
         telemetryLinked = false;
         groundTrackValid = false;
-        altitude = horizontalSpeed = verticalSpeed = totalSpeed = 0.0D;
+        altitude = worldX = worldZ = horizontalSpeed = verticalSpeed = totalSpeed = 0.0D;
         pitch = yaw = roll = angularSpeed = groundTrack = 0.0D;
         syncClient();
     }
@@ -288,10 +290,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         Level level = getLevel();
         long gameTime = level == null ? 0L : level.getGameTime();
         if (displayPage == 4) {
-            return CelestialSystem.navigationRows(computer.targetBodyId, gameTime);
+            CelestialSystem.Position craft = computer.telemetryLinked
+                    ? new CelestialSystem.Position(computer.worldX, 0.0D, computer.worldZ) : null;
+            return CelestialSystem.navigationRows(computer.targetBodyId, gameTime, craft);
         }
         if (displayPage == 5) {
-            return CelestialSystem.orbitalMapRows(computer.targetBodyId, gameTime);
+            CelestialSystem.Position craft = computer.telemetryLinked
+                    ? new CelestialSystem.Position(computer.worldX, 0.0D, computer.worldZ) : null;
+            return CelestialSystem.orbitalMapRows(computer.targetBodyId, gameTime, craft);
         }
         if (!computer.telemetryLinked) {
             if (displayPage == 1)
@@ -382,6 +388,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putBoolean("ComputerTelemetryLinked", telemetryLinked);
         tag.putString("TargetBodyId", targetBodyId);
         tag.putDouble("ComputerAltitude", altitude);
+        tag.putDouble("ComputerWorldX", worldX);
+        tag.putDouble("ComputerWorldZ", worldZ);
         tag.putDouble("ComputerHorizontalSpeed", horizontalSpeed);
         tag.putDouble("ComputerVerticalSpeed", verticalSpeed);
         tag.putDouble("ComputerTotalSpeed", totalSpeed);
@@ -407,6 +415,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         targetBodyId = tag.contains("TargetBodyId") ? tag.getString("TargetBodyId") : "terra";
         if (CelestialSystem.findBody(targetBodyId).isEmpty()) targetBodyId = "terra";
         altitude = tag.getDouble("ComputerAltitude");
+        worldX = tag.getDouble("ComputerWorldX");
+        worldZ = tag.getDouble("ComputerWorldZ");
         horizontalSpeed = tag.getDouble("ComputerHorizontalSpeed");
         verticalSpeed = tag.getDouble("ComputerVerticalSpeed");
         totalSpeed = tag.getDouble("ComputerTotalSpeed");
