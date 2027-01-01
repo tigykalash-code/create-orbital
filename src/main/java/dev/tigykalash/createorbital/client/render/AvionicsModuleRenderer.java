@@ -34,6 +34,7 @@ public final class AvionicsModuleRenderer implements BlockEntityRenderer<Avionic
             String[] rows = module.isDisplayModule() ? module.getDisplayRows()
                     : module.isLifeSupportModule() ? module.getLifeSupportRows()
                     : module.isPowerModule() ? module.getPowerRows()
+                    : module.isEngineControlModule() ? module.getEngineControlRows()
                     : module.isComputerModule()
                     ? new String[]{"ORBITAL CPU", module.isPowered() ? "CORE ONLINE" : "CORE OFF",
                             module.hasTelemetrySource() ? "TELEMETRY LINK" : "SEARCHING...", "", "", "", "", "R-CLICK: POWER"}
