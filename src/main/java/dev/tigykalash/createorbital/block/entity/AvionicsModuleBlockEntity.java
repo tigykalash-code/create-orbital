@@ -86,6 +86,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private String descentTargetBodyId = "";
     private double descentStartX, descentStartY, descentStartZ;
     private double descentTargetX, descentTargetY, descentTargetZ;
+    private boolean transferMotionReady;
+    private String transferTargetBodyId = "";
+    private double transferStartX, transferStartY, transferStartZ;
+    private double transferEndX, transferEndY, transferEndZ;
+    private double transferArcHeight = 48.0D;
 
     public AvionicsModuleBlockEntity(BlockPos pos, BlockState state) {
         super(OrbitalBlockEntities.AVIONICS_MODULE.get(), pos, state);
@@ -552,10 +557,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (previous.phase() != flightState.phase()) {
             switch (flightState.phase()) {
                 case LOW_ORBIT -> {
+                    transferMotionReady = false;
+                    transferTargetBodyId = "";
                     engageOrbitalEngineSafe(level);
                     teleportToOrbit(subLevel, flightState.currentBodyId(), now);
                 }
                 case ARRIVAL_ORBIT -> {
+                    transferMotionReady = false;
+                    transferTargetBodyId = "";
                     engageOrbitalEngineSafe(level);
                     teleportToOrbit(subLevel, flightState.currentBodyId(), now);
                 }
@@ -577,7 +586,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 || flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT) {
             tickOrbitalHold(subLevel, now);
         } else if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
-            stabilizeCraft(subLevel);
+            tickTransferMotion(subLevel);
         } else if (flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT) {
             tickDescentMotion(subLevel, now);
         }
@@ -932,11 +941,57 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     public String beginFlightTransfer() {
         Level level = getLevel();
-        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginTransfer(
-                flightState, level == null ? 0L : level.getGameTime());
+        long now = level == null ? 0L : level.getGameTime();
+        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginTransfer(flightState, now);
         flightState = action.state();
+        if (action.accepted() && level instanceof ServerLevel serverLevel) {
+            prepareTransferMotion(serverLevel, now);
+        }
         syncClient();
         return flightState.message();
+    }
+
+    private void prepareTransferMotion(ServerLevel level, long gameTime) {
+        CelestialSystem.Body destination = CelestialSystem.findBody(flightState.targetBodyId()).orElse(null);
+        if (destination == null || !SolarSystemSavedData.get(level).isInitialized()
+                || !telemetryLinked || !Double.isFinite(worldX)
+                || !Double.isFinite(altitude) || !Double.isFinite(worldZ)) {
+            transferMotionReady = false;
+            transferTargetBodyId = "";
+            flightState = new OrbitalFlightSimulation.State(
+                    OrbitalFlightSimulation.Phase.LOW_ORBIT,
+                    flightState.currentBodyId(), flightState.currentBodyId(),
+                    flightState.ascentStartAltitude(), 0, 0, 0, 0,
+                    "Перелёт отменён: нет координат корабля или системы.");
+            return;
+        }
+
+        SolarSystemSavedData system = SolarSystemSavedData.get(level);
+        CelestialSystem.Position destinationCenter = system.worldPosition(destination.id(), gameTime);
+        transferStartX = worldX;
+        transferStartY = altitude;
+        transferStartZ = worldZ;
+        transferEndX = destinationCenter.x()
+                + PlanetSurfaceGenerator.visualRadius(destination) + OrbitalFlightSimulation.ORBIT_ALTITUDE;
+        transferEndY = PlanetSurfaceGenerator.PLANET_CENTER_Y;
+        transferEndZ = destinationCenter.z();
+        transferArcHeight = Math.min(48.0D,
+                Math.max(12.0D, Math.sqrt(Math.pow(transferEndX - transferStartX, 2.0D)
+                        + Math.pow(transferEndZ - transferStartZ, 2.0D)) * 0.02D));
+        transferTargetBodyId = destination.id();
+        transferMotionReady = true;
+    }
+
+    private void tickTransferMotion(ServerSubLevel subLevel) {
+        if (!transferMotionReady || !flightState.targetBodyId().equals(transferTargetBodyId)) {
+            stabilizeCraft(subLevel);
+            return;
+        }
+        OrbitalMotionSimulation.Vector position = OrbitalMotionSimulation.transferPosition(
+                new OrbitalMotionSimulation.Vector(transferStartX, transferStartY, transferStartZ),
+                new OrbitalMotionSimulation.Vector(transferEndX, transferEndY, transferEndZ),
+                flightState.progress(), transferArcHeight);
+        teleportSubLevel(subLevel, new Vector3d(position.x(), position.y(), position.z()));
     }
 
     public String beginFlightLanding() {
@@ -1177,6 +1232,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("DescentTargetX", descentTargetX);
         tag.putDouble("DescentTargetY", descentTargetY);
         tag.putDouble("DescentTargetZ", descentTargetZ);
+        tag.putBoolean("TransferMotionReady", transferMotionReady);
+        tag.putString("TransferTargetBodyId", transferTargetBodyId);
+        tag.putDouble("TransferStartX", transferStartX);
+        tag.putDouble("TransferStartY", transferStartY);
+        tag.putDouble("TransferStartZ", transferStartZ);
+        tag.putDouble("TransferEndX", transferEndX);
+        tag.putDouble("TransferEndY", transferEndY);
+        tag.putDouble("TransferEndZ", transferEndZ);
+        tag.putDouble("TransferArcHeight", transferArcHeight);
     }
 
     @Override
@@ -1257,6 +1321,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         descentTargetX = tag.getDouble("DescentTargetX");
         descentTargetY = tag.getDouble("DescentTargetY");
         descentTargetZ = tag.getDouble("DescentTargetZ");
+        transferMotionReady = tag.getBoolean("TransferMotionReady");
+        transferTargetBodyId = tag.getString("TransferTargetBodyId");
+        transferStartX = tag.getDouble("TransferStartX");
+        transferStartY = tag.getDouble("TransferStartY");
+        transferStartZ = tag.getDouble("TransferStartZ");
+        transferEndX = tag.getDouble("TransferEndX");
+        transferEndY = tag.getDouble("TransferEndY");
+        transferEndZ = tag.getDouble("TransferEndZ");
+        transferArcHeight = tag.contains("TransferArcHeight")
+                ? Math.max(0.0D, Math.min(48.0D, tag.getDouble("TransferArcHeight"))) : 48.0D;
         altitude = tag.getDouble("ComputerAltitude");
         worldX = tag.getDouble("ComputerWorldX");
         worldZ = tag.getDouble("ComputerWorldZ");

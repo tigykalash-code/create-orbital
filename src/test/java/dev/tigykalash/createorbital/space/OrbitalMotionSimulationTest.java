@@ -26,6 +26,24 @@ class OrbitalMotionSimulationTest {
     }
 
     @Test
+    void transferPathStartsAtDepartureAndEndsAtArrival() {
+        var start = new OrbitalMotionSimulation.Vector(10.0D, 96.0D, 20.0D);
+        var end = new OrbitalMotionSimulation.Vector(500.0D, 96.0D, -80.0D);
+        assertEquals(start, OrbitalMotionSimulation.transferPosition(start, end, 0.0D, 48.0D));
+        assertEquals(end, OrbitalMotionSimulation.transferPosition(start, end, 1.0D, 48.0D));
+    }
+
+    @Test
+    void transferPathUsesABoundedArcAndFiniteCoordinates() {
+        var start = new OrbitalMotionSimulation.Vector(0.0D, 96.0D, 0.0D);
+        var end = new OrbitalMotionSimulation.Vector(1000.0D, 96.0D, 0.0D);
+        var middle = OrbitalMotionSimulation.transferPosition(start, end, 0.5D, 48.0D);
+        assertEquals(96.0D + 48.0D, middle.y(), 1.0E-9D);
+        var bounded = OrbitalMotionSimulation.transferPosition(start, end, 0.5D, 500.0D);
+        assertEquals(144.0D, bounded.y(), 1.0E-9D);
+    }
+
+    @Test
     void invalidOrbitInputsReturnFiniteZeroVelocity() {
         var velocity = OrbitalMotionSimulation.targetOrbitVelocity(
                 Double.NaN, 0.0D, 100.0D, 96.0D, 96.0D, 24.0D);

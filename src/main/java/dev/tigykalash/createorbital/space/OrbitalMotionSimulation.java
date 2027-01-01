@@ -46,6 +46,20 @@ public final class OrbitalMotionSimulation {
                 start.z() + (destination.z() - start.z()) * eased);
     }
 
+    /** Cubic smoothstep transfer path with a bounded vertical arc. */
+    public static Vector transferPosition(Vector start, Vector destination, double progress, double arcHeight) {
+        if (start == null || destination == null || !start.isFinite() || !destination.isFinite()) {
+            return new Vector(0.0D, 0.0D, 0.0D);
+        }
+        double t = clamp(progress, 0.0D, 1.0D);
+        double eased = t * t * (3.0D - 2.0D * t);
+        double arc = Math.sin(Math.PI * t) * clamp(arcHeight, 0.0D, 48.0D);
+        return new Vector(
+                start.x() + (destination.x() - start.x()) * eased,
+                start.y() + (destination.y() - start.y()) * eased + arc,
+                start.z() + (destination.z() - start.z()) * eased);
+    }
+
     private static double clamp(double value, double min, double max) {
         if (!Double.isFinite(value)) return 0.0D;
         return Math.max(min, Math.min(max, value));
