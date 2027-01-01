@@ -178,6 +178,40 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void cockpitTransferRequiresTelemetryArmedEnginesAndFuel() {
+        var lowOrbit = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
+                64.0D, 0, 0, 0, 0, "");
+
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                false, true, true, 1.0F, 2, 500, 1000).accepted());
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                true, false, true, 1.0F, 2, 500, 1000).accepted());
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                true, true, false, 1.0F, 2, 500, 1000).accepted());
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                true, true, true, 0.1F, 2, 500, 1000).accepted());
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                true, true, true, 0.75F, 2, 0, 1000).accepted());
+        assertFalse(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                true, true, true, 0.75F, 0, 0, 0).accepted());
+
+        assertTrue(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                true, true, true, 0.75F, 2, 250, 1000).accepted());
+        // An engine without reported liquid-fuel capacity is not blocked by a false empty-tank reading.
+        assertTrue(OrbitalFlightSimulation.beginTransfer(
+                lowOrbit, 100_000L, 2_000.0D,
+                true, true, true, 0.75F, 2, 0, 0).accepted());
+    }
+
+    @Test
     void transferCannotStartFromSurfaceOrTargetCurrentBody() {
         assertFalse(OrbitalFlightSimulation.beginTransfer(
                 OrbitalFlightSimulation.State.initial(), 0L).accepted());

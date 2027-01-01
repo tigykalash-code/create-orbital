@@ -612,7 +612,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     engageOrbitalEngineSafe(level);
                     teleportToOrbit(subLevel, flightState.currentBodyId(), now);
                 }
-                case TRANSFER -> stabilizeCraft(subLevel);
+                case TRANSFER -> {
+                    engineControlState = EngineControlSimulation.State.safe();
+                    scanAndControlEngines(level, true);
+                    stabilizeCraft(subLevel);
+                }
                 case DESCENT -> prepareDescentMotion(subLevel, flightState.targetBodyId(), now);
                 case SURFACE -> {
                     teleportToLandingSite(subLevel, flightState.currentBodyId(), now);
@@ -1002,9 +1006,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 physicalRouteDistance = from.distance(to);
             }
         }
-        OrbitalFlightSimulation.Action action = Double.isFinite(physicalRouteDistance)
-                ? OrbitalFlightSimulation.beginTransfer(flightState, now, physicalRouteDistance)
-                : OrbitalFlightSimulation.beginTransfer(flightState, now);
+        if (!Double.isFinite(physicalRouteDistance)) {
+            CelestialSystem.Position from = CelestialSystem.positionAt(flightState.currentBodyId(), now);
+            CelestialSystem.Position to = CelestialSystem.positionAt(flightState.targetBodyId(), now);
+            physicalRouteDistance = from.distance(to);
+        }
+        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginTransfer(
+                flightState, now, physicalRouteDistance,
+                telemetryLinked, engineControlWasLinked,
+                engineControlState.armed(), engineControlState.throttle(), engineCount,
+                engineFuelAmountMb, engineFuelCapacityMb);
         flightState = action.state();
         if (action.accepted()) landingActionSelected = false;
         if (action.accepted() && level instanceof ServerLevel serverLevel) {

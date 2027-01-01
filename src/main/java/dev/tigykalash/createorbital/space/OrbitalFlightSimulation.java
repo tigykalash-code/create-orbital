@@ -174,6 +174,38 @@ public final class OrbitalFlightSimulation {
         return beginTransferWithDistance(state, from, target, physicalRouteDistance);
     }
 
+
+    /** Strict transfer gate used by the live cockpit: require a connected, armed, fuelled engine system. */
+    public static Action beginTransfer(
+            State state,
+            long gameTime,
+            double physicalRouteDistance,
+            boolean telemetryLinked,
+            boolean engineControlLinked,
+            boolean enginesArmed,
+            float throttle,
+            int engineCount,
+            int fuelAmountMb,
+            int fuelCapacityMb
+    ) {
+        if (state.phase() != Phase.LOW_ORBIT && state.phase() != Phase.ARRIVAL_ORBIT) {
+            return reject(state, "Межпланетный манёвр доступен только с низкой орбиты.");
+        }
+        if (!telemetryLinked) {
+            return reject(state, "Нет телеметрии физического корабля.");
+        }
+        if (!engineControlLinked || engineCount < 1) {
+            return reject(state, "Не обнаружены двигатели или панель управления.");
+        }
+        if (fuelCapacityMb > 0 && fuelAmountMb <= 0) {
+            return reject(state, "Для межпланетного импульса нужны заправленные баки.");
+        }
+        if (!enginesArmed || !Float.isFinite(throttle) || throttle < 0.25F) {
+            return reject(state, "Для межпланетного импульса включи ARM и газ не ниже 25%.");
+        }
+        return beginTransfer(state, gameTime, physicalRouteDistance);
+    }
+
     public static int transferDurationTicks(double distance) {
         if (!Double.isFinite(distance) || distance < 0.0D) return 600;
         return (int) Math.max(600.0D, Math.min(18_000.0D, Math.ceil(600.0D + distance * 0.55D)));
