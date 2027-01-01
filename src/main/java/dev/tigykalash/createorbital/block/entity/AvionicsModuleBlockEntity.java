@@ -876,41 +876,6 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         handle.addLinearAndAngularVelocity(linear.negate(), angular.negate());
     }
 
-    private void tickOrbitalHold(ServerSubLevel subLevel, long gameTime) {
-        Level level = getLevel();
-        if (!(level instanceof ServerLevel serverLevel)) return;
-        String bodyId = flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT
-                ? flightState.targetBodyId() : flightState.currentBodyId();
-        CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
-        if (body == null) return;
-
-        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
-        if (!system.isInitialized()) return;
-        CelestialSystem.Position center = system.worldPosition(bodyId, gameTime);
-        Vector3d position = new Vector3d(subLevel.logicalPose().position());
-        double offsetX = position.x - center.x();
-        double offsetZ = position.z - center.z();
-        double targetRadius = PlanetSurfaceGenerator.visualRadius(body)
-                + OrbitalFlightSimulation.ORBIT_ALTITUDE;
-        if (Math.hypot(offsetX, offsetZ) < 1.0D) {
-            teleportToOrbit(subLevel, bodyId, gameTime);
-            position = new Vector3d(subLevel.logicalPose().position());
-            offsetX = position.x - center.x();
-            offsetZ = position.z - center.z();
-        }
-
-        OrbitalMotionSimulation.Vector desired = OrbitalMotionSimulation.targetOrbitVelocity(
-                offsetX, offsetZ, targetRadius, position.y,
-                PlanetSurfaceGenerator.PLANET_CENTER_Y,
-                OrbitalFlightSimulation.ORBITAL_SPEED);
-        RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
-        if (handle == null || !handle.isValid()) return;
-        Vector3d current = handle.getLinearVelocity(new Vector3d());
-        Vector3d delta = new Vector3d(desired.x(), desired.y(), desired.z()).sub(current);
-        Vector3d angular = handle.getAngularVelocity(new Vector3d()).negate();
-        handle.addLinearAndAngularVelocity(delta, angular);
-    }
-
     private void prepareDescentMotion(ServerSubLevel subLevel, String bodyId, long gameTime) {
         Level level = getLevel();
         if (!(level instanceof ServerLevel serverLevel)) return;
