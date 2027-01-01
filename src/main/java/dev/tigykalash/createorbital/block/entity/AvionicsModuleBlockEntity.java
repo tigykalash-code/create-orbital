@@ -1,6 +1,7 @@
 package dev.tigykalash.createorbital.block.entity;
 
 import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
@@ -18,6 +19,8 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Locale;
 import java.util.function.Predicate;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 
 /**
  * Shared server state for modular rocket avionics. Modules only discover
@@ -33,6 +36,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private BlockPos linkedComputerPos;
     private BlockPos linkedCapsulePos;
     private boolean networkPowered;
+    private boolean telemetryLinked;
+    private int physicsTicks;
+    private long lastPhysicsTick = Long.MIN_VALUE;
+    private double altitude, horizontalSpeed, verticalSpeed, totalSpeed;
+    private double pitch, yaw, roll, angularSpeed, groundTrack;
+    private boolean groundTrackValid;
 
     public AvionicsModuleBlockEntity(BlockPos pos, BlockState state) {
         super(OrbitalBlockEntities.AVIONICS_MODULE.get(), pos, state);
@@ -44,7 +53,21 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean isPowered() { return powered; }
     public boolean isNetworkPowered() { return isComputerModule() ? powered : networkPowered; }
     public boolean hasComputerLink() { return isComputerModule() || linkedComputerPos != null; }
-    public boolean hasTelemetrySource() { return findTelemetrySource() != null; }
+    public boolean isTelemetryLinked() { return telemetryLinked; }
+    public double getAltitude() { return altitude; }
+    public double getHorizontalSpeed() { return horizontalSpeed; }
+    public double getVerticalSpeed() { return verticalSpeed; }
+    public double getTotalSpeed() { return totalSpeed; }
+    public double getPitch() { return pitch; }
+    public double getYaw() { return yaw; }
+    public double getRoll() { return roll; }
+    public double getAngularSpeed() { return angularSpeed; }
+    public double getGroundTrack() { return groundTrack; }
+    public boolean hasGroundTrack() { return groundTrackValid; }
+    public boolean hasTelemetrySource() {
+        AvionicsModuleBlockEntity computer = getLinkedComputer();
+        return computer != null && computer.isTelemetryLinked();
+    }
 
     public void interact(Player player) {
         if (isComputerModule()) {
@@ -107,7 +130,92 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     @Override
-    public void sable$tick(ServerSubLevel subLevel) { serverTick(); }
+    public void sable$tick(ServerSubLevel subLevel) {
+        serverTick();
+        tickPhysicsTelemetry(subLevel);
+    }
+
+    private void tickPhysicsTelemetry(ServerSubLevel subLevel) {
+        if (!isComputerModule() || !powered) {
+            clearPhysicsTelemetry();
+            return;
+        }
+        Level level = getLevel();
+        if (level == null || level.isClientSide) return;
+        long now = level.getGameTime();
+        if (now == lastPhysicsTick) return;
+        lastPhysicsTick = now;
+        if (++physicsTicks % 2 != 0) return;
+
+        RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
+        if (handle == null || !handle.isValid()) {
+            clearPhysicsTelemetry();
+            return;
+        }
+        Vector3d position = new Vector3d(subLevel.logicalPose().position());
+        Vector3d linear = handle.getLinearVelocity(new Vector3d());
+        Vector3d angular = handle.getAngularVelocity(new Vector3d());
+        Quaterniond orientation = new Quaterniond(subLevel.logicalPose().orientation());
+        if (!finite(position) || !finite(linear) || !finite(angular)
+                || !Double.isFinite(orientation.x) || !Double.isFinite(orientation.y)
+                || !Double.isFinite(orientation.z) || !Double.isFinite(orientation.w)
+                || orientation.lengthSquared() < 1.0E-8D) {
+            clearPhysicsTelemetry();
+            return;
+        }
+
+        orientation.normalize();
+        Vector3d forward = orientation.transform(new Vector3d(0.0D, 0.0D, -1.0D), new Vector3d()).normalize();
+        Vector3d right = orientation.transform(new Vector3d(1.0D, 0.0D, 0.0D), new Vector3d()).normalize();
+        Vector3d up = orientation.transform(new Vector3d(0.0D, 1.0D, 0.0D), new Vector3d()).normalize();
+        double horizontalForward = Math.sqrt(forward.x * forward.x + forward.z * forward.z);
+        pitch = Math.toDegrees(Math.atan2(forward.y, horizontalForward));
+        yaw = normalise(Math.toDegrees(Math.atan2(forward.x, -forward.z)));
+        Vector3d referenceRight = new Vector3d(forward).cross(0.0D, 1.0D, 0.0D);
+        if (referenceRight.lengthSquared() < 1.0E-8D) referenceRight.set(1.0D, 0.0D, 0.0D);
+        else referenceRight.normalize();
+        Vector3d referenceUp = new Vector3d(referenceRight).cross(forward).normalize();
+        roll = Math.toDegrees(Math.atan2(-right.dot(referenceUp), up.dot(referenceUp)));
+
+        altitude = position.y;
+        horizontalSpeed = Math.sqrt(linear.x * linear.x + linear.z * linear.z);
+        verticalSpeed = linear.y;
+        totalSpeed = linear.length();
+        angularSpeed = Math.toDegrees(angular.length());
+        groundTrackValid = horizontalSpeed > 0.15D;
+        groundTrack = groundTrackValid
+                ? normalise(Math.toDegrees(Math.atan2(linear.x, -linear.z))) : yaw;
+        telemetryLinked = true;
+        // Update clients five times per second instead of on every physics step.
+        if (physicsTicks % 10 == 0) syncClient();
+    }
+
+    private void clearPhysicsTelemetry() {
+        if (!telemetryLinked) return;
+        telemetryLinked = false;
+        groundTrackValid = false;
+        altitude = horizontalSpeed = verticalSpeed = totalSpeed = 0.0D;
+        pitch = yaw = roll = angularSpeed = groundTrack = 0.0D;
+        syncClient();
+    }
+
+    private static boolean finite(Vector3d value) {
+        return Double.isFinite(value.x) && Double.isFinite(value.y) && Double.isFinite(value.z);
+    }
+
+    private static double normalise(double value) {
+        double result = value % 360.0D;
+        return result < 0.0D ? result + 360.0D : result;
+    }
+
+    private AvionicsModuleBlockEntity getLinkedComputer() {
+        if (isComputerModule()) return powered ? this : null;
+        Level level = getLevel();
+        if (level != null && linkedComputerPos != null
+                && level.getBlockEntity(linkedComputerPos) instanceof AvionicsModuleBlockEntity computer
+                && computer.isComputerModule() && computer.isPowered()) return computer;
+        return null;
+    }
 
     private BlockPos getLinkedCapsulePos() { return linkedCapsulePos; }
 
@@ -158,53 +266,57 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private static boolean samePos(BlockPos a, BlockPos b) { return a == null ? b == null : a.equals(b); }
 
     public String[] getDisplayRows() {
-        if (!hasComputerLink())
+        AvionicsModuleBlockEntity computer = getLinkedComputer();
+        if (computer == null)
             return new String[]{"ORBITAL MFD", "NO COMPUTER", "LINK SEARCH...", "", "", "", "", "R-CLICK: PAGE"};
-        if (!isNetworkPowered())
-            return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK AVIONICS", "", "", "", "", "R-CLICK: PAGE"};
-        CommandCapsuleBlockEntity c = findTelemetrySource();
-        if (c == null)
-            return new String[]{"ORBITAL MFD", "COMPUTER ONLINE", "NO TELEMETRY", "SOURCE FOUND", "", "", "", "R-CLICK: PAGE"};
+        if (!computer.telemetryLinked) {
+            if (displayPage == 1)
+                return new String[]{"-- LIFE SUPPORT --", "NO CABIN DATA", "LIFE MODULE OFF", "", "", "", "", "R-CLICK: PAGE"};
+            return new String[]{"ORBITAL MFD", "COMPUTER ONLINE", "NO PHYSICS LINK", "ASSEMBLE CRAFT", "", "", "", "R-CLICK: PAGE"};
+        }
 
+        CommandCapsuleBlockEntity cabin = findTelemetrySource();
         return switch (displayPage) {
-            case 1 -> new String[]{
-                    "-- LIFE SUPPORT --",
-                    String.format(Locale.ROOT, "O2  %5.1f%%", c.getOxygenReserve()),
-                    String.format(Locale.ROOT, "PRS %5.1f kPa", c.getCabinPressure()),
-                    "CREW " + c.getLifeSupportOccupants(),
-                    "LIFE " + c.getLifeSupportStatusLabel(),
-                    "AIR " + (c.isOxygenFlowActive() ? "FLOW" : "OFF"),
-                    "HATCH " + (c.isHatchOpen() ? "OPEN" : "SEALED"),
-                    "R-CLICK: PAGE"
-            };
+            case 1 -> cabin == null
+                    ? new String[]{"-- LIFE SUPPORT --", "NO CABIN MODULE", "O2 DATA UNAVAILABLE", "", "", "", "", "R-CLICK: PAGE"}
+                    : new String[]{
+                            "-- LIFE SUPPORT --",
+                            String.format(Locale.ROOT, "O2  %5.1f%%", cabin.getOxygenReserve()),
+                            String.format(Locale.ROOT, "PRS %5.1f kPa", cabin.getCabinPressure()),
+                            "CREW " + cabin.getLifeSupportOccupants(),
+                            "LIFE " + cabin.getLifeSupportStatusLabel(),
+                            "AIR " + (cabin.isOxygenFlowActive() ? "FLOW" : "OFF"),
+                            "HATCH " + (cabin.isHatchOpen() ? "OPEN" : "SEALED"),
+                            "R-CLICK: PAGE"
+                    };
             case 2 -> new String[]{
                     "-- ATTITUDE --",
-                    String.format(Locale.ROOT, "PITCH %+6.1f", c.getPitch()),
-                    String.format(Locale.ROOT, "ROLL  %+6.1f", c.getRoll()),
-                    String.format(Locale.ROOT, "HDG   %6.1f", c.getYaw()),
-                    String.format(Locale.ROOT, "ANG   %6.1f", c.getAngularSpeed()),
-                    c.isTelemetryLinked() ? "PHYSICS LINK OK" : "NO PHYSICS LINK",
+                    String.format(Locale.ROOT, "PITCH %+6.1f", computer.pitch),
+                    String.format(Locale.ROOT, "ROLL  %+6.1f", computer.roll),
+                    String.format(Locale.ROOT, "HDG   %6.1f", computer.yaw),
+                    String.format(Locale.ROOT, "ANG   %6.1f", computer.angularSpeed),
+                    "PHYSICS LINK OK",
                     "CRAFT ORIENTATION",
                     "R-CLICK: PAGE"
             };
             case 3 -> new String[]{
                     "-- SYSTEM STATUS --",
                     "COMPUTER ONLINE",
-                    "AVIONICS " + (c.isAvionicsPowered() ? "ON" : "OFF"),
-                    "TELEMETRY " + (c.isTelemetryLinked() ? "OK" : "NO LINK"),
-                    "ALT " + String.format(Locale.ROOT, "%.0fm", c.getAltitude()),
-                    "SPD " + String.format(Locale.ROOT, "%.1fm/s", c.getTotalSpeed()),
-                    "AIRLOCK " + (c.isHatchOpen() ? "OPEN" : "SEALED"),
+                    "AVIONICS " + (cabin == null || cabin.isAvionicsPowered() ? "ON" : "OFF"),
+                    "TELEMETRY OK",
+                    "ALT " + String.format(Locale.ROOT, "%.0fm", computer.altitude),
+                    "SPD " + String.format(Locale.ROOT, "%.1fm/s", computer.totalSpeed),
+                    "CABIN " + (cabin == null ? "NOT FOUND" : "LINKED"),
                     "R-CLICK: PAGE"
             };
             default -> new String[]{
                     "-- NAV / FLIGHT --",
-                    String.format(Locale.ROOT, "ALT  %7.0fm", c.getAltitude()),
-                    String.format(Locale.ROOT, "VSPD %+6.1fm/s", c.getVerticalSpeed()),
-                    String.format(Locale.ROOT, "HSPD %6.1fm/s", c.getHorizontalSpeed()),
-                    String.format(Locale.ROOT, "HDG  %03.0f", c.getYaw()),
-                    c.hasGroundTrack() ? String.format(Locale.ROOT, "TRK  %03.0f", c.getGroundTrack()) : "TRK  ---",
-                    c.isTelemetryLinked() ? "NAV DATA VALID" : "NO TELEMETRY",
+                    String.format(Locale.ROOT, "ALT  %7.0fm", computer.altitude),
+                    String.format(Locale.ROOT, "VSPD %+6.1fm/s", computer.verticalSpeed),
+                    String.format(Locale.ROOT, "HSPD %6.1fm/s", computer.horizontalSpeed),
+                    String.format(Locale.ROOT, "HDG  %03.0f", computer.yaw),
+                    computer.groundTrackValid ? String.format(Locale.ROOT, "TRK  %03.0f", computer.groundTrack) : "TRK  ---",
+                    "NAV DATA VALID",
                     "R-CLICK: PAGE"
             };
         };
@@ -231,6 +343,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         super.saveAdditional(tag, registries);
         tag.putBoolean("ModulePowered", powered);
         tag.putInt("DisplayPage", displayPage);
+        tag.putBoolean("ComputerTelemetryLinked", telemetryLinked);
+        tag.putDouble("ComputerAltitude", altitude);
+        tag.putDouble("ComputerHorizontalSpeed", horizontalSpeed);
+        tag.putDouble("ComputerVerticalSpeed", verticalSpeed);
+        tag.putDouble("ComputerTotalSpeed", totalSpeed);
+        tag.putDouble("ComputerPitch", pitch);
+        tag.putDouble("ComputerYaw", yaw);
+        tag.putDouble("ComputerRoll", roll);
+        tag.putDouble("ComputerAngularSpeed", angularSpeed);
+        tag.putDouble("ComputerGroundTrack", groundTrack);
+        tag.putBoolean("ComputerGroundTrackValid", groundTrackValid);
     }
 
     @Override
@@ -241,6 +364,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         linkedComputerPos = null;
         linkedCapsulePos = null;
         networkPowered = false;
+        telemetryLinked = tag.getBoolean("ComputerTelemetryLinked");
+        altitude = tag.getDouble("ComputerAltitude");
+        horizontalSpeed = tag.getDouble("ComputerHorizontalSpeed");
+        verticalSpeed = tag.getDouble("ComputerVerticalSpeed");
+        totalSpeed = tag.getDouble("ComputerTotalSpeed");
+        pitch = tag.getDouble("ComputerPitch");
+        yaw = tag.getDouble("ComputerYaw");
+        roll = tag.getDouble("ComputerRoll");
+        angularSpeed = tag.getDouble("ComputerAngularSpeed");
+        groundTrack = tag.getDouble("ComputerGroundTrack");
+        groundTrackValid = tag.getBoolean("ComputerGroundTrackValid");
+        physicsTicks = 0;
+        lastPhysicsTick = Long.MIN_VALUE;
         scanTicks = SCAN_INTERVAL - 1;
         lastTick = Long.MIN_VALUE;
     }
