@@ -47,7 +47,7 @@ class CelestialSystemTest {
         assertEquals(8, rows.length);
         assertTrue(rows[0].contains("SOLAR NAV"));
         assertTrue(rows[1].contains("МАРС"));
-        assertTrue(rows[6].matches("MAP X[-+]?\\d+ Z[-+]?\\d+"));
+        assertEquals("RANGE NO LINK", rows[6]);
         assertTrue(CelestialSystem.positionAt("pluto", 9_876_543L).isFinite());
     }
 
