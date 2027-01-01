@@ -343,6 +343,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         super.saveAdditional(tag, registries);
         tag.putBoolean("ModulePowered", powered);
         tag.putInt("DisplayPage", displayPage);
+        tag.putBoolean("NetworkPowered", networkPowered);
+        if (linkedComputerPos != null) tag.putLong("LinkedComputerPos", linkedComputerPos.asLong());
+        if (linkedCapsulePos != null) tag.putLong("LinkedCapsulePos", linkedCapsulePos.asLong());
         tag.putBoolean("ComputerTelemetryLinked", telemetryLinked);
         tag.putDouble("ComputerAltitude", altitude);
         tag.putDouble("ComputerHorizontalSpeed", horizontalSpeed);
@@ -361,9 +364,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
         displayPage = Math.floorMod(tag.getInt("DisplayPage"), 4);
-        linkedComputerPos = null;
-        linkedCapsulePos = null;
-        networkPowered = false;
+        linkedComputerPos = tag.contains("LinkedComputerPos")
+                ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
+        linkedCapsulePos = tag.contains("LinkedCapsulePos")
+                ? BlockPos.of(tag.getLong("LinkedCapsulePos")) : null;
+        networkPowered = tag.getBoolean("NetworkPowered");
         telemetryLinked = tag.getBoolean("ComputerTelemetryLinked");
         altitude = tag.getDouble("ComputerAltitude");
         horizontalSpeed = tag.getDouble("ComputerHorizontalSpeed");
