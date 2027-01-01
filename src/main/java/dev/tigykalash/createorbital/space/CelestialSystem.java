@@ -132,6 +132,69 @@ public final class CelestialSystem {
         return positionAt(body.parentId(), gameTime, depth + 1).add(local);
     }
 
+    /**
+     * Compact 19x5 top-down map for the MFD. The selected body is uppercase;
+     * moons and planets are plotted at their current positions relative to Sol.
+     */
+    public static String[] orbitalMapRows(String selectedBodyId, long gameTime) {
+        final int width = 19;
+        final int height = 5;
+        final int centreX = width / 2;
+        final int centreZ = height / 2;
+        final double mapRadius = 23_000.0D;
+        char[][] grid = new char[height][width];
+        for (int row = 0; row < height; row++) {
+            java.util.Arrays.fill(grid[row], '.');
+        }
+        grid[centreZ][centreX] = '*';
+
+        for (Body body : NAVIGABLE) {
+            Position position = positionAt(body.id(), gameTime);
+            int x = centreX + (int) Math.round(position.x() / mapRadius * (centreX - 1));
+            int z = centreZ + (int) Math.round(position.z() / mapRadius * (centreZ));
+            x = Math.max(0, Math.min(width - 1, x));
+            z = Math.max(0, Math.min(height - 1, z));
+
+            char marker = mapSymbol(body.id());
+            if (body.id().equals(selectedBodyId)) marker = Character.toUpperCase(marker);
+            if (grid[z][x] == '.' || body.id().equals(selectedBodyId)) {
+                grid[z][x] = marker;
+            } else if (body.id().equals(selectedBodyId)) {
+                grid[z][x] = marker;
+            }
+        }
+
+        Body selected = BY_ID.getOrDefault(selectedBodyId, BY_ID.get("terra"));
+        String[] rows = new String[8];
+        rows[0] = "-- SOLAR MAP --";
+        for (int row = 0; row < height; row++) {
+            rows[row + 1] = "|" + new String(grid[row]) + "|";
+        }
+        rows[6] = "TARGET " + selected.nameRu().toUpperCase(Locale.ROOT);
+        rows[7] = "SHIFT+CLICK: NEXT";
+        return rows;
+    }
+
+    private static char mapSymbol(String bodyId) {
+        return switch (bodyId) {
+            case "mercury" -> 'm';
+            case "venus" -> 'v';
+            case "terra" -> 't';
+            case "luna" -> 'l';
+            case "mars" -> 'a';
+            case "phobos" -> 'f';
+            case "deimos" -> 'd';
+            case "jupiter" -> 'j';
+            case "europa" -> 'e';
+            case "saturn" -> 's';
+            case "titan" -> 'i';
+            case "uranus" -> 'u';
+            case "neptune" -> 'n';
+            case "pluto" -> 'p';
+            default -> '?';
+        };
+    }
+
     /** Eight short rows suitable for the physical MFD text area. */
     public static String[] navigationRows(String bodyId, long gameTime) {
         Body body = BY_ID.getOrDefault(bodyId, BY_ID.get("terra"));
