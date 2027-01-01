@@ -1,6 +1,10 @@
 package dev.tigykalash.createorbital.block.entity;
 
 import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor;
+import dev.ryanhcode.sable.api.physics.constraint.FixedConstraintConfiguration;
+import dev.ryanhcode.sable.api.physics.constraint.FixedConstraintHandle;
+import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.server.level.ServerLevel;
@@ -77,6 +81,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private boolean transferBurnActive;
     private boolean transferCaptureBurnPlanned;
     private double transferBurnProgress;
+    private UUID dockingPartnerSubLevelId;
+    private BlockPos dockingPartnerComputerPos;
+    private FixedConstraintHandle dockingConstraint;
+    private boolean dockingTelemetryValid;
+    private String dockingTargetLabel = "--";
+    private String dockingStatus = "NO TARGET";
+    private double dockingDistance = Double.POSITIVE_INFINITY;
+    private double dockingRelativeSpeed = Double.POSITIVE_INFINITY;
+    private double dockingAlignmentDegrees = 180.0D;
+    private long lastDockingTelemetryTick = Long.MIN_VALUE;
     private double transferBurnRequiredDeltaV;
     private double transferBurnDirectionX;
     private double transferBurnDirectionY;
@@ -135,6 +149,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double transferStartX, transferStartY, transferStartZ;
     private double transferEndX, transferEndY, transferEndZ;
     private double transferArcHeight = 48.0D;
+
+    private record DockingSnapshot(
+            ServerSubLevel otherSubLevel,
+            AvionicsModuleBlockEntity otherComputer,
+            Vector3d ownAnchorLocal,
+            Vector3d otherAnchorLocal,
+            Quaterniond relativeOrientation,
+            double distance,
+            double relativeSpeed,
+            double alignmentDegrees,
+            OrbitalMechanicsSimulation.RendezvousStatus status
+    ) {
+    }
 
     public AvionicsModuleBlockEntity(BlockPos pos, BlockState state) {
         super(OrbitalBlockEntities.AVIONICS_MODULE.get(), pos, state);
@@ -287,7 +314,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 AvionicsModuleBlockEntity computer = getLinkedComputer();
                 String message = computer == null
                         ? "Бортовой компьютер не найден."
-                        : computer.activateFlightAction();
+                        : displayPage == 13
+                                ? computer.activateDockingAction()
+                                : computer.activateFlightAction();
                 player.displayClientMessage(Component.literal(message), true);
             } else if (displayPage == 7) {
                 AvionicsModuleBlockEntity computer = getLinkedComputer();
@@ -304,13 +333,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     }
                     displayPage = 8;
                     syncClient();
-                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/13)"), true);
+                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/14)"), true);
                 }
             } else {
-                displayPage = (displayPage + 1) % 13;
+                displayPage = (displayPage + 1) % 14;
                 syncClient();
                 player.displayClientMessage(Component.literal(
-                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/13)"), true);
+                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/14)"), true);
             }
             return;
         }
@@ -599,6 +628,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tickPhysicsTelemetry(subLevel);
         captureSolarSystemAnchor(subLevel);
         tickFlightSimulation(subLevel);
+        tickDockingTelemetry(subLevel);
     }
 
     @Override
@@ -1353,6 +1383,275 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         }
     }
 
+    private void tickDockingTelemetry(ServerSubLevel ownSubLevel) {
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel serverLevel) || !isComputerModule()) return;
+        long now = level.getGameTime();
+        if (now - lastDockingTelemetryTick < 10L) return;
+        lastDockingTelemetryTick = now;
+
+        if (dockingConstraint != null && dockingConstraint.isValid()) {
+            dockingTelemetryValid = true;
+            dockingStatus = "DOCKED";
+            dockingDistance = 0.0D;
+            dockingRelativeSpeed = 0.0D;
+            dockingAlignmentDegrees = 0.0D;
+            if (now % 40L == 0L) syncClient();
+            return;
+        }
+
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(serverLevel);
+        if (container == null) {
+            clearDockingTelemetry("NO CONTAINER");
+            return;
+        }
+
+        if (dockingPartnerSubLevelId != null) {
+            AvionicsModuleBlockEntity partner = findDockingPartner(container);
+            if (partner != null && partner.dockingConstraint != null
+                    && partner.dockingConstraint.isValid()) {
+                dockingTelemetryValid = true;
+                dockingTargetLabel = dockingPartnerSubLevelId.toString().substring(0, 8);
+                dockingStatus = "DOCKED";
+                dockingDistance = 0.0D;
+                dockingRelativeSpeed = 0.0D;
+                dockingAlignmentDegrees = 0.0D;
+                if (now % 40L == 0L) syncClient();
+                return;
+            }
+            if (partner == null) {
+                dockingPartnerSubLevelId = null;
+                dockingPartnerComputerPos = null;
+            }
+        }
+
+        DockingSnapshot snapshot = findNearestDockingTarget(ownSubLevel, container);
+        if (snapshot == null) {
+            clearDockingTelemetry("NO TARGET");
+            return;
+        }
+
+        dockingTelemetryValid = true;
+        dockingTargetLabel = snapshot.otherSubLevel().getUniqueId().toString().substring(0, 8);
+        dockingDistance = snapshot.distance();
+        dockingRelativeSpeed = snapshot.relativeSpeed();
+        dockingAlignmentDegrees = snapshot.alignmentDegrees();
+        dockingStatus = snapshot.alignmentDegrees() > 12.0D
+                ? "ALIGN PORTS" : switch (snapshot.status()) {
+                    case OUT_OF_RANGE -> "OUT OF RANGE";
+                    case CLOSING -> "APPROACH";
+                    case CAPTURE_READY -> "CAPTURE READY";
+                    case DOCKED -> "DOCK READY";
+                };
+        if (now % 10L == 0L) syncClient();
+    }
+
+    private void clearDockingTelemetry(String status) {
+        boolean changed = dockingTelemetryValid || !status.equals(dockingStatus);
+        dockingTelemetryValid = false;
+        dockingTargetLabel = "--";
+        dockingDistance = Double.POSITIVE_INFINITY;
+        dockingRelativeSpeed = Double.POSITIVE_INFINITY;
+        dockingAlignmentDegrees = 180.0D;
+        dockingStatus = status;
+        if (changed) syncClient();
+    }
+
+    private DockingSnapshot findNearestDockingTarget(
+            ServerSubLevel ownSubLevel, ServerSubLevelContainer container) {
+        RigidBodyHandle ownHandle = RigidBodyHandle.of(ownSubLevel);
+        if (ownHandle == null || !ownHandle.isValid()) return null;
+        Vector3d ownAnchorLocal = new Vector3d(
+                worldPosition.getX() + 0.5D, worldPosition.getY() + 0.5D, worldPosition.getZ() + 0.5D);
+        Vector3d ownAnchorWorld = ownSubLevel.logicalPose().transformPosition(
+                new Vector3d(ownAnchorLocal), new Vector3d());
+        Vector3d ownComWorld = ownSubLevel.logicalPose().transformPosition(
+                new Vector3d(ownSubLevel.getMassTracker().getCenterOfMass()), new Vector3d());
+        Vector3d ownVelocity = pointVelocity(ownSubLevel, ownHandle, ownAnchorWorld, ownComWorld);
+        Quaterniond ownOrientation = new Quaterniond(ownSubLevel.logicalPose().orientation()).normalize();
+
+        DockingSnapshot nearest = null;
+        double nearestDistance = 128.0D;
+        for (ServerSubLevel otherSubLevel : container.getAllSubLevels()) {
+            if (otherSubLevel == null || otherSubLevel == ownSubLevel || otherSubLevel.isRemoved()) continue;
+            RigidBodyHandle otherHandle = RigidBodyHandle.of(otherSubLevel);
+            if (otherHandle == null || !otherHandle.isValid()) continue;
+
+            for (BlockEntitySubLevelActor actor : otherSubLevel.getPlot().getBlockEntityActors()) {
+                if (!(actor instanceof AvionicsModuleBlockEntity otherComputer)
+                        || !otherComputer.isComputerModule() || !otherComputer.isPowered()) continue;
+                BlockPos otherPos = otherComputer.getBlockPos();
+                Vector3d otherAnchorLocal = new Vector3d(
+                        otherPos.getX() + 0.5D, otherPos.getY() + 0.5D, otherPos.getZ() + 0.5D);
+                Vector3d otherAnchorWorld = otherSubLevel.logicalPose().transformPosition(
+                        new Vector3d(otherAnchorLocal), new Vector3d());
+                double distance = ownAnchorWorld.distance(otherAnchorWorld);
+                if (!Double.isFinite(distance) || distance > nearestDistance) continue;
+
+                Vector3d otherComWorld = otherSubLevel.logicalPose().transformPosition(
+                        new Vector3d(otherSubLevel.getMassTracker().getCenterOfMass()), new Vector3d());
+                Vector3d otherVelocity = pointVelocity(
+                        otherSubLevel, otherHandle, otherAnchorWorld, otherComWorld);
+                double relativeSpeed = ownVelocity.distance(otherVelocity);
+                Quaterniond otherOrientation = new Quaterniond(
+                        otherSubLevel.logicalPose().orientation()).normalize();
+                Quaterniond relativeOrientation = new Quaterniond(ownOrientation)
+                        .conjugate().mul(otherOrientation);
+                double cosine = Math.max(0.0D, Math.min(1.0D, Math.abs(relativeOrientation.w)));
+                double alignmentDegrees = Math.toDegrees(2.0D * Math.acos(cosine));
+                OrbitalMechanicsSimulation.RendezvousStatus status =
+                        OrbitalMechanicsSimulation.rendezvousStatus(distance, relativeSpeed, 8.0D, 0.8D);
+                nearestDistance = distance;
+                nearest = new DockingSnapshot(otherSubLevel, otherComputer,
+                        ownAnchorLocal, otherAnchorLocal, relativeOrientation,
+                        distance, relativeSpeed, alignmentDegrees, status);
+            }
+        }
+        return nearest;
+    }
+
+    private static Vector3d pointVelocity(ServerSubLevel subLevel, RigidBodyHandle handle,
+                                          Vector3d worldAnchor, Vector3d worldCentreOfMass) {
+        Vector3d angularVelocity = handle.getAngularVelocity(new Vector3d());
+        Vector3d linearVelocity = handle.getLinearVelocity(new Vector3d());
+        Vector3d arm = new Vector3d(worldAnchor).sub(worldCentreOfMass);
+        return angularVelocity.cross(arm).add(linearVelocity);
+    }
+
+    private AvionicsModuleBlockEntity findDockingPartner(ServerSubLevelContainer container) {
+        if (dockingPartnerSubLevelId == null || dockingPartnerComputerPos == null) return null;
+        for (ServerSubLevel subLevel : container.getAllSubLevels()) {
+            if (subLevel.getUniqueId().equals(dockingPartnerSubLevelId)
+                    && subLevel.getBlockEntity(dockingPartnerComputerPos)
+                            instanceof AvionicsModuleBlockEntity partner
+                    && partner.isComputerModule()) {
+                return partner;
+            }
+        }
+        return null;
+    }
+
+    public String[] getDockingRows() {
+        if (!dockingTelemetryValid) {
+            return new String[]{
+                    "-- RENDEZVOUS --",
+                    "TARGET " + dockingTargetLabel,
+                    "STATUS " + dockingStatus,
+                    "DIST --",
+                    "REL V --",
+                    "ALIGN --",
+                    "NEED 2ND CRAFT",
+                    "SHIFT+R: DOCK"
+            };
+        }
+        String distance = Double.isFinite(dockingDistance)
+                ? String.format(Locale.ROOT, "DIST %.1fm", dockingDistance) : "DIST --";
+        String relativeSpeed = Double.isFinite(dockingRelativeSpeed)
+                ? String.format(Locale.ROOT, "REL V %.2f", dockingRelativeSpeed) : "REL V --";
+        String alignment = Double.isFinite(dockingAlignmentDegrees)
+                ? String.format(Locale.ROOT, "ALIGN %.0f DEG", dockingAlignmentDegrees) : "ALIGN --";
+        return new String[]{
+                "-- RENDEZVOUS --",
+                "TARGET " + dockingTargetLabel,
+                "STATUS " + dockingStatus,
+                distance,
+                relativeSpeed,
+                alignment,
+                "REQ 1.5M / 0.2M/S",
+                "SHIFT+R: DOCK"
+        };
+    }
+
+    private void releaseDockingConstraint() {
+        ServerLevel serverLevel = getLevel() instanceof ServerLevel level ? level : null;
+        if (dockingConstraint != null && dockingConstraint.isValid()) dockingConstraint.remove();
+        dockingConstraint = null;
+        if (serverLevel != null && dockingPartnerSubLevelId != null) {
+            ServerSubLevelContainer container = SubLevelContainer.getContainer(serverLevel);
+            AvionicsModuleBlockEntity partner = container == null ? null : findDockingPartner(container);
+            if (partner != null) {
+                partner.dockingPartnerSubLevelId = null;
+                partner.dockingPartnerComputerPos = null;
+                partner.dockingStatus = "UNDOCKED";
+                partner.dockingTelemetryValid = false;
+                partner.syncClient();
+            }
+        }
+        dockingPartnerSubLevelId = null;
+        dockingPartnerComputerPos = null;
+        dockingStatus = "UNDOCKED";
+        dockingTelemetryValid = false;
+        syncClient();
+    }
+
+    public String activateDockingAction() {
+        if (!isComputerModule()) return "Стыковочный компьютер не найден.";
+        if (!(getLevel() instanceof ServerLevel serverLevel)) return "Стыковка доступна только на сервере.";
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(serverLevel);
+        if (container == null) return "Физический контейнер Sable недоступен.";
+
+        if (dockingPartnerSubLevelId != null) {
+            if (dockingConstraint != null && dockingConstraint.isValid()) {
+                releaseDockingConstraint();
+                return "Стыковка разомкнута.";
+            }
+            AvionicsModuleBlockEntity owner = findDockingPartner(container);
+            if (owner != null && owner.dockingConstraint != null && owner.dockingConstraint.isValid()) {
+                owner.releaseDockingConstraint();
+                return "Стыковка разомкнута.";
+            }
+            dockingPartnerSubLevelId = null;
+            dockingPartnerComputerPos = null;
+        }
+
+        ServerSubLevel ownSubLevel = null;
+        for (ServerSubLevel candidate : container.getAllSubLevels()) {
+            if (!candidate.isRemoved() && candidate.getBlockEntity(worldPosition) == this) {
+                ownSubLevel = candidate;
+                break;
+            }
+        }
+        if (ownSubLevel == null) return "Бортовой компьютер не связан с физическим кораблём.";
+
+        DockingSnapshot target = findNearestDockingTarget(ownSubLevel, container);
+        if (target == null) return "Другой корабль с бортовым компьютером не обнаружен в радиусе 128 блоков.";
+        if (target.status() != OrbitalMechanicsSimulation.RendezvousStatus.DOCKED
+                || target.distance() > 1.5D || target.relativeSpeed() > 0.2D
+                || target.alignmentDegrees() > 8.0D) {
+            return String.format(Locale.ROOT,
+                    "Сближение не завершено: дистанция %.1fm, относительная скорость %.2f, ошибка ориентации %.1f°. Требуется ≤1.5m, ≤0.2m/s и ≤8°.",
+                    target.distance(), target.relativeSpeed(), target.alignmentDegrees());
+        }
+
+        FixedConstraintConfiguration configuration = new FixedConstraintConfiguration(
+                target.ownAnchorLocal(), target.otherAnchorLocal(), target.relativeOrientation());
+        FixedConstraintHandle constraint = container.physicsSystem().getPipeline().addConstraint(
+                ownSubLevel, target.otherSubLevel(), configuration);
+        if (constraint == null) return "Физический движок отклонил стыковочное соединение.";
+        dockingConstraint = constraint;
+        dockingPartnerSubLevelId = target.otherSubLevel().getUniqueId();
+        dockingPartnerComputerPos = target.otherComputer().getBlockPos();
+        dockingTelemetryValid = true;
+        dockingTargetLabel = dockingPartnerSubLevelId.toString().substring(0, 8);
+        dockingStatus = "DOCKED";
+        dockingDistance = 0.0D;
+        dockingRelativeSpeed = 0.0D;
+        dockingAlignmentDegrees = 0.0D;
+
+        target.otherComputer().dockingPartnerSubLevelId = ownSubLevel.getUniqueId();
+        target.otherComputer().dockingPartnerComputerPos = worldPosition;
+        target.otherComputer().dockingTelemetryValid = true;
+        target.otherComputer().dockingTargetLabel = ownSubLevel.getUniqueId().toString().substring(0, 8);
+        target.otherComputer().dockingStatus = "DOCKED";
+        target.otherComputer().dockingDistance = 0.0D;
+        target.otherComputer().dockingRelativeSpeed = 0.0D;
+        target.otherComputer().dockingAlignmentDegrees = 0.0D;
+        target.otherComputer().syncClient();
+
+        syncClient();
+        return "Стыковка зафиксирована физическим шарниром Sable.";
+    }
+
     public String beginFlightLanding() {
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginLanding(flightState);
         flightState = action.state();
@@ -1748,6 +2047,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (displayPage == 10) return computer.getShipOrbitRows();
         if (displayPage == 11) return computer.getScienceRows();
         if (displayPage == 12) return computer.getTransferPlanRows(gameTime);
+        if (displayPage == 13) return computer.getDockingRows();
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -1841,6 +2141,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 10 -> "SHIP ORBIT";
             case 11 -> "SCIENCE";
             case 12 -> "TRANSFER PLAN";
+            case 13 -> "RENDEZVOUS";
             default -> "NAV / FLIGHT";
         };
     }
@@ -1872,6 +2173,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("EngineThrustDirectionLocalZ", engineThrustDirectionLocalZ);
         tag.putBoolean("TransferBurnActive", transferBurnActive);
         tag.putBoolean("TransferCaptureBurnPlanned", transferCaptureBurnPlanned);
+        if (dockingPartnerSubLevelId != null) tag.putUUID("DockingPartnerSubLevel", dockingPartnerSubLevelId);
+        if (dockingPartnerComputerPos != null) tag.putLong("DockingPartnerComputerPos", dockingPartnerComputerPos.asLong());
         tag.putDouble("TransferBurnProgress", transferBurnProgress);
         tag.putDouble("TransferBurnRequiredDeltaV", transferBurnRequiredDeltaV);
         tag.putDouble("TransferBurnDirectionX", transferBurnDirectionX);
@@ -1962,7 +2265,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 13);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 14);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")
@@ -1988,6 +2291,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         engineThrustDirectionLocalZ = tag.getDouble("EngineThrustDirectionLocalZ");
         transferBurnActive = tag.getBoolean("TransferBurnActive");
         transferCaptureBurnPlanned = tag.getBoolean("TransferCaptureBurnPlanned");
+        dockingPartnerSubLevelId = tag.hasUUID("DockingPartnerSubLevel")
+                ? tag.getUUID("DockingPartnerSubLevel") : null;
+        dockingPartnerComputerPos = tag.contains("DockingPartnerComputerPos")
+                ? BlockPos.of(tag.getLong("DockingPartnerComputerPos")) : null;
+        dockingTelemetryValid = false;
+        dockingConstraint = null;
+        lastDockingTelemetryTick = Long.MIN_VALUE;
         transferBurnProgress = Math.max(0.0D, tag.getDouble("TransferBurnProgress"));
         transferBurnRequiredDeltaV = Math.max(0.0D, tag.getDouble("TransferBurnRequiredDeltaV"));
         transferBurnDirectionX = tag.getDouble("TransferBurnDirectionX");
