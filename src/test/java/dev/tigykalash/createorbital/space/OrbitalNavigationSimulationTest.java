@@ -38,6 +38,29 @@ class OrbitalNavigationSimulationTest {
     }
 
     @Test
+    void inwardHohmannWindowUsesCorrectTargetTravelDirection() {
+        long gameTime = 1000L;
+        var plan = OrbitalNavigationSimulation.planTransfer("terra", "mercury", gameTime);
+        assertTrue(plan.valid());
+        assertFalse(plan.localRoute());
+
+        var sun = CelestialSystem.positionAt("sol", gameTime);
+        var origin = CelestialSystem.positionAt("terra", gameTime);
+        var target = CelestialSystem.positionAt("mercury", gameTime);
+        double originRadius = origin.distance(sun);
+        double targetRadius = target.distance(sun);
+        assertTrue(targetRadius < originRadius);
+        var maneuver = OrbitalMechanicsSimulation.hohmannTransfer(
+                OrbitalNavigationSimulation.solarGravitationalParameter(), originRadius, targetRadius);
+        double targetMeanMotion = 2.0D * Math.PI
+                / CelestialSystem.findBody("mercury").orElseThrow().orbitalPeriodTicks();
+        double targetTravel = targetMeanMotion * maneuver.transferTimeSeconds()
+                * OrbitalMechanicsSimulation.TICKS_PER_SECOND;
+        double expectedPhase = (Math.PI - targetTravel) % (Math.PI * 2.0D);
+        if (expectedPhase < 0.0D) expectedPhase += Math.PI * 2.0D;
+        assertEquals(Math.toDegrees(expectedPhase), plan.requiredPhaseDegrees(), 1.0E-8D);
+    }
+    @Test
     void departureDirectionProvidesProgradeAndRetrogradeVectors() {
         var outbound = OrbitalNavigationSimulation.departureDirection("terra", "mars", 120_000L);
         var inbound = OrbitalNavigationSimulation.departureDirection("terra", "mercury", 120_000L);

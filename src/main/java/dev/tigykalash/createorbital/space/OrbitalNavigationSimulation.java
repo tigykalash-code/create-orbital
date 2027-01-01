@@ -87,10 +87,12 @@ public final class OrbitalNavigationSimulation {
             return invalid("Орбитальные скорости тел слишком близки для окна Хомана.");
         }
 
-        boolean outbound = targetRadius > originRadius;
         double flightTicks = maneuver.transferTimeSeconds() * OrbitalMechanicsSimulation.TICKS_PER_SECOND;
         double targetTravel = targetMeanMotion * flightTicks;
-        double requiredPhase = positiveAngle(outbound ? Math.PI - targetTravel : Math.PI + targetTravel);
+        // Both prograde Hohmann directions arrive at the opposite apsis after half an ellipse.
+        // The target body therefore advances toward that point by subtracting its travel angle,
+        // whether the destination orbit is inside or outside the origin orbit.
+        double requiredPhase = positiveAngle(Math.PI - targetTravel);
         double signedError = signedAngle(requiredPhase - currentPhase);
         boolean windowOpen = Math.abs(signedError) <= WINDOW_TOLERANCE_RADIANS;
 
