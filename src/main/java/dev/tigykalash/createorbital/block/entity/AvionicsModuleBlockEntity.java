@@ -556,11 +556,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private void teleportToOrbit(ServerSubLevel subLevel, String bodyId, long gameTime) {
         CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
         if (body == null || !solarSystemAnchored) return;
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel serverLevel)) return;
         CelestialSystem.Position bodyPosition = CelestialSystem.positionAt(bodyId, gameTime);
         double x = solarSystemOffsetX + bodyPosition.x();
         double z = solarSystemOffsetZ + bodyPosition.z();
+        PlanetSurfaceGenerator.generateOrbitBody(serverLevel, body, (int) Math.round(x), (int) Math.round(z));
         double y = 104.0D + bodyPosition.y() * 0.04D
-                + Math.max(8.0D, body.physicalRadius()) + 230.0D;
+                + PlanetSurfaceGenerator.visualRadius(body) + 230.0D;
         teleportSubLevel(subLevel, new Vector3d(x, y, z));
     }
 

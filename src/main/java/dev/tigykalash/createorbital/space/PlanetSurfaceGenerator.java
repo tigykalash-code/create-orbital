@@ -2,18 +2,42 @@ package dev.tigykalash.createorbital.space;
 
 import dev.tigykalash.createorbital.space.CelestialSystem.Body;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.server.level.ServerLevel;
 
 /**
- * Generates small, playable game-scale landing sites for solid celestial bodies.
- * These are intentionally compact Minecraft surfaces, not astronomical models.
+ * Generates compact block-built celestial bodies and playable landing pads.
+ * Body radii are visual gameplay scale, not astronomical measurements.
  */
 public final class PlanetSurfaceGenerator {
+    private static final int PLANET_CENTER_Y = 96;
+
     private PlanetSurfaceGenerator() {
+    }
+
+    public static int visualRadius(Body body) {
+        return switch (body.id()) {
+            case "mercury" -> 13;
+            case "venus" -> 20;
+            case "mars" -> 18;
+            case "jupiter" -> 34;
+            case "saturn" -> 32;
+            case "uranus", "neptune" -> 27;
+            case "pluto", "eris", "haumea", "makemake" -> 10;
+            case "ceres" -> 9;
+            case "vesta" -> 8;
+            case "terra" -> 22;
+            default -> Math.max(6, Math.min(10, (int) Math.round(body.physicalRadius())));
+        };
+    }
+
+    /** Builds the visible body before a spacecraft is moved into its orbit. */
+    public static void generateOrbitBody(ServerLevel level, Body body, int centerX, int centerZ) {
+        if (body.id().equals("terra")) return;
+        generateBody(level, body, centerX, centerZ);
     }
 
     public static BlockPos generateLandingSite(ServerLevel level, Body body, int centerX, int centerZ) {
@@ -23,37 +47,63 @@ public final class PlanetSurfaceGenerator {
             return new BlockPos(centerX, groundY + 8, centerZ);
         }
 
-        int radius = Math.max(8, Math.min(18, (int) Math.round(body.physicalRadius())));
-        int centerY = 96;
-        BlockPos center = new BlockPos(centerX, centerY, centerZ);
-        if (!level.getBlockState(center).is(Blocks.LODESTONE)) {
-            BlockState surface = surfaceBlock(body.id());
-            BlockState interior = interiorBlock(body.id());
-            int radiusSquared = radius * radius;
-            int innerSquared = (radius - 1) * (radius - 1);
+        int radius = visualRadius(body);
+        generateBody(level, body, centerX, centerZ);
+        int platformY = PLANET_CENTER_Y + radius + 1;
+        buildLandingPad(level, centerX, platformY, centerZ, padBlock(body.id()));
+        return new BlockPos(centerX, platformY + 8, centerZ);
+    }
 
-            for (int dy = -radius; dy <= radius; dy++) {
-                int y = centerY + dy;
-                if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) continue;
-                for (int dx = -radius; dx <= radius; dx++) {
-                    for (int dz = -radius; dz <= radius; dz++) {
-                        int distanceSquared = dx * dx + dy * dy + dz * dz;
-                        if (distanceSquared > radiusSquared) continue;
-                        BlockState state;
-                        if (dx == 0 && dy == 0 && dz == 0) {
-                            state = Blocks.LODESTONE.defaultBlockState();
-                        } else {
-                            state = distanceSquared >= innerSquared ? surface : interior;
-                        }
-                        level.setBlock(new BlockPos(centerX + dx, y, centerZ + dz), state, 3);
+    private static void generateBody(ServerLevel level, Body body, int centerX, int centerZ) {
+        BlockPos center = new BlockPos(centerX, PLANET_CENTER_Y, centerZ);
+        if (level.getBlockState(center).is(Blocks.LODESTONE)) {
+            if (body.id().equals("saturn")) generateSaturnRings(level, centerX, centerZ, visualRadius(body));
+            return;
+        }
+
+        int radius = visualRadius(body);
+        int radiusSquared = radius * radius;
+        int innerSquared = (radius - 1) * (radius - 1);
+        BlockState interior = interiorBlock(body.id());
+
+        for (int dy = -radius; dy <= radius; dy++) {
+            int y = PLANET_CENTER_Y + dy;
+            if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) continue;
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    int distanceSquared = dx * dx + dy * dy + dz * dz;
+                    if (distanceSquared > radiusSquared) continue;
+
+                    BlockState state;
+                    if (dx == 0 && dy == 0 && dz == 0) {
+                        state = Blocks.LODESTONE.defaultBlockState();
+                    } else if (distanceSquared >= innerSquared) {
+                        state = surfaceBlock(body.id(), dx, dy, dz, radius);
+                    } else {
+                        state = interior;
                     }
+                    level.setBlock(new BlockPos(centerX + dx, y, centerZ + dz), state, 2);
                 }
             }
         }
 
-        int platformY = centerY + radius + 1;
-        buildLandingPad(level, centerX, platformY, centerZ, padBlock(body.id()));
-        return new BlockPos(centerX, platformY + 8, centerZ);
+        if (body.id().equals("saturn")) generateSaturnRings(level, centerX, centerZ, radius);
+    }
+
+    private static void generateSaturnRings(ServerLevel level, int centerX, int centerZ, int radius) {
+        int inner = radius + 4;
+        int outer = radius + 15;
+        int y = PLANET_CENTER_Y + 2;
+        for (int dx = -outer; dx <= outer; dx++) {
+            for (int dz = -outer; dz <= outer; dz++) {
+                double distance = Math.sqrt((double) dx * dx + (double) dz * dz);
+                if (distance < inner || distance > outer) continue;
+                BlockState ring = ((int) distance % 7 == 0)
+                        ? Blocks.SMOOTH_STONE.defaultBlockState()
+                        : Blocks.QUARTZ_BLOCK.defaultBlockState();
+                level.setBlock(new BlockPos(centerX + dx, y, centerZ + dz), ring, 2);
+            }
+        }
     }
 
     private static void buildLandingPad(Level level, int centerX, int y, int centerZ, BlockState material) {
@@ -66,7 +116,22 @@ public final class PlanetSurfaceGenerator {
         }
     }
 
-    private static BlockState surfaceBlock(String id) {
+    private static BlockState surfaceBlock(String id, int dx, int dy, int dz, int radius) {
+        if (id.equals("jupiter")) {
+            if (dy >= -3 && dy <= 3 && dx > radius / 3 && Math.abs(dz) < radius / 4) {
+                return Blocks.RED_TERRACOTTA.defaultBlockState();
+            }
+            if (dy > radius / 3) return Blocks.WHITE_CONCRETE.defaultBlockState();
+            if (dy > 0) return Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+            if (dy > -radius / 3) return Blocks.WHITE_CONCRETE.defaultBlockState();
+            return Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+        }
+        if (id.equals("saturn")) {
+            if (dy > radius / 3) return Blocks.SMOOTH_SANDSTONE.defaultBlockState();
+            if (dy > 0) return Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+            if (dy > -radius / 3) return Blocks.SMOOTH_SANDSTONE.defaultBlockState();
+            return Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+        }
         return switch (id) {
             case "mercury" -> Blocks.TUFF.defaultBlockState();
             case "venus" -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
@@ -76,6 +141,8 @@ public final class PlanetSurfaceGenerator {
                     "rhea", "iapetus", "miranda", "ariel", "umbriel", "titania",
                     "oberon", "triton", "charon" -> Blocks.PACKED_ICE.defaultBlockState();
             case "titan" -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+            case "uranus" -> Blocks.CYAN_TERRACOTTA.defaultBlockState();
+            case "neptune" -> Blocks.BLUE_ICE.defaultBlockState();
             case "pluto", "eris", "haumea", "makemake" -> Blocks.BLUE_ICE.defaultBlockState();
             default -> Blocks.STONE.defaultBlockState();
         };
@@ -84,9 +151,9 @@ public final class PlanetSurfaceGenerator {
     private static BlockState interiorBlock(String id) {
         return switch (id) {
             case "europa", "ganymede", "callisto", "mimas", "enceladus", "rhea", "iapetus",
-                    "miranda", "ariel", "umbriel", "titania", "oberon", "triton", "charon", "pluto" ->
-                    Blocks.PACKED_ICE.defaultBlockState();
-            case "venus", "titan", "mars", "io" -> Blocks.TERRACOTTA.defaultBlockState();
+                    "miranda", "ariel", "umbriel", "titania", "oberon", "triton", "charon",
+                    "pluto", "eris", "haumea", "makemake" -> Blocks.PACKED_ICE.defaultBlockState();
+            case "venus", "titan", "mars", "io", "jupiter", "saturn" -> Blocks.TERRACOTTA.defaultBlockState();
             default -> Blocks.STONE.defaultBlockState();
         };
     }
