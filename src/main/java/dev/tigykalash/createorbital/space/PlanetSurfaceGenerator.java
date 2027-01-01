@@ -74,9 +74,10 @@ public final class PlanetSurfaceGenerator {
         }
 
         if (body.id().equals("saturn")) generateSaturnRings(level, centerX, centerZ, radius);
+        generateSurfaceCraters(level, body.id(), centerX, centerZ, radius);
 
-        // Write the completion marker only after the body and its rings are
-        // fully generated. If interrupted earlier, the next visit can rebuild.
+        // Write the completion marker only after the body, rings and craters
+        // are fully generated. If interrupted earlier, the next visit can rebuild.
         level.setBlock(center, Blocks.LODESTONE.defaultBlockState(), 3);
     }
 
@@ -104,6 +105,54 @@ public final class PlanetSurfaceGenerator {
                 level.setBlock(new BlockPos(centerX + dx, y, centerZ + dz), state, 3);
             }
         }
+    }
+
+
+    private static void generateSurfaceCraters(
+            ServerLevel level, String bodyId, int centerX, int centerZ, int radius) {
+        for (PlanetarySurfaceFeatureSimulation.Crater crater
+                : PlanetarySurfaceFeatureSimulation.cratersFor(bodyId, radius)) {
+            double cosLimit = Math.cos(crater.angularRadius());
+            int extent = Math.min(radius, crater.depth() + 3);
+            // Craters only touch the outer shell; their deterministic spherical
+            // directions make the generated body identical for every player.
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    for (int dz = -radius; dz <= radius; dz++) {
+                        double distance = Math.sqrt((double) dx * dx + (double) dy * dy + (double) dz * dz);
+                        if (distance < radius - extent || distance > radius + 0.5D || distance < 1.0E-6D) {
+                            continue;
+                        }
+                        double dot = (dx * crater.normalX() + dy * crater.normalY()
+                                + dz * crater.normalZ()) / distance;
+                        if (dot < cosLimit) continue;
+                        double angle = Math.acos(Math.max(-1.0D, Math.min(1.0D, dot)));
+                        double craterRadius = PlanetarySurfaceFeatureSimulation.craterSurfaceRadius(
+                                radius, crater, angle);
+                        BlockPos position = new BlockPos(centerX + dx, PLANET_CENTER_Y + dy, centerZ + dz);
+                        if (distance > craterRadius && distance <= radius + 0.1D) {
+                            level.setBlock(position, Blocks.AIR.defaultBlockState(), 2);
+                        } else if (angle > crater.angularRadius() * 0.82D
+                                && distance >= radius - 0.45D) {
+                            level.setBlock(position, craterRimBlock(bodyId), 2);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static BlockState craterRimBlock(String bodyId) {
+        return switch (bodyId) {
+            case "mars", "phobos", "deimos", "ceres", "vesta" ->
+                    Blocks.CUT_RED_SANDSTONE.defaultBlockState();
+            case "luna", "europa", "ganymede", "callisto", "mimas", "enceladus",
+                    "rhea", "iapetus", "miranda", "ariel", "umbriel", "titania",
+                    "oberon", "triton", "pluto", "charon", "eris", "haumea", "makemake" ->
+                    Blocks.SNOW_BLOCK.defaultBlockState();
+            case "io" -> Blocks.MAGMA_BLOCK.defaultBlockState();
+            default -> Blocks.TUFF.defaultBlockState();
+        };
     }
 
     private static BlockState surfaceBlock(String id, int dx, int dy, int dz, int radius) {
