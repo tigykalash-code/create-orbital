@@ -117,3 +117,10 @@
 - [ ] Replaceable oxygen cartridge / refill interaction.
 - [ ] Battery power distribution for avionics and life support.
 - [ ] Shared craft-level module registry, independent of legacy capsule.
+
+
+### Dev.85 — oxygen cartridge
+- [x] Consumable 50% oxygen cartridge with 100% cap.
+- [x] Crafting recipe and dedicated item icon.
+- [x] Server-side refill and stack consumption.
+- [ ] Later: connect larger refill canisters / depot service points to planetary infrastructure.

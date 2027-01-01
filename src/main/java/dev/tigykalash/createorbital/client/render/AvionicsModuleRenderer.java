@@ -43,6 +43,7 @@ public final class AvionicsModuleRenderer implements BlockEntityRenderer<Avionic
             int cyan = 0xFF62E6E0;
             int white = 0xFFE4F7F4;
             int amber = 0xFFFFB45C;
+            int green = 0xFF7CFF9B;
             int red = 0xFFFF6868;
             int body = module.isLifeSupportModule()
                     ? (module.getLifeSupportAlertLevel() == 2 ? red

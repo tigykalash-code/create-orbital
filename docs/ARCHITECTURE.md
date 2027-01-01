@@ -138,3 +138,8 @@ The modular avionics network now discovers a nearby `life_support_unit` and make
 - The module's state and discovery position are saved/synchronized through BlockEntity NBT. It ticks in the normal world and through Sable's sublevel actor.
 
 This remains a game-scale abstraction. It does not simulate actual atmospheric chemistry or real-world pressure systems.
+
+
+## Dev.85 — serviceable oxygen reserve
+
+A consumable `oxygen_cartridge` item refills a linked `life_support_unit` by 50 percentage points, clamped to 100%, and consumes one item outside creative mode. The cartridge can be crafted (iron, copper, redstone and a glass bottle) and is available in the Orbital creative tab. The refill operation is server-side and synchronizes the module state.

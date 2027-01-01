@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": ["ICI", "RBR", "ICI"],
+  "key": {
+    "I": {"item": "minecraft:iron_ingot"},
+    "C": {"item": "minecraft:copper_ingot"},
+    "R": {"item": "minecraft:redstone"},
+    "B": {"item": "minecraft:glass_bottle"}
+  },
+  "result": {"id": "create_orbital:oxygen_cartridge", "count": 2}
+}

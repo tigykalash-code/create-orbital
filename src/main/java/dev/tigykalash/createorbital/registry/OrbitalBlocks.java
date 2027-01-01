@@ -4,6 +4,7 @@ import dev.tigykalash.createorbital.CreateOrbital;
 import dev.tigykalash.createorbital.block.AvionicsModuleBlock;
 import dev.tigykalash.createorbital.block.CommandCapsuleBlock;
 import dev.tigykalash.createorbital.block.PilotSeatBlock;
+import dev.tigykalash.createorbital.item.OxygenCartridgeItem;
 import dev.tigykalash.createorbital.block.CommandCapsulePartBlock;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -45,6 +46,8 @@ public final class OrbitalBlocks {
     public static final DeferredItem<BlockItem> PILOT_SEAT_ITEM = ITEMS.register(
             "pilot_seat", () -> new BlockItem(PILOT_SEAT.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> LIFE_SUPPORT_UNIT_ITEM = registerBlockItem("life_support_unit", LIFE_SUPPORT_UNIT);
+    public static final DeferredItem<OxygenCartridgeItem> OXYGEN_CARTRIDGE = ITEMS.register(
+            "oxygen_cartridge", () -> new OxygenCartridgeItem(new Item.Properties().stacksTo(16)));
     public static final DeferredItem<BlockItem> FLIGHT_COMPUTER_ITEM = registerBlockItem("flight_computer", FLIGHT_COMPUTER);
     public static final DeferredItem<BlockItem> MFD_DISPLAY_ITEM = registerBlockItem("mfd_display", MFD_DISPLAY);
     public static final DeferredItem<BlockItem> FLIGHT_CONTROL_PANEL_ITEM = registerBlockItem("flight_control_panel", FLIGHT_CONTROL_PANEL);
