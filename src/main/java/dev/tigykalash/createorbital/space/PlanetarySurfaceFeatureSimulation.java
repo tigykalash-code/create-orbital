@@ -161,7 +161,8 @@ public final class PlanetarySurfaceFeatureSimulation {
         List<Landmark> landmarks = new ArrayList<>(ids.length);
         for (int i = 0; i < ids.length; i++) {
             double azimuth = baseAzimuth + i * 2.399963229728653D;
-            double elevation = i == 0 ? 0.78D : 0.63D;
+            // Keep POIs near the top cap so the vanilla gravity vector still lets players walk to them.
+            double elevation = i == 0 ? 1.20D : 1.08D;
             double horizontal = Math.cos(elevation);
             landmarks.add(new Landmark(
                     ids[i], names[i], i == 0 ? firstType : secondType,

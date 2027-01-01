@@ -30,6 +30,7 @@ class PlanetarySurfaceFeatureSimulationTest {
         var sites = PlanetarySurfaceFeatureSimulation.landmarkSites("europa", 100.0D, 96.0D, -50.0D, 8);
         assertFalse(sites.isEmpty());
         var site = sites.get(0);
+        assertTrue(site.landmark().normalY() > 0.85D);
         assertTrue(site.y() > 96.0D);
         var found = PlanetarySurfaceFeatureSimulation.nearestLandmark(
                 "europa", 100.0D, 96.0D, -50.0D, 8,
