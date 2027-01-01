@@ -190,7 +190,7 @@ class OrbitalFlightSimulationTest {
         var afterEta = OrbitalFlightSimulation.tick(descent, 0.0D, 0.0D);
         assertEquals(OrbitalFlightSimulation.Phase.DESCENT, afterEta.phase());
         assertEquals(0, afterEta.descentTicksRemaining());
-        assertTrue(afterEta.message().contains("касание"));
+        assertTrue(afterEta.message().contains("Посадка ещё не подтверждена"));
         var aborted = OrbitalFlightSimulation.abort(afterEta);
         assertEquals(OrbitalFlightSimulation.Phase.DESCENT, aborted.state().phase());
     }
@@ -307,7 +307,7 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
-    void descentFinishesOnTheDestinationSurface() {
+    void descentEtaDoesNotDeclareSurfaceBeforePhysicalTouchdown() {
         var arrival = new OrbitalFlightSimulation.State(
                 OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "terra", "luna",
                 0.0D, 0, 0, 0, 0, "");
@@ -318,8 +318,10 @@ class OrbitalFlightSimulationTest {
         for (int i = 0; i < OrbitalFlightSimulation.LANDING_DURATION_TICKS; i++) {
             current = OrbitalFlightSimulation.tick(current, 0.0D, 0.0D);
         }
-        assertEquals(OrbitalFlightSimulation.Phase.SURFACE, current.phase());
-        assertEquals("luna", current.currentBodyId());
+        assertEquals(OrbitalFlightSimulation.Phase.DESCENT, current.phase());
+        assertEquals("terra", current.currentBodyId());
+        assertEquals("luna", current.targetBodyId());
+        assertEquals(0, current.descentTicksRemaining());
     }
 
     @Test
