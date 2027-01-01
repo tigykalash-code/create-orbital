@@ -117,8 +117,7 @@ public final class OrbitalFlightSimulation {
         if (state.phase() != Phase.LOW_ORBIT && state.phase() != Phase.ARRIVAL_ORBIT) {
             return reject(state, "Межпланетный манёвр доступен только с низкой орбиты.");
         }
-        String departureBodyId = state.phase() == Phase.ARRIVAL_ORBIT
-                ? state.targetBodyId() : state.currentBodyId();
+        String departureBodyId = state.currentBodyId();
         Body from = CelestialSystem.findBody(departureBodyId).orElse(null);
         Body target = CelestialSystem.findBody(state.targetBodyId()).orElse(null);
         if (from == null || target == null || target.isStar()) {
