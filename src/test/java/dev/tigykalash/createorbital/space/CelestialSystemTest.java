@@ -28,9 +28,11 @@ class CelestialSystemTest {
 
     @Test
     void visiblePlanetRadiiStayInsideTheMinecraftFriendlyBudget() {
-        int mars = PlanetSurfaceGenerator.visualRadius(CelestialSystem.findBody("mars").orElseThrow());
-        int jupiter = PlanetSurfaceGenerator.visualRadius(CelestialSystem.findBody("jupiter").orElseThrow());
-        int saturn = PlanetSurfaceGenerator.visualRadius(CelestialSystem.findBody("saturn").orElseThrow());
+        int mars = PlanetVisualScale.radiusFor("mars", CelestialSystem.findBody("mars").orElseThrow().physicalRadius());
+        int jupiter = PlanetVisualScale.radiusFor("jupiter",
+                CelestialSystem.findBody("jupiter").orElseThrow().physicalRadius());
+        int saturn = PlanetVisualScale.radiusFor("saturn",
+                CelestialSystem.findBody("saturn").orElseThrow().physicalRadius());
         assertTrue(jupiter > mars);
         assertTrue(saturn > mars);
         assertTrue(jupiter <= 20);
