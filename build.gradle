@@ -29,6 +29,7 @@ sourceSets.main.resources {
 repositories {
     mavenCentral()
     maven { url = 'https://maven.ryanhcode.dev/releases' }
+    maven { url = 'https://maven.createmod.net' }
 
     // Used only by the Stage 2 artifact-resolution check.
     maven {
@@ -103,6 +104,7 @@ dependencies {
     compileOnly "maven.modrinth:${compat_sable_project_id}:${compat_sable_version_id}"
     // Create API is a compile-time superclass dependency of Propulsion engine classes.
     compileOnly "maven.modrinth:${compat_create_project_id}:${compat_create_version_id}"
+    compileOnly "net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}"
     // Propulsion API used by the in-world engine-control adapter.
     compileOnly "maven.modrinth:${compat_propulsion_project_id}:${compat_propulsion_version_id}"
     compileOnly "dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}:1.6.0"
