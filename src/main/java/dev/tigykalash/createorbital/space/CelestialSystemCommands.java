@@ -43,7 +43,7 @@ public final class CelestialSystemCommands {
                                                         .all().stream()
                                                         .map(OrbitalSatelliteSavedData.Satellite::id).toList(),
                                                 builder))
-                                        .executes(CelestialSystemCommands::removeSatellite))));
+                                        .executes(CelestialSystemCommands::removeSatellite)))));
     }
 
     private static int listBodies(CommandContext<CommandSourceStack> context) {
