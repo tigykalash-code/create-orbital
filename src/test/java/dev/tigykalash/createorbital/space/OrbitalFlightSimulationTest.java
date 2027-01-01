@@ -81,7 +81,7 @@ class OrbitalFlightSimulationTest {
     @Test
     void arrivalOrbitCanDepartAgainAfterSelectingANewTarget() {
         var arrival = new OrbitalFlightSimulation.State(
-                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "terra", "mars",
+                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "mars", "mars",
                 0.0D, 0, 0, 0, 0, "");
         var selected = arrival.withTarget("jupiter", "Jupiter selected");
         var action = OrbitalFlightSimulation.beginTransfer(selected, 100_000L);
