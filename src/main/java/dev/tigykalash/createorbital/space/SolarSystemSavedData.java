@@ -64,6 +64,10 @@ public final class SolarSystemSavedData extends SavedData {
         return originX;
     }
 
+    public synchronized long epochGameTime() {
+        return epochGameTime;
+    }
+
     public synchronized double originZ() {
         return originZ;
     }

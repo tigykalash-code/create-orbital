@@ -84,6 +84,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private int flightSyncTicks;
     private boolean solarSystemAnchored;
     private boolean solarVisualReady;
+    private boolean solarSystemEpochValid;
+    private long solarSystemEpochGameTime;
     private double solarSystemOffsetX;
     private double solarSystemOffsetZ;
     private boolean descentTargetReady;
@@ -1158,6 +1160,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private void refreshSatelliteTelemetry(ServerLevel level) {
         if (!isComputerModule()) return;
         OrbitalSatelliteSavedData data = OrbitalSatelliteSavedData.get(level);
+        SolarSystemSavedData solarSystem = SolarSystemSavedData.get(level);
+        boolean epochValid = solarSystem.isInitialized();
+        long epochGameTime = epochValid ? solarSystem.epochGameTime() : 0L;
         String bodyId = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER
                 ? flightState.targetBodyId() : flightState.currentBodyId();
         java.util.List<OrbitalSatelliteSavedData.Satellite> local = data.forBody(bodyId);
@@ -1188,13 +1193,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 || satelliteTelemetryLocal != local.size()
                 || !satelliteTelemetryBody.equals(bodyId)
                 || !java.util.Arrays.equals(satelliteTelemetryIds, ids)
-                || estimatedTransferTicks != nextEstimate;
+                || estimatedTransferTicks != nextEstimate
+                || solarSystemEpochValid != epochValid
+                || solarSystemEpochGameTime != epochGameTime;
         if (!changed) return;
         satelliteTelemetryTotal = data.count();
         satelliteTelemetryLocal = local.size();
         satelliteTelemetryBody = bodyId;
         satelliteTelemetryIds = ids;
         estimatedTransferTicks = nextEstimate;
+        solarSystemEpochValid = epochValid;
+        solarSystemEpochGameTime = epochGameTime;
         syncClient();
     }
 
@@ -1245,13 +1254,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK POWER", "", "", "", "", "R-CLICK: PAGE"};
         Level level = getLevel();
         long gameTime = level == null ? 0L : level.getGameTime();
+        long mapTime = computer.solarSystemEpochValid
+                ? computer.solarSystemEpochGameTime : gameTime;
         if (displayPage == 4) {
             return CelestialSystem.navigationRows(
-                    computer.flightState.targetBodyId(), gameTime, computer.getFlightMapPosition(gameTime));
+                    computer.flightState.targetBodyId(), mapTime, computer.getFlightMapPosition(mapTime));
         }
         if (displayPage == 5) {
             return CelestialSystem.orbitalMapRows(
-                    computer.flightState.targetBodyId(), gameTime, computer.getFlightMapPosition(gameTime));
+                    computer.flightState.targetBodyId(), mapTime, computer.getFlightMapPosition(mapTime));
         }
         if (displayPage == 6) return computer.getEngineStatusRows();
         if (displayPage == 7) return computer.getFlightStatusRows();
@@ -1411,6 +1422,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putString("FlightMessage", flightState.message());
         tag.putBoolean("SolarSystemAnchored", solarSystemAnchored);
         tag.putBoolean("SolarVisualReady", solarVisualReady);
+        tag.putBoolean("SolarSystemEpochValid", solarSystemEpochValid);
+        tag.putLong("SolarSystemEpochGameTime", solarSystemEpochGameTime);
         tag.putDouble("SolarSystemOffsetX", solarSystemOffsetX);
         tag.putDouble("SolarSystemOffsetZ", solarSystemOffsetZ);
         tag.putBoolean("DescentTargetReady", descentTargetReady);
@@ -1509,6 +1522,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 tag.getString("FlightMessage"));
         solarSystemAnchored = tag.getBoolean("SolarSystemAnchored");
         solarVisualReady = tag.getBoolean("SolarVisualReady");
+        solarSystemEpochValid = tag.getBoolean("SolarSystemEpochValid");
+        solarSystemEpochGameTime = tag.getLong("SolarSystemEpochGameTime");
         solarSystemOffsetX = tag.getDouble("SolarSystemOffsetX");
         solarSystemOffsetZ = tag.getDouble("SolarSystemOffsetZ");
         descentTargetReady = tag.getBoolean("DescentTargetReady");
