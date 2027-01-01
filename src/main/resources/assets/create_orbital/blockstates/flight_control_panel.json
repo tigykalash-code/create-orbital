@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"create_orbital:block/flight_control_panel"},"facing=east":{"model":"create_orbital:block/flight_control_panel","y":90},"facing=south":{"model":"create_orbital:block/flight_control_panel","y":180},"facing=west":{"model":"create_orbital:block/flight_control_panel","y":270}}}

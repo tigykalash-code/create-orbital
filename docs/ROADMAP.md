@@ -49,3 +49,21 @@
 - автоматические тесты расчётов и граничных условий.
 
 Порядок разработки внутри этапов может уточняться после проверки API и реального поведения pinned-версий модов. Непроверенные интеграции нельзя выдавать за готовые.
+
+
+## Modular rocket roadmap
+
+### Dev.79 — avionics modules
+- [x] Placeable flight computer, MFD and flight-control panel.
+- [x] MFD pages for navigation, life support, attitude and system status.
+- [x] Local discovery of a powered computer and compatible command-capsule telemetry source.
+- [x] Creative tab, blockstates, cube models and language names.
+
+### Next milestones
+- [ ] Independent pilot-seat and multi-seat cockpit blocks.
+- [ ] Rocket-level telemetry provider that does not require the legacy command capsule.
+- [ ] Dedicated sensors and power distribution.
+- [ ] Fuel, engine, staging and tank adapters for installed Create ecosystem mods.
+- [ ] Build validation on the assembled physical craft (no separate VAB).
+- [ ] Persistent celestial-system data, orbital states, transfers, landing zones and exploration progression.
+- [ ] Destination environments and planetary infrastructure.

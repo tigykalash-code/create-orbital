@@ -18,13 +18,13 @@ public final class OrbitalCreativeTabs {
             () -> CreativeModeTab.builder()
                     .title(Component.literal("Create: Orbital"))
                     .icon(() -> OrbitalBlocks.COMMAND_CAPSULE_ITEM.get().getDefaultInstance())
-                    .displayItems((parameters, output) ->
-                            output.accept(OrbitalBlocks.COMMAND_CAPSULE_ITEM.get()))
-                    .build());
+                    .displayItems((parameters, output) -> {
+                        output.accept(OrbitalBlocks.COMMAND_CAPSULE_ITEM.get());
+                        output.accept(OrbitalBlocks.FLIGHT_COMPUTER_ITEM.get());
+                        output.accept(OrbitalBlocks.MFD_DISPLAY_ITEM.get());
+                        output.accept(OrbitalBlocks.FLIGHT_CONTROL_PANEL_ITEM.get());
+                    }).build());
 
     private OrbitalCreativeTabs() { }
-
-    public static void register(IEventBus modEventBus) {
-        TABS.register(modEventBus);
-    }
+    public static void register(IEventBus modEventBus) { TABS.register(modEventBus); }
 }

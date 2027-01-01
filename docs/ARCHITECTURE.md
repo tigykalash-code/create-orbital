@@ -86,3 +86,16 @@ Sable отвечает за физику подуровней, массу и с�
 ## Старый VAB
 
 3D-экран Vehicle Assembly Building, его клавиши, команда открытия и клиентский Blockbench-preview удалены в Dev.62. Серверные классы чертежей, сериализации и анализа временно сохранены как внутренняя миграционная база: они не открывают GUI и не являются способом обычного строительства в игровом процессе.
+
+
+## Modular avionics layer (Dev.79)
+
+The in-world avionics system is no longer restricted to the 3x3x3 Command Capsule. Three independent placeable modules are registered:
+
+- `flight_computer`: persistent power state and nearby compatible telemetry-source discovery.
+- `mfd_display`: four selectable instrument pages. Each display locates the nearest powered flight computer in its current Level; the computer locates a compatible command-capsule telemetry source.
+- `flight_control_panel`: toggles avionics on a linked legacy command capsule, or behaves as a standalone local panel if no compatible source is present.
+
+All modules use a shared BlockEntity type and a client renderer. The server ticker is guarded against duplicate calls in one world tick and also implements Sable's sublevel actor callback. Discovery is range-limited and does not cross Minecraft Level boundaries. The fallback state is explicit: an MFD reports missing computer/telemetry instead of inventing data.
+
+The current telemetry adapter uses the existing CommandCapsule BlockEntity. The next architecture step is rocket-level telemetry independent of the legacy capsule, enabling unmanned craft to use the same avionics.
