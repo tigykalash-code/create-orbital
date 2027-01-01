@@ -273,10 +273,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/10)"), true);
                 }
             } else {
-                displayPage = (displayPage + 1) % 10;
+                displayPage = (displayPage + 1) % 11;
                 syncClient();
                 player.displayClientMessage(Component.literal(
-                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/10)"), true);
+                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/11)"), true);
             }
             return;
         }
@@ -1233,6 +1233,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (displayPage == 7) return computer.getFlightStatusRows();
         if (displayPage == 8) return computer.getEnvironmentRows();
         if (displayPage == 9) return computer.getSatelliteRows();
+        if (displayPage == 10) return CelestialSystem.orbitProfileRows(computer.flightState.targetBodyId());
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -1323,6 +1324,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 7 -> "FLIGHT SYSTEM";
             case 8 -> "ENVIRONMENT";
             case 9 -> "SATELLITES";
+            case 10 -> "ORBIT PROFILE";
             default -> "NAV / FLIGHT";
         };
     }
@@ -1417,7 +1419,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 10);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 11);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")

@@ -97,6 +97,27 @@ public final class CelestialSystem {
             new Body("makemake", "Макемаке", "DWARF", "sol", 20_900.0D, 2_200_000L, 0.16D, 3.8D, 0.290D, 0.6D)
     );
 
+    public static String[] orbitProfileRows(String bodyId) {
+        Body body = BY_ID.getOrDefault(bodyId, BY_ID.get("terra"));
+        String parentName = body.parentId() == null
+                ? "SYSTEM CENTER" : BY_ID.get(body.parentId()).nameRu().toUpperCase(Locale.ROOT);
+        double eccentricity = Math.max(0.0D, Math.min(0.999D, body.eccentricity()));
+        double periapsis = body.orbitalRadius() * (1.0D - eccentricity);
+        double apoapsis = body.orbitalRadius() * (1.0D + eccentricity);
+        double inclinationDegrees = Math.toDegrees(body.inclinationRadians());
+        double periodDays = body.orbitalPeriodTicks() / 24_000.0D;
+        return new String[]{
+                "-- ORBIT PROFILE --",
+                "BODY " + body.nameRu().toUpperCase(Locale.ROOT),
+                "PARENT " + parentName,
+                String.format(Locale.ROOT, "PERIAP %.0fu", periapsis),
+                String.format(Locale.ROOT, "APOAP  %.0fu", apoapsis),
+                String.format(Locale.ROOT, "ECCEN %.3f", eccentricity),
+                String.format(Locale.ROOT, "INCL %+5.1fdeg", inclinationDegrees),
+                String.format(Locale.ROOT, "PERIOD %.1fd", periodDays)
+        };
+    }
+
     private static final Map<String, Body> BY_ID = BODIES.stream()
             .collect(Collectors.toUnmodifiableMap(Body::id, Function.identity()));
     private static final List<Body> NAVIGABLE = BODIES.stream()

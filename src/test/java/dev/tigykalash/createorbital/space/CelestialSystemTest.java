@@ -65,6 +65,33 @@ class CelestialSystemTest {
     }
 
     @Test
+    void orbitProfileCalculatesPeriapsisApoapsisAndPeriodFromCatalog() {
+        String[] terra = CelestialSystem.orbitProfileRows("terra");
+        assertEquals(8, terra.length);
+        assertEquals("-- ORBIT PROFILE --", terra[0]);
+        assertEquals("BODY ТЕРРА", terra[1]);
+        assertEquals("PARENT СОЛНЦЕ", terra[2]);
+        assertTrue(terra[3].contains("3540u"));
+        assertTrue(terra[4].contains("3660u"));
+        assertTrue(terra[7].contains("5.0d"));
+    }
+
+    @Test
+    void moonOrbitProfileNamesItsParentPlanet() {
+        String[] luna = CelestialSystem.orbitProfileRows("luna");
+        assertEquals("PARENT ТЕРРА", luna[2]);
+        assertTrue(luna[3].contains("491u"));
+        assertTrue(luna[4].contains("549u"));
+    }
+
+    @Test
+    void invalidOrbitProfileTargetFallsBackToTerra() {
+        assertArrayEquals(
+                CelestialSystem.orbitProfileRows("terra"),
+                CelestialSystem.orbitProfileRows("not-a-body"));
+    }
+
+    @Test
     void targetSelectionCyclesOnlyThroughKnownNonStarBodies() {
         String next = CelestialSystem.nextTargetId("terra");
         assertTrue(CelestialSystem.findBody(next).isPresent());
