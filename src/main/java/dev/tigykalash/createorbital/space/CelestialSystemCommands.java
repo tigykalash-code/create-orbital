@@ -1,0 +1,76 @@
+package dev.tigykalash.createorbital.space;
+
+import com.mojang.brigadier.context.CommandContext;
+import dev.tigykalash.createorbital.space.CelestialSystem.Body;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+
+import java.util.Locale;
+
+import static com.mojang.brigadier.arguments.StringArgumentType.getString;
+import static com.mojang.brigadier.arguments.StringArgumentType.word;
+
+/** Read-only in-game inspection commands for the Orbital celestial catalogue. */
+public final class CelestialSystemCommands {
+    private CelestialSystemCommands() {
+    }
+
+    public static void register() {
+        NeoForge.EVENT_BUS.addListener(CelestialSystemCommands::onRegisterCommands);
+    }
+
+    private static void onRegisterCommands(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("orbital")
+                .then(Commands.literal("system")
+                        .executes(CelestialSystemCommands::listBodies)
+                        .then(Commands.argument("body", word())
+                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                        CelestialSystem.BODIES.stream().map(Body::id).toList(), builder))
+                                .executes(CelestialSystemCommands::inspectBody))));
+    }
+
+    private static int listBodies(CommandContext<CommandSourceStack> context) {
+        long gameTime = context.getSource().getLevel().getGameTime();
+        context.getSource().sendSuccess(
+                () -> Component.literal("Система Create: Orbital — игровая карта, время: " + gameTime), false);
+        for (Body body : CelestialSystem.BODIES) {
+            String parent = body.parentId() == null ? "центр системы" : body.parentId();
+            String orbit = body.isStar() ? "центральное тело"
+                    : String.format(Locale.ROOT, "%.0f u / %.1f d",
+                            body.orbitalRadius(), body.orbitalPeriodTicks() / 24_000.0D);
+            context.getSource().sendSuccess(() -> Component.literal(
+                    body.id() + " | " + body.nameRu() + " | " + body.type()
+                            + " | " + parent + " | " + orbit), false);
+        }
+        context.getSource().sendSuccess(
+                () -> Component.literal("Подробности: /orbital system <body>"), false);
+        return CelestialSystem.BODIES.size();
+    }
+
+    private static int inspectBody(CommandContext<CommandSourceStack> context) {
+        String id = getString(context, "body");
+        Body body = CelestialSystem.findBody(id).orElse(null);
+        if (body == null) {
+            context.getSource().sendFailure(Component.literal("Неизвестное небесное тело: " + id));
+            return 0;
+        }
+
+        long gameTime = context.getSource().getLevel().getGameTime();
+        CelestialSystem.Position position = CelestialSystem.positionAt(id, gameTime);
+        String parent = body.parentId() == null ? "центр системы"
+                : CelestialSystem.findBody(body.parentId()).map(Body::nameRu).orElse(body.parentId());
+        context.getSource().sendSuccess(() -> Component.literal(
+                body.nameRu() + " [" + body.id() + "] — " + body.type()
+                        + "; родитель: " + parent
+                        + "; радиус орбиты: " + String.format(Locale.ROOT, "%.0f u", body.orbitalRadius())
+                        + "; период: " + String.format(Locale.ROOT, "%.1f игровых дней",
+                                body.orbitalPeriodTicks() / 24_000.0D)
+                        + "; позиция X/Y/Z: " + String.format(Locale.ROOT, "%.1f / %.1f / %.1f",
+                                position.x(), position.y(), position.z())), false);
+        return 1;
+    }
+}
