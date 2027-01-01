@@ -33,6 +33,36 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void ascentReachesOrbitOnlyWhenTheMeasuredBoundOrbitClearsTheBody() {
+        var ascent = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.ASCENT, "terra", "mars",
+                64.0D, 0, 0, 0, 0, "Ascent");
+        double mu = OrbitalMechanicsSimulation.gravitationalParameter(1.0D, 64.0D);
+        double radius = 224.0D;
+        double circularSpeed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
+        var circularOrbit = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(radius, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, circularSpeed), mu);
+
+        var entered = OrbitalFlightSimulation.tick(ascent, 224.0D, circularSpeed,
+                circularOrbit, 64.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.LOW_ORBIT, entered.phase());
+
+        var impact = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(80, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 5), mu);
+        var notYet = OrbitalFlightSimulation.tick(ascent, 80.0D, 5.0D, impact, 64.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.ASCENT, notYet.phase());
+
+        var escape = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(224, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, circularSpeed * 2.0D), mu);
+        var notBound = OrbitalFlightSimulation.tick(ascent, 224.0D, circularSpeed * 2.0D,
+                escape, 64.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.ASCENT, notBound.phase());
+    }
+
+    @Test
     void ascentOnlyCompletesAfterAltitudeAndHorizontalSpeedThresholds() {
         var launched = OrbitalFlightSimulation.beginLaunch(
                 OrbitalFlightSimulation.State.initial(), true, true, true, 0.75F, 1, 70.0D).state();

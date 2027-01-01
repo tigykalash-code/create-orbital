@@ -297,6 +297,24 @@ public final class OrbitalFlightSimulation {
         return state;
     }
 
+    /** Complete ascent only after the measured osculating orbit clears the body. */
+    public static State tick(State state, double altitude, double horizontalSpeed,
+                             OrbitalMechanicsSimulation.OrbitElements orbit,
+                             double surfaceRadius) {
+        if (state.phase() != Phase.ASCENT) {
+            return tick(state, altitude, horizontalSpeed);
+        }
+        if (orbit == null || !Double.isFinite(surfaceRadius) || surfaceRadius <= 0.0D) return state;
+        boolean stable = OrbitalMechanicsSimulation.isSafeOrbit(
+                orbit, surfaceRadius + 24.0D,
+                surfaceRadius + ORBIT_ALTITUDE * 3.0D, 0.45D);
+        if (!stable) return state;
+        return new State(Phase.LOW_ORBIT, state.currentBodyId(), state.targetBodyId(),
+                state.ascentStartAltitude(), 0, 0, 0, 0,
+                String.format(Locale.ROOT, "Устойчивая орбита достигнута: перицентр %.0f, апоцентр %.0f.",
+                        orbit.periapsis(), orbit.apoapsis()));
+    }
+
     private static double clamp(double value, double min, double max) {
         if (!Double.isFinite(value)) return min;
         return Math.max(min, Math.min(max, value));

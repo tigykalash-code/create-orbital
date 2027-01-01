@@ -13,6 +13,8 @@ import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
 import dev.tigykalash.createorbital.space.OrbitalMotionSimulation;
 import dev.tigykalash.createorbital.space.OrbitalNavigationSimulation;
+import dev.tigykalash.createorbital.space.OrbitalPhysicsSimulation;
+import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import dev.tigykalash.createorbital.space.PlanetSurfaceGenerator;
 import dev.tigykalash.createorbital.space.PowerStorageSimulation;
 import dev.tigykalash.createorbital.space.SolarSystemSavedData;
@@ -569,9 +571,61 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tickFlightSimulation(subLevel);
     }
 
+    @Override
+    public void sable$physicsTick(ServerSubLevel subLevel, RigidBodyHandle handle, double timeStep) {
+        if (!isComputerModule() || handle == null || !handle.isValid()) return;
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel serverLevel) || level.isClientSide) return;
+        if (!Double.isFinite(timeStep) || timeStep <= 0.0D || timeStep > 0.25D) return;
+
+        long now = level.getGameTime();
+        Vector3d ship = new Vector3d(subLevel.logicalPose().position());
+        if (!finite(ship)) return;
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        if (!system.isInitialized()) {
+            system.initializeIfAbsent(flightState.currentBodyId(), ship.x, ship.z, now);
+        }
+        if (system.isInitialized() && !solarSystemAnchored) {
+            solarSystemOffsetX = system.originX();
+            solarSystemOffsetZ = system.originZ();
+            solarSystemAnchored = true;
+        }
+        if (!system.isInitialized()) return;
+
+        Vector3d velocity = handle.getLinearVelocity(new Vector3d());
+        if (!finite(velocity)) return;
+        OrbitalMechanicsSimulation.Vector3 craftPosition =
+                new OrbitalMechanicsSimulation.Vector3(ship.x, ship.y, ship.z);
+        OrbitalMechanicsSimulation.Vector3 craftVelocity =
+                new OrbitalMechanicsSimulation.Vector3(velocity.x, velocity.y, velocity.z);
+        OrbitalMechanicsSimulation.Vector3 gravity =
+                OrbitalPhysicsSimulation.gravityAt(craftPosition, system, now);
+        if (flightState.phase() != OrbitalFlightSimulation.Phase.TRANSFER) {
+            gravity = gravity.add(OrbitalPhysicsSimulation.atmosphericDrag(
+                    flightState.currentBodyId(), craftPosition, craftVelocity, system, now));
+        }
+
+        Vector3d worldGravity = new Vector3d(DimensionPhysicsData.getGravity(level));
+        if (!finite(worldGravity)) worldGravity.set(0.0D, -OrbitalMechanicsSimulation.STANDARD_GRAVITY, 0.0D);
+        Vector3d worldCorrection = new Vector3d(gravity.x(), gravity.y(), gravity.z()).sub(worldGravity);
+        double mass = subLevel.getMassTracker().getMass();
+        if (!Double.isFinite(mass) || mass <= 0.0D) return;
+
+        worldCorrection.mul(mass * timeStep);
+        Quaterniond orientation = new Quaterniond(subLevel.logicalPose().orientation());
+        if (!Double.isFinite(orientation.x) || !Double.isFinite(orientation.y)
+                || !Double.isFinite(orientation.z) || !Double.isFinite(orientation.w)
+                || orientation.lengthSquared() < 1.0E-8D) return;
+        Vector3d localImpulse = orientation.normalize().transformInverse(worldCorrection, new Vector3d());
+        if (finite(localImpulse) && localImpulse.lengthSquared() > 1.0E-12D) {
+            handle.applyLinearImpulse(localImpulse);
+        }
+    }
+
     private void captureSolarSystemAnchor(ServerSubLevel subLevel) {
         if (!isComputerModule() || solarSystemAnchored
-                || flightState.phase() != OrbitalFlightSimulation.Phase.ASCENT) return;
+                || (flightState.phase() != OrbitalFlightSimulation.Phase.SURFACE
+                    && flightState.phase() != OrbitalFlightSimulation.Phase.ASCENT)) return;
         Level level = getLevel();
         if (level == null || level.isClientSide) return;
         if (!(level instanceof ServerLevel serverLevel)) return;
@@ -607,20 +661,36 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         }
 
         OrbitalFlightSimulation.State previous = flightState;
-        flightState = OrbitalFlightSimulation.tick(flightState, altitude, horizontalSpeed);
+        OrbitalMechanicsSimulation.OrbitElements orbit = null;
+        double referenceRadius = OrbitalPhysicsSimulation.referenceRadius(flightState.currentBodyId());
+        if (level instanceof ServerLevel serverLevel) {
+            SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+            RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
+            if (system.isInitialized() && handle != null && handle.isValid()) {
+                Vector3d ship = new Vector3d(subLevel.logicalPose().position());
+                Vector3d velocity = handle.getLinearVelocity(new Vector3d());
+                orbit = OrbitalPhysicsSimulation.calculateOrbit(
+                        flightState.currentBodyId(),
+                        new OrbitalMechanicsSimulation.Vector3(ship.x, ship.y, ship.z),
+                        new OrbitalMechanicsSimulation.Vector3(velocity.x, velocity.y, velocity.z),
+                        system, now);
+            }
+        }
+        flightState = OrbitalFlightSimulation.tick(
+                flightState, altitude, horizontalSpeed, orbit, referenceRadius);
         if (previous.phase() != flightState.phase()) {
             switch (flightState.phase()) {
                 case LOW_ORBIT -> {
                     transferMotionReady = false;
                     transferTargetBodyId = "";
                     engageOrbitalEngineSafe(level);
-                    teleportToOrbit(subLevel, flightState.currentBodyId(), now);
+                    generateBodyForOrbit(level, flightState.currentBodyId(), now);
                 }
                 case ARRIVAL_ORBIT -> {
                     transferMotionReady = false;
                     transferTargetBodyId = "";
                     engageOrbitalEngineSafe(level);
-                    teleportToOrbit(subLevel, flightState.currentBodyId(), now);
+                    generateBodyForOrbit(level, flightState.currentBodyId(), now);
                 }
                 case TRANSFER -> {
                     engineControlState = EngineControlSimulation.State.safe();
@@ -642,8 +712,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
         if (flightState.phase() == OrbitalFlightSimulation.Phase.LOW_ORBIT
                 || flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT) {
+            // No velocity snapping or position correction: gravity and inertia keep the orbit.
             transferStabilized = false;
-            tickOrbitalHold(subLevel, now);
         } else if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
             if (!transferStabilized) {
                 stabilizeCraft(subLevel);
@@ -661,6 +731,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             flightSyncTicks = 0;
             syncClient();
         }
+    }
+
+    private void generateBodyForOrbit(Level level, String bodyId, long gameTime) {
+        if (!(level instanceof ServerLevel serverLevel)) return;
+        CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
+        if (body == null || body.isStar()) return;
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        if (!system.isInitialized()) return;
+        CelestialSystem.Position centre = system.worldPosition(bodyId, gameTime);
+        PlanetSurfaceGenerator.generateOrbitBody(serverLevel, body,
+                (int) Math.round(centre.x()), (int) Math.round(centre.z()));
     }
 
     private void engageOrbitalEngineSafe(Level level) {
