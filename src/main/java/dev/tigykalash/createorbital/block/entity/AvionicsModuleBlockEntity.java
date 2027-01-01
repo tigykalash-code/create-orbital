@@ -75,6 +75,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double engineThrustDirectionLocalY;
     private double engineThrustDirectionLocalZ;
     private boolean transferBurnActive;
+    private boolean transferCaptureBurnPlanned;
     private double transferBurnProgress;
     private double transferBurnRequiredDeltaV;
     private double transferBurnDirectionX;
@@ -692,7 +693,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         engineControlState = EngineControlSimulation.State.safe();
         scanAndControlEngines(level, true);
         flightState = flightState.withTarget(flightState.targetBodyId(),
-                "Импульс разгона завершён. Двигатели SAFE; далее — свободный перелёт и захват цели.");
+                transferCaptureBurnPlanned
+                        ? "Тормозной импульс завершён. Двигатели SAFE; проверяется захват орбиты."
+                        : "Импульс разгона завершён. Двигатели SAFE; далее — свободный перелёт и захват цели.");
         syncClient();
     }
 
@@ -1251,6 +1254,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (action.accepted()) {
             transferStabilized = false;
             transferBurnActive = true;
+            transferCaptureBurnPlanned = false;
             transferBurnProgress = 0.0D;
             transferBurnRequiredDeltaV = Math.max(0.1D, transferPlan.departureDeltaV());
             OrbitalMechanicsSimulation.Vector3 burnDirection =
@@ -1288,33 +1292,65 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         Vector3d position = new Vector3d(subLevel.logicalPose().position());
         Vector3d velocity = handle.getLinearVelocity(new Vector3d());
         if (!finite(position) || !finite(velocity)) return;
-        OrbitalMechanicsSimulation.OrbitElements targetOrbit = OrbitalPhysicsSimulation.calculateOrbit(
-                target.id(),
-                new OrbitalMechanicsSimulation.Vector3(position.x, position.y, position.z),
-                new OrbitalMechanicsSimulation.Vector3(velocity.x, velocity.y, velocity.z),
-                system, gameTime);
+        CelestialSystem.Position targetCentre = OrbitalPhysicsSimulation.centre(
+                target.id(), system, gameTime);
+        OrbitalMechanicsSimulation.Vector3 relativePosition = new OrbitalMechanicsSimulation.Vector3(
+                position.x - targetCentre.x(), position.y - targetCentre.y(), position.z - targetCentre.z());
+        OrbitalMechanicsSimulation.Vector3 relativeVelocity = new OrbitalMechanicsSimulation.Vector3(
+                velocity.x, velocity.y, velocity.z);
+        double targetMu = OrbitalPhysicsSimulation.gravitationalParameter(target.id());
+        OrbitalMechanicsSimulation.OrbitElements targetOrbit =
+                OrbitalMechanicsSimulation.calculateOrbit(relativePosition, relativeVelocity, targetMu);
         double targetRadius = OrbitalPhysicsSimulation.referenceRadius(target.id());
-        if (!OrbitalMechanicsSimulation.isSafeOrbit(
+        if (OrbitalMechanicsSimulation.isSafeOrbit(
                 targetOrbit, targetRadius + 24.0D,
                 targetRadius + OrbitalFlightSimulation.ORBIT_ALTITUDE * 3.0D, 0.45D)) {
+            // A destination is reached only when the live ship trajectory is captured.
+            flightState = new OrbitalFlightSimulation.State(
+                    OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT,
+                    target.id(), target.id(), flightState.ascentStartAltitude(),
+                    flightState.transferTicksTotal(), 0, 0, 0,
+                    "Перехват успешен: корабль захвачен орбитой " + target.nameRu() + ".");
+            transferMotionReady = false;
+            transferTargetBodyId = "";
+            transferBurnActive = false;
+            transferCaptureBurnPlanned = false;
+            transferBurnAlignment = 0.0D;
+            engineControlState = EngineControlSimulation.State.safe();
+            scanAndControlEngines(serverLevel, true);
+            generateBodyForOrbit(serverLevel, target.id(), gameTime);
+            syncClient();
             return;
         }
 
-        // A destination is reached only when the measured ship trajectory is
-        // captured by the target body's gravity, not when the ETA counter expires.
-        flightState = new OrbitalFlightSimulation.State(
-                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT,
-                target.id(), target.id(), flightState.ascentStartAltitude(),
-                flightState.transferTicksTotal(), 0, 0, 0,
-                "Перехват успешен: корабль захвачен орбитой " + target.nameRu() + ".");
-        transferMotionReady = false;
-        transferTargetBodyId = "";
-        transferBurnActive = false;
-        transferBurnAlignment = 0.0D;
-        engineControlState = EngineControlSimulation.State.safe();
-        scanAndControlEngines(serverLevel, true);
-        generateBodyForOrbit(serverLevel, target.id(), gameTime);
-        syncClient();
+        // Enter the target's patched-conic sphere of influence before requesting
+        // a real retrograde/prograde circularization burn. The pilot must align,
+        // arm and apply the physical engine thrust; ETA never teleports the ship.
+        double distanceToTarget = relativePosition.length();
+        double sphereOfInfluence = OrbitalPhysicsSimulation.sphereOfInfluenceRadius(
+                target.id(), system, gameTime);
+        if (!transferBurnActive && !transferCaptureBurnPlanned
+                && sphereOfInfluence > 0.0D && distanceToTarget <= sphereOfInfluence) {
+            OrbitalMechanicsSimulation.CircularizationBurn capture =
+                    OrbitalMechanicsSimulation.circularizationBurn(
+                            relativePosition, relativeVelocity, targetMu);
+            if (capture.isValid() && capture.deltaV() > 0.05D
+                    && capture.direction().length() > 0.5D) {
+                transferCaptureBurnPlanned = true;
+                transferBurnActive = true;
+                transferBurnProgress = 0.0D;
+                transferBurnRequiredDeltaV = capture.deltaV();
+                transferBurnDirectionX = capture.direction().x();
+                transferBurnDirectionY = capture.direction().y();
+                transferBurnDirectionZ = capture.direction().z();
+                transferBurnAlignment = 0.0D;
+                flightState = flightState.withTarget(flightState.targetBodyId(),
+                        String.format(Locale.ROOT,
+                                "Сфера влияния %s достигнута. Требуется тормозной импульс Δv %.1f: наведи тягу, включи ARM.",
+                                target.nameRu(), capture.deltaV()));
+                syncClient();
+            }
+        }
     }
 
     public String beginFlightLanding() {
@@ -1327,7 +1363,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     public String abortFlight() {
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.abort(flightState);
-        if (action.accepted()) transferBurnActive = false;
+        if (action.accepted()) {
+            transferBurnActive = false;
+            transferCaptureBurnPlanned = false;
+        }
         flightState = action.state();
         if (flightState.phase() != OrbitalFlightSimulation.Phase.DESCENT) {
             descentTargetReady = false;
@@ -1624,9 +1663,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
             if (transferBurnActive) {
                 if (!engineControlState.armed() || activeEngineCount == 0) window = "BURN PAUSED";
-                else window = transferBurnAlignment >= 0.75D ? "BURN ALIGNED" : "ALIGN VECTOR";
+                else if (transferCaptureBurnPlanned) {
+                    window = transferBurnAlignment >= 0.75D ? "CAPTURE ALIGNED" : "ALIGN CAPTURE";
+                } else {
+                    window = transferBurnAlignment >= 0.75D ? "BURN ALIGNED" : "ALIGN VECTOR";
+                }
                 impulse = String.format(Locale.ROOT, "DV %.1f/%.1f",
                         transferBurnProgress, transferBurnRequiredDeltaV);
+            } else if (transferCaptureBurnPlanned) {
+                window = "CAPTURE CHECK";
+                impulse = "BRAKE DONE";
             } else {
                 window = "COAST / ARRIVAL";
                 impulse = "DEPARTURE DONE";
@@ -1825,6 +1871,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("EngineThrustDirectionLocalY", engineThrustDirectionLocalY);
         tag.putDouble("EngineThrustDirectionLocalZ", engineThrustDirectionLocalZ);
         tag.putBoolean("TransferBurnActive", transferBurnActive);
+        tag.putBoolean("TransferCaptureBurnPlanned", transferCaptureBurnPlanned);
         tag.putDouble("TransferBurnProgress", transferBurnProgress);
         tag.putDouble("TransferBurnRequiredDeltaV", transferBurnRequiredDeltaV);
         tag.putDouble("TransferBurnDirectionX", transferBurnDirectionX);
@@ -1940,6 +1987,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         engineThrustDirectionLocalY = tag.getDouble("EngineThrustDirectionLocalY");
         engineThrustDirectionLocalZ = tag.getDouble("EngineThrustDirectionLocalZ");
         transferBurnActive = tag.getBoolean("TransferBurnActive");
+        transferCaptureBurnPlanned = tag.getBoolean("TransferCaptureBurnPlanned");
         transferBurnProgress = Math.max(0.0D, tag.getDouble("TransferBurnProgress"));
         transferBurnRequiredDeltaV = Math.max(0.0D, tag.getDouble("TransferBurnRequiredDeltaV"));
         transferBurnDirectionX = tag.getDouble("TransferBurnDirectionX");

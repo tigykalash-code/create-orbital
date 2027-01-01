@@ -31,6 +31,23 @@ public final class OrbitalPhysicsSimulation {
         return new CelestialSystem.Position(saved.x(), centreY, saved.z());
     }
 
+    public static double sphereOfInfluenceRadius(
+            String bodyId, SolarSystemSavedData system, long gameTime) {
+        Body body = CelestialSystem.findBody(bodyId).orElse(null);
+        if (body == null || body.isStar() || body.parentId() == null
+                || system == null || !system.isInitialized()) return 0.0D;
+        Body parent = CelestialSystem.findBody(body.parentId()).orElse(null);
+        if (parent == null) return 0.0D;
+        CelestialSystem.Position bodyCentre = centre(body.id(), system, gameTime);
+        CelestialSystem.Position parentCentre = centre(parent.id(), system, gameTime);
+        double orbitalRadius = bodyCentre.distance(parentCentre);
+        double minimum = referenceRadius(body.id()) * 12.0D;
+        double maximum = Math.max(minimum, orbitalRadius * 0.45D);
+        return OrbitalMechanicsSimulation.sphereOfInfluenceRadius(
+                orbitalRadius, gravitationalParameter(body.id()),
+                gravitationalParameter(parent.id()), minimum, maximum);
+    }
+
     /** Sum the central gravity fields of every body in the saved system snapshot. */
     public static OrbitalMechanicsSimulation.Vector3 gravityAt(
             OrbitalMechanicsSimulation.Vector3 craftPosition,

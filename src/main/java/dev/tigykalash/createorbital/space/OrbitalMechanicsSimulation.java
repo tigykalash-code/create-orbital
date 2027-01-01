@@ -197,6 +197,66 @@ public final class OrbitalMechanicsSimulation {
         return Double.isFinite(deltaV) && deltaV > 0.0D ? deltaV : 0.0D;
     }
 
+    public record CircularizationBurn(Vector3 direction, double deltaV) {
+        public boolean isValid() {
+            return direction != null && direction.isFinite()
+                    && Double.isFinite(deltaV) && deltaV >= 0.0D;
+        }
+    }
+
+    public static CircularizationBurn circularizationBurn(
+            Vector3 relativePosition, Vector3 relativeVelocity, double mu) {
+        if (relativePosition == null || relativeVelocity == null
+                || !relativePosition.isFinite() || !relativeVelocity.isFinite()
+                || !Double.isFinite(mu) || mu <= 0.0D) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        double radius = relativePosition.length();
+        if (!Double.isFinite(radius) || radius < EPSILON) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        Vector3 radial = relativePosition.multiply(1.0D / radius);
+        Vector3 angularMomentum = relativePosition.cross(relativeVelocity);
+        Vector3 tangent;
+        if (angularMomentum.lengthSquared() > EPSILON) {
+            tangent = angularMomentum.normalized().cross(radial).normalized();
+        } else {
+            Vector3 reference = Math.abs(radial.y()) < 0.9D
+                    ? new Vector3(0.0D, 1.0D, 0.0D)
+                    : new Vector3(1.0D, 0.0D, 0.0D);
+            tangent = reference.cross(radial).normalized();
+            if (tangent.dot(relativeVelocity) < 0.0D) tangent = tangent.multiply(-1.0D);
+        }
+        double circularSpeed = circularOrbitSpeed(mu, radius);
+        if (!Double.isFinite(circularSpeed) || circularSpeed <= 0.0D || tangent.lengthSquared() < EPSILON) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        Vector3 desiredVelocity = tangent.multiply(circularSpeed);
+        Vector3 deltaVelocity = desiredVelocity.subtract(relativeVelocity);
+        double deltaV = deltaVelocity.length();
+        if (!Double.isFinite(deltaV)) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        return new CircularizationBurn(
+                deltaV > EPSILON ? deltaVelocity.multiply(1.0D / deltaV)
+                        : new Vector3(0.0D, 0.0D, 0.0D),
+                deltaV);
+    }
+
+    /** Patched-conic sphere-of-influence estimate with game-scale safety bounds. */
+    public static double sphereOfInfluenceRadius(
+            double orbitalRadius, double bodyMu, double parentMu,
+            double minimumRadius, double maximumRadius) {
+        if (!Double.isFinite(orbitalRadius) || !Double.isFinite(bodyMu)
+                || !Double.isFinite(parentMu) || !Double.isFinite(minimumRadius)
+                || !Double.isFinite(maximumRadius) || orbitalRadius <= 0.0D
+                || bodyMu <= 0.0D || parentMu <= 0.0D
+                || minimumRadius <= 0.0D || maximumRadius < minimumRadius) return 0.0D;
+        double candidate = orbitalRadius * Math.pow(bodyMu / parentMu, 0.4D);
+        return Double.isFinite(candidate)
+                ? Math.max(minimumRadius, Math.min(maximumRadius, candidate)) : minimumRadius;
+    }
+
     public static double circularOrbitSpeed(double mu, double radius) {
         if (!Double.isFinite(mu) || !Double.isFinite(radius) || mu <= 0.0D || radius <= 0.0D) return 0.0D;
         return Math.sqrt(mu / radius);

@@ -83,12 +83,43 @@ class OrbitalMechanicsSimulationTest {
     void burnDeltaVUsesActualThrustMassTimeAndAlignment() {
         assertEquals(5.0D,
                 OrbitalMechanicsSimulation.projectedDeltaV(100.0D, 10.0D, 0.5D, 1.0D), 1.0E-9D);
-        assertEquals(2.5D,
-                OrbitalMechanicsSimulation.projectedDeltaV(100.0D, 10.0D, 0.5D, 0.5D), 1.0E-9D);
+        assertEquals(4.0D,
+                OrbitalMechanicsSimulation.projectedDeltaV(100.0D, 10.0D, 0.5D, 0.8D), 1.0E-9D);
         assertEquals(0.0D,
                 OrbitalMechanicsSimulation.projectedDeltaV(100.0D, 10.0D, 0.5D, 0.74D), 1.0E-9D);
         assertEquals(0.0D,
                 OrbitalMechanicsSimulation.projectedDeltaV(Double.NaN, 10.0D, 0.5D, 1.0D), 1.0E-9D);
+    }
+
+    @Test
+    void circularizationBurnCalculatesTheRequiredVelocityCorrection() {
+        var burn = OrbitalMechanicsSimulation.circularizationBurn(
+                new OrbitalMechanicsSimulation.Vector3(200, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 10), 40_000);
+        assertTrue(burn.isValid());
+        assertEquals(1.0D, burn.direction().length(), 1.0E-9D);
+        assertEquals(Math.sqrt(200.0D) - 10.0D, burn.deltaV(), 1.0E-9D);
+        assertTrue(burn.direction().z() > 0.99D);
+    }
+
+    @Test
+    void circularizationBurnIsZeroForAnAlreadyCircularOrbit() {
+        double mu = 40_000.0D;
+        double speed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, 200.0D);
+        var burn = OrbitalMechanicsSimulation.circularizationBurn(
+                new OrbitalMechanicsSimulation.Vector3(200, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, speed), mu);
+        assertTrue(burn.isValid());
+        assertEquals(0.0D, burn.deltaV(), 1.0E-9D);
+    }
+
+    @Test
+    void sphereOfInfluenceUsesPatchedConicRadiusAndSafetyBounds() {
+        double radius = OrbitalMechanicsSimulation.sphereOfInfluenceRadius(
+                5_000, 500, 50_000, 100, 2_000);
+        assertTrue(radius > 100 && radius < 2_000);
+        assertEquals(100.0D, OrbitalMechanicsSimulation.sphereOfInfluenceRadius(
+                5_000, 1, 1_000_000, 100, 2_000), 1.0E-9D);
     }
 
     @Test
