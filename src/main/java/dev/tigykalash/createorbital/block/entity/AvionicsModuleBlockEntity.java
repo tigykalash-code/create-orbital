@@ -12,6 +12,7 @@ import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
 import dev.tigykalash.createorbital.space.OrbitalMotionSimulation;
+import dev.tigykalash.createorbital.space.OrbitalNavigationSimulation;
 import dev.tigykalash.createorbital.space.PlanetSurfaceGenerator;
 import dev.tigykalash.createorbital.space.PowerStorageSimulation;
 import dev.tigykalash.createorbital.space.SolarSystemSavedData;
@@ -282,13 +283,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     }
                     displayPage = 8;
                     syncClient();
-                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/12)"), true);
+                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/13)"), true);
                 }
             } else {
-                displayPage = (displayPage + 1) % 12;
+                displayPage = (displayPage + 1) % 13;
                 syncClient();
                 player.displayClientMessage(Component.literal(
-                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/12)"), true);
+                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/13)"), true);
             }
             return;
         }
@@ -1061,12 +1062,34 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             CelestialSystem.Position to = CelestialSystem.positionAt(flightState.targetBodyId(), now);
             physicalRouteDistance = from.distance(to);
         }
+        OrbitalNavigationSimulation.TransferPlan transferPlan =
+                OrbitalNavigationSimulation.planTransfer(
+                        flightState.currentBodyId(), flightState.targetBodyId(), now);
+        if (!transferPlan.valid()) {
+            return transferPlan.message();
+        }
+        if (!transferPlan.windowOpen()) {
+            return transferPlan.message() + " Следующее окно через "
+                    + formatPlanDuration(transferPlan.waitTicks()) + ".";
+        }
+
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginTransfer(
                 flightState, now, physicalRouteDistance,
                 telemetryLinked, engineControlWasLinked,
                 engineControlState.armed(), engineControlState.throttle(), engineCount,
                 engineFuelAmountMb, engineFuelCapacityMb);
-        flightState = action.state();
+        if (action.accepted()) {
+            int plannedTicks = (int) Math.max(1L, Math.min(Integer.MAX_VALUE,
+                    transferPlan.flightTicks()));
+            flightState = new OrbitalFlightSimulation.State(
+                    OrbitalFlightSimulation.Phase.TRANSFER,
+                    action.state().currentBodyId(), action.state().targetBodyId(),
+                    action.state().ascentStartAltitude(), plannedTicks, plannedTicks,
+                    0, 0, "Окно Хомана открыто. Расчётное время перелёта: "
+                            + formatPlanDuration(plannedTicks) + ".");
+        } else {
+            flightState = action.state();
+        }
         if (action.accepted()) landingActionSelected = false;
         if (action.accepted() && level instanceof ServerLevel serverLevel) {
             transferStabilized = false;
@@ -1338,6 +1361,55 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         };
     }
 
+    private static String formatPlanDuration(long ticks) {
+        long seconds = Math.max(0L, (ticks + 19L) / 20L);
+        if (seconds < 60L) return seconds + "s";
+        long minutes = (seconds + 59L) / 60L;
+        if (minutes < 60L) return minutes + "m";
+        long hours = minutes / 60L;
+        long remainingMinutes = minutes % 60L;
+        if (hours < 24L) return hours + "h" + (remainingMinutes > 0 ? remainingMinutes + "m" : "");
+        long days = hours / 24L;
+        return days + "d" + (hours % 24L) + "h";
+    }
+
+    public String[] getTransferPlanRows(long gameTime) {
+        String target = CelestialSystem.findBody(flightState.targetBodyId())
+                .map(CelestialSystem.Body::nameRu).orElse(flightState.targetBodyId());
+        OrbitalNavigationSimulation.TransferPlan plan = OrbitalNavigationSimulation.planTransfer(
+                flightState.currentBodyId(), flightState.targetBodyId(), gameTime);
+        if (!plan.valid()) {
+            return new String[]{
+                    "-- TRANSFER PLAN --",
+                    "TARGET " + target.toUpperCase(Locale.ROOT),
+                    "PLAN UNAVAILABLE",
+                    plan.message(),
+                    "SELECT ANOTHER BODY",
+                    "ORBIT DATA REQUIRED",
+                    "",
+                    "R-CLICK: PAGE"
+            };
+        }
+        String window = plan.windowOpen() ? "WINDOW OPEN"
+                : "WAIT " + formatPlanDuration(plan.waitTicks());
+        String phase = String.format(Locale.ROOT, "PHASE %03.0f>%03.0f",
+                plan.currentPhaseDegrees(), plan.requiredPhaseDegrees());
+        String deltaV = String.format(Locale.ROOT, "DV %.2f OUT %.2f",
+                plan.totalDeltaV(), plan.departureDeltaV());
+        String arrival = String.format(Locale.ROOT, "ARRIVE DV %.2f", plan.arrivalDeltaV());
+        String mode = plan.localRoute() ? "LOCAL RENDEZVOUS" : "HOHMANN TRANSFER";
+        return new String[]{
+                "-- TRANSFER PLAN --",
+                "TARGET " + target.toUpperCase(Locale.ROOT),
+                mode,
+                window,
+                "TOF " + formatPlanDuration(plan.flightTicks()),
+                phase,
+                deltaV,
+                arrival
+        };
+    }
+
     public String[] getEnvironmentRows() {
         boolean deepSpace = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER;
         CelestialEnvironmentSimulation.Conditions conditions = deepSpace
@@ -1385,6 +1457,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (displayPage == 9) return computer.getSatelliteRows();
         if (displayPage == 10) return CelestialSystem.orbitProfileRows(computer.flightState.targetBodyId());
         if (displayPage == 11) return computer.getScienceRows();
+        if (displayPage == 12) return computer.getTransferPlanRows(gameTime);
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -1477,6 +1550,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 9 -> "SATELLITES";
             case 10 -> "ORBIT PROFILE";
             case 11 -> "SCIENCE";
+            case 12 -> "TRANSFER PLAN";
             default -> "NAV / FLIGHT";
         };
     }
@@ -1580,7 +1654,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 12);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 13);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")

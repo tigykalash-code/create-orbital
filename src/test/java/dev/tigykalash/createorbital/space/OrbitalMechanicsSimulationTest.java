@@ -50,7 +50,7 @@ class OrbitalMechanicsSimulationTest {
         double mu = 40_000.0D;
         var elements = OrbitalMechanicsSimulation.calculateOrbit(
                 new OrbitalMechanicsSimulation.Vector3(100, 0, 0),
-                new OrbitalMechanicsSimulation.Vector3(0, 0, 20), mu);
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 25), mu);
         assertTrue(elements.bound());
         assertTrue(elements.eccentricity() > 0.0D);
         assertTrue(elements.periapsis() < elements.apoapsis());
