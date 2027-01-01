@@ -1,6 +1,5 @@
 package dev.tigykalash.createorbital.space;
 
-import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,8 +16,8 @@ class CelestialSystemTest {
     @Test
     void oneFullGameOrbitReturnsPlanetToItsStartingPosition() {
         CelestialSystem.Body terra = CelestialSystem.findBody("terra").orElseThrow();
-        Vector3d start = CelestialSystem.positionAt("terra", 0L);
-        Vector3d afterPeriod = CelestialSystem.positionAt("terra", terra.orbitalPeriodTicks());
+        CelestialSystem.Position start = CelestialSystem.positionAt("terra", 0L);
+        CelestialSystem.Position afterPeriod = CelestialSystem.positionAt("terra", terra.orbitalPeriodTicks());
 
         assertTrue(start.distance(afterPeriod) < 1.0E-6D,
                 "A full period should return the planet to its initial orbital position");
@@ -26,11 +25,11 @@ class CelestialSystemTest {
 
     @Test
     void moonsOrbitTheirParentInsteadOfSolDirectly() {
-        Vector3d terra = CelestialSystem.positionAt("terra", 50_000L);
-        Vector3d luna = CelestialSystem.positionAt("luna", 50_000L);
+        CelestialSystem.Position terra = CelestialSystem.positionAt("terra", 50_000L);
+        CelestialSystem.Position luna = CelestialSystem.positionAt("luna", 50_000L);
 
         assertTrue(terra.distance(luna) > 1.0D);
-        assertNotEquals(terra.x, luna.x, 1.0E-6D);
+        assertNotEquals(terra.x(), luna.x(), 1.0E-6D);
     }
 
     @Test
