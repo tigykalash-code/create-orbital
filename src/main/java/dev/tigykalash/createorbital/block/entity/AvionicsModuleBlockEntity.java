@@ -8,6 +8,7 @@ import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.PowerStorageSimulation;
+import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -45,6 +46,18 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private boolean externalPowerAvailable = true;
     private PowerStorageSimulation.State powerState = PowerStorageSimulation.State.initial();
     private int lastPowerDisplayPercent = 100;
+    private BlockPos linkedEngineControlPos;
+    private boolean enginesArmed;
+    private float targetThrottle;
+    private int engineScanTicks;
+    private long lastEngineScanGameTime = Long.MIN_VALUE;
+    private int engineCount;
+    private int activeEngineCount;
+    private double currentEngineThrust;
+    private double maximumEngineThrust;
+    private int engineFuelAmountMb;
+    private int engineFuelCapacityMb;
+    private boolean engineControlWasLinked;
     private LifeSupportSimulation.State lifeSupportState = LifeSupportSimulation.State.initial();
     private int lastLifeSupportOxygen = 100;
     private int lastLifeSupportPressure = 100;
@@ -67,6 +80,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean isControlModule() { return getBlockState().is(OrbitalBlocks.FLIGHT_CONTROL_PANEL.get()); }
     public boolean isLifeSupportModule() { return getBlockState().is(OrbitalBlocks.LIFE_SUPPORT_UNIT.get()); }
     public boolean isPowerModule() { return getBlockState().is(OrbitalBlocks.POWER_CELL.get()); }
+    public boolean isEngineControlModule() { return getBlockState().is(OrbitalBlocks.ENGINE_CONTROL.get()); }
     public boolean isPowered() {
         return isPowerModule() ? powered && !powerState.isDepleted()
                 : powered && (linkedPowerUnitPos == null || externalPowerAvailable);
@@ -85,6 +99,50 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 "POWER STATUS",
                 "RCLICK: OUTPUT"
         };
+    }
+
+    public String[] getEngineControlRows() {
+        AvionicsModuleBlockEntity computer = getLinkedComputer();
+        if (computer == null) {
+            return new String[]{"ENGINE CONTROL", "NO COMPUTER", "LINK SEARCH...", "", "", "", "", "SHIFT: ARM"};
+        }
+        return computer.getEngineStatusRows();
+    }
+
+    private String[] getEngineStatusRows() {
+        return new String[]{
+                "-- ENGINE CONTROL --",
+                "MASTER " + (enginesArmed ? "ARMED" : "SAFE"),
+                String.format(Locale.ROOT, "THROTTLE %3.0f%%", targetThrottle * 100.0F),
+                "ENGINES " + engineCount + " / " + activeEngineCount,
+                String.format(Locale.ROOT, "THRUST %.0f/%.0f", currentEngineThrust, maximumEngineThrust),
+                String.format(Locale.ROOT, "FUEL %d/%dmB", engineFuelAmountMb, engineFuelCapacityMb),
+                engineControlPosLabel(),
+                "R: THROTTLE SHIFT: ARM"
+        };
+    }
+
+    private String engineControlPosLabel() {
+        return engineControlWasLinked ? "CONTROL LINK OK" : "CONTROL LINK OFF";
+    }
+
+    private void cycleEngineThrottle() {
+        targetThrottle += 0.25F;
+        if (targetThrottle > 1.0001F) targetThrottle = 0.0F;
+        updateEngineControlState();
+    }
+
+    private void toggleEngineMaster() {
+        enginesArmed = !enginesArmed;
+        updateEngineControlState();
+    }
+
+    private void updateEngineControlState() {
+        Level level = getLevel();
+        if (level != null && !level.isClientSide && isComputerModule()) {
+            scanAndControlEngines(level, true);
+        }
+        syncClient();
     }
 
     private boolean drawPower(double amount) {
@@ -164,6 +222,22 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/6)"), true);
             return;
         }
+        if (isEngineControlModule()) {
+            AvionicsModuleBlockEntity computer = getLinkedComputer();
+            if (computer == null || !computer.isPowered()) {
+                player.displayClientMessage(Component.literal("Бортовой компьютер не найден или обесточен."), true);
+            } else if (player.isShiftKeyDown()) {
+                computer.toggleEngineMaster();
+                player.displayClientMessage(Component.literal(
+                        computer.enginesArmed ? "Двигатели поставлены на боевой режим." : "Двигатели заблокированы."), true);
+            } else {
+                computer.cycleEngineThrottle();
+                player.displayClientMessage(Component.literal(
+                        String.format(Locale.ROOT, "Заданный газ: %.0f%%", computer.targetThrottle * 100.0F)), true);
+            }
+            syncClient();
+            return;
+        }
         if (isLifeSupportModule()) {
             if (player.isShiftKeyDown()) {
                 powered = !powered;
@@ -212,6 +286,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         lastTick = now;
         if (!isPowerModule()) tickPowerConsumer();
         if (isLifeSupportModule()) tickLifeSupport();
+        if (isComputerModule()) tickEngineSystems();
         if (++scanTicks < SCAN_INTERVAL) return;
         scanTicks = 0;
 
@@ -225,6 +300,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             linkedCapsulePos = null;
             linkedLifeSupportPos = null;
             linkedPowerUnitPos = null;
+            linkedEngineControlPos = null;
             networkPowered = powered && !powerState.isDepleted();
         } else if (isComputerModule()) {
             linkedComputerPos = null;
@@ -236,6 +312,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             linkedPowerUnitPos = findNearest(worldPosition, RANGE, 5,
                     be -> be instanceof AvionicsModuleBlockEntity module
                             && module != this && module.isPowerModule());
+            linkedEngineControlPos = findNearest(worldPosition, RANGE, 5,
+                    be -> be instanceof AvionicsModuleBlockEntity module
+                            && module != this && module.isEngineControlModule());
             externalPowerAvailable = true;
             networkPowered = isPowered();
         } else {
@@ -249,6 +328,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             linkedCapsulePos = computer == null ? null : computer.getLinkedCapsulePos();
             linkedLifeSupportPos = computer == null ? null : computer.getLinkedLifeSupportPos();
             linkedPowerUnitPos = computer == null ? null : computer.getLinkedPowerUnitPos();
+            linkedEngineControlPos = computer == null ? null : computer.getLinkedEngineControlPos();
             externalPowerAvailable = computer == null || computer.isPowered();
         }
         if (!samePos(oldComputer, linkedComputerPos) || !samePos(oldCapsule, linkedCapsulePos)
@@ -273,6 +353,79 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             externalPowerAvailable = source != null && source.drawPower(demand);
         }
         if (previousAvailability != externalPowerAvailable) syncClient();
+    }
+
+    private void tickEngineSystems() {
+        Level level = getLevel();
+        if (level == null || level.isClientSide) return;
+        long now = level.getGameTime();
+        if (now == lastEngineScanGameTime) return;
+        lastEngineScanGameTime = now;
+        if (++engineScanTicks < 40) return;
+        engineScanTicks = 0;
+        scanAndControlEngines(level, false);
+    }
+
+    private void scanAndControlEngines(Level level, boolean forceSync) {
+        boolean controlLinked = linkedEngineControlPos != null
+                && level.getBlockEntity(linkedEngineControlPos) instanceof AvionicsModuleBlockEntity panel
+                && panel.isEngineControlModule();
+        boolean previousLink = engineControlWasLinked;
+        int previousCount = engineCount;
+        int previousActive = activeEngineCount;
+        int previousFuel = engineFuelAmountMb;
+        int previousFuelCapacity = engineFuelCapacityMb;
+        double previousThrust = currentEngineThrust;
+        double previousMaximum = maximumEngineThrust;
+
+        int engines = 0;
+        int active = 0;
+        int fuel = 0;
+        int fuelCapacity = 0;
+        double thrust = 0.0D;
+        double maxThrust = 0.0D;
+        for (int dx = -24; dx <= 24; dx++) {
+            for (int dy = -8; dy <= 8; dy++) {
+                for (int dz = -24; dz <= 24; dz++) {
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 32) continue;
+                    BlockPos candidate = worldPosition.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(candidate)) continue;
+                    if (!(level.getBlockEntity(candidate) instanceof AbstractThrusterBlockEntity thruster)
+                            || !thruster.isController()) continue;
+                    engines++;
+                    if (thruster.isActive()) active++;
+                    thrust += Math.max(0.0D, thruster.getCurrentThrust());
+                    maxThrust += Math.max(0.0D, thruster.getMaxThrustPn());
+                    fuel += Math.max(0, thruster.getFuelAmountMb());
+                    fuelCapacity += Math.max(0, thruster.getFuelCapacityMb());
+
+                    // The engine-control unit deliberately takes ownership of
+                    // Propulsion's digital input. Without that panel, manual
+                    // redstone/peripheral behaviour is left untouched.
+                    if (controlLinked) {
+                        thruster.setControlMode(AbstractThrusterBlockEntity.ControlMode.PERIPHERAL);
+                        thruster.setDigitalInput(enginesArmed && isPowered() ? targetThrottle : 0.0F);
+                    } else if (previousLink) {
+                        thruster.setControlMode(AbstractThrusterBlockEntity.ControlMode.NORMAL);
+                    }
+                }
+            }
+        }
+
+        engineControlWasLinked = controlLinked;
+        engineCount = engines;
+        activeEngineCount = active;
+        currentEngineThrust = thrust;
+        maximumEngineThrust = maxThrust;
+        engineFuelAmountMb = fuel;
+        engineFuelCapacityMb = fuelCapacity;
+
+        if (forceSync || previousLink != engineControlWasLinked || previousCount != engines
+                || previousActive != active || previousFuel != fuel || previousFuelCapacity != fuelCapacity
+                || Math.abs(previousThrust - thrust) > 0.01D
+                || Math.abs(previousMaximum - maxThrust) > 0.01D) {
+            syncClient();
+        }
     }
 
     private void tickLifeSupport() {
@@ -424,6 +577,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private BlockPos getLinkedCapsulePos() { return linkedCapsulePos; }
     private BlockPos getLinkedLifeSupportPos() { return linkedLifeSupportPos; }
     private BlockPos getLinkedPowerUnitPos() { return linkedPowerUnitPos; }
+    private BlockPos getLinkedEngineControlPos() { return linkedEngineControlPos; }
 
     private AvionicsModuleBlockEntity findLinkedPowerModule() {
         Level level = getLevel();
@@ -621,6 +775,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putBoolean("NetworkPowered", networkPowered);
         tag.putBoolean("ExternalPowerAvailable", externalPowerAvailable);
         if (linkedComputerPos != null) tag.putLong("LinkedComputerPos", linkedComputerPos.asLong());
+        if (linkedEngineControlPos != null) tag.putLong("LinkedEngineControlPos", linkedEngineControlPos.asLong());
+        tag.putBoolean("EnginesArmed", enginesArmed);
+        tag.putFloat("TargetThrottle", targetThrottle);
+        tag.putInt("EngineCount", engineCount);
+        tag.putInt("ActiveEngineCount", activeEngineCount);
+        tag.putDouble("CurrentEngineThrust", currentEngineThrust);
+        tag.putDouble("MaximumEngineThrust", maximumEngineThrust);
+        tag.putInt("EngineFuelAmountMb", engineFuelAmountMb);
+        tag.putInt("EngineFuelCapacityMb", engineFuelCapacityMb);
+        tag.putBoolean("EngineControlWasLinked", engineControlWasLinked);
         if (linkedPowerUnitPos != null) tag.putLong("LinkedPowerUnitPos", linkedPowerUnitPos.asLong());
         tag.putDouble("PowerCellCharge", powerState.charge());
         tag.putBoolean("PowerCellOutput", powerState.outputEnabled());
@@ -655,6 +819,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")
                 ? BlockPos.of(tag.getLong("LinkedPowerUnitPos")) : null;
+        linkedEngineControlPos = tag.contains("LinkedEngineControlPos")
+                ? BlockPos.of(tag.getLong("LinkedEngineControlPos")) : null;
         linkedCapsulePos = tag.contains("LinkedCapsulePos")
                 ? BlockPos.of(tag.getLong("LinkedCapsulePos")) : null;
         linkedLifeSupportPos = tag.contains("LinkedLifeSupportPos")
@@ -662,6 +828,18 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         networkPowered = tag.getBoolean("NetworkPowered");
         externalPowerAvailable = !tag.contains("ExternalPowerAvailable")
                 || tag.getBoolean("ExternalPowerAvailable");
+        enginesArmed = tag.getBoolean("EnginesArmed");
+        targetThrottle = Math.max(0.0F, Math.min(1.0F,
+                tag.contains("TargetThrottle") ? tag.getFloat("TargetThrottle") : 0.0F));
+        engineCount = Math.max(0, tag.getInt("EngineCount"));
+        activeEngineCount = Math.max(0, tag.getInt("ActiveEngineCount"));
+        currentEngineThrust = Math.max(0.0D, tag.getDouble("CurrentEngineThrust"));
+        maximumEngineThrust = Math.max(0.0D, tag.getDouble("MaximumEngineThrust"));
+        engineFuelAmountMb = Math.max(0, tag.getInt("EngineFuelAmountMb"));
+        engineFuelCapacityMb = Math.max(0, tag.getInt("EngineFuelCapacityMb"));
+        engineControlWasLinked = tag.getBoolean("EngineControlWasLinked");
+        engineScanTicks = 0;
+        lastEngineScanGameTime = Long.MIN_VALUE;
         powerState = new PowerStorageSimulation.State(
                 tag.contains("PowerCellCharge") ? tag.getDouble("PowerCellCharge")
                         : PowerStorageSimulation.CAPACITY,
