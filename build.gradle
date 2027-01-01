@@ -168,12 +168,50 @@ tasks.register('extractCommandCapsuleAssets', Copy) {
     into capsuleAssetOutput
 }
 
+/*
+ * The compressed Blockbench bundle already contains en_us/ru_ru language
+ * files. Merge Orbital's independently registered block names into those
+ * generated files so Gradle never sees duplicate locale resources.
+ */
+tasks.register('mergeOrbitalTranslations') {
+    dependsOn tasks.named('extractCommandCapsuleAssets')
+    doLast {
+        File languageDirectory = new File(capsuleAssetOutput.get().asFile, 'assets/create_orbital/lang')
+        languageDirectory.mkdirs()
+        def overlays = [
+                'en_us': [
+                        'block.create_orbital.flight_computer': 'Flight Computer',
+                        'block.create_orbital.mfd_display': 'Multifunction Display',
+                        'block.create_orbital.flight_control_panel': 'Flight Control Panel'
+                ],
+                'ru_ru': [
+                        'block.create_orbital.flight_computer': 'Бортовой компьютер',
+                        'block.create_orbital.mfd_display': 'Многофункциональный дисплей',
+                        'block.create_orbital.flight_control_panel': 'Панель управления полётом'
+                ]
+        ]
+        overlays.each { locale, additions ->
+            File languageFile = new File(languageDirectory, locale + '.json')
+            Map translations = [:]
+            if (languageFile.isFile()) {
+                def parsed = new groovy.json.JsonSlurper().parse(languageFile)
+                if (parsed instanceof Map) translations.putAll(parsed)
+            }
+            translations.putAll(additions)
+            languageFile.text = groovy.json.JsonOutput.prettyPrint(
+                    groovy.json.JsonOutput.toJson(translations))
+        }
+    }
+}
+
 sourceSets.main.resources.srcDir(capsuleAssetOutput)
 tasks.named('processResources').configure {
     dependsOn tasks.named('extractCommandCapsuleAssets')
+    dependsOn tasks.named('mergeOrbitalTranslations')
 }
 tasks.named('sourcesJar').configure {
     dependsOn tasks.named('extractCommandCapsuleAssets')
+    dependsOn tasks.named('mergeOrbitalTranslations')
 }
 
 // The 3x3x3 Blockbench mesh is stored compressed in Git. At build time, unpack
