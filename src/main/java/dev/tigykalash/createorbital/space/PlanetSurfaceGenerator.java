@@ -14,12 +14,75 @@ import net.minecraft.world.level.levelgen.Heightmap;
  */
 public final class PlanetSurfaceGenerator {
     public static final int PLANET_CENTER_Y = 96;
+    public static final int SUN_VISUAL_RADIUS = 18;
 
     private PlanetSurfaceGenerator() {
     }
 
     public static int visualRadius(Body body) {
         return PlanetVisualScale.radiusFor(body.id(), body.physicalRadius());
+    }
+
+
+    /** Creates the non-landable star at the saved solar-system origin. */
+    public static void generateSun(ServerLevel level, int centerX, int centerZ) {
+        BlockPos center = new BlockPos(centerX, PLANET_CENTER_Y, centerZ);
+        if (level.getBlockState(center).is(Blocks.LODESTONE)) return;
+
+        int radius = SUN_VISUAL_RADIUS;
+        int radiusSquared = radius * radius;
+        for (int dy = -radius; dy <= radius; dy++) {
+            int y = PLANET_CENTER_Y + dy;
+            if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) continue;
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    int distanceSquared = dx * dx + dy * dy + dz * dz;
+                    if (distanceSquared > radiusSquared) continue;
+                    double distance = Math.sqrt(distanceSquared);
+                    int pattern = Math.floorMod(dx * 17 + dy * 31 + dz * 13, 7);
+                    BlockState state;
+                    if (distance >= radius - 1.5D) {
+                        state = switch (pattern) {
+                            case 0, 1 -> Blocks.ORANGE_CONCRETE.defaultBlockState();
+                            case 2 -> Blocks.YELLOW_CONCRETE.defaultBlockState();
+                            case 3 -> Blocks.MAGMA_BLOCK.defaultBlockState();
+                            case 4 -> Blocks.SHROOMLIGHT.defaultBlockState();
+                            default -> Blocks.GLOWSTONE.defaultBlockState();
+                        };
+                    } else if (distance >= radius * 0.66D) {
+                        state = switch (pattern) {
+                            case 0 -> Blocks.ORANGE_CONCRETE.defaultBlockState();
+                            case 1, 2 -> Blocks.YELLOW_CONCRETE.defaultBlockState();
+                            case 3, 4 -> Blocks.GLOWSTONE.defaultBlockState();
+                            default -> Blocks.SHROOMLIGHT.defaultBlockState();
+                        };
+                    } else {
+                        state = pattern < 4
+                                ? Blocks.GLOWSTONE.defaultBlockState()
+                                : Blocks.SHROOMLIGHT.defaultBlockState();
+                    }
+                    level.setBlock(new BlockPos(centerX + dx, y, centerZ + dz), state, 2);
+                }
+            }
+        }
+
+        // Short irregular corona rays make the star recognizable from afar.
+        for (int offset = radius + 1; offset <= radius + 3; offset++) {
+            if (offset == radius + 2) {
+                level.setBlock(center.offset(offset, 0, 0), Blocks.YELLOW_CONCRETE.defaultBlockState(), 2);
+                level.setBlock(center.offset(-offset, 0, 0), Blocks.ORANGE_CONCRETE.defaultBlockState(), 2);
+                level.setBlock(center.offset(0, 0, offset), Blocks.YELLOW_CONCRETE.defaultBlockState(), 2);
+                level.setBlock(center.offset(0, 0, -offset), Blocks.ORANGE_CONCRETE.defaultBlockState(), 2);
+            }
+            if (offset == radius + 1) {
+                level.setBlock(center.offset(offset, 1, offset), Blocks.MAGMA_BLOCK.defaultBlockState(), 2);
+                level.setBlock(center.offset(-offset, -1, -offset), Blocks.MAGMA_BLOCK.defaultBlockState(), 2);
+            }
+        }
+
+        // The marker is written last so a server interruption does not leave a
+        // partially generated star that future visits consider complete.
+        level.setBlock(center, Blocks.LODESTONE.defaultBlockState(), 3);
     }
 
     /** Builds the visible body before a spacecraft is moved into its orbit. */

@@ -83,6 +83,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private long lastFlightTick = Long.MIN_VALUE;
     private int flightSyncTicks;
     private boolean solarSystemAnchored;
+    private boolean solarVisualReady;
     private double solarSystemOffsetX;
     private double solarSystemOffsetZ;
     private boolean descentTargetReady;
@@ -577,6 +578,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         long now = level.getGameTime();
         if (now == lastFlightTick) return;
         lastFlightTick = now;
+        if (level instanceof ServerLevel serverLevel && !solarVisualReady) {
+            SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+            if (system.isInitialized()) {
+                PlanetSurfaceGenerator.generateSun(serverLevel,
+                        (int) Math.round(system.originX()), (int) Math.round(system.originZ()));
+                solarVisualReady = true;
+                syncClient();
+            }
+        }
         if (level instanceof ServerLevel serverLevel
                 && (lastSatelliteTelemetryTick == Long.MIN_VALUE || now - lastSatelliteTelemetryTick >= 20L)) {
             refreshSatelliteTelemetry(serverLevel);
@@ -1374,6 +1384,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putInt("FlightDescentTicksRemaining", flightState.descentTicksRemaining());
         tag.putString("FlightMessage", flightState.message());
         tag.putBoolean("SolarSystemAnchored", solarSystemAnchored);
+        tag.putBoolean("SolarVisualReady", solarVisualReady);
         tag.putDouble("SolarSystemOffsetX", solarSystemOffsetX);
         tag.putDouble("SolarSystemOffsetZ", solarSystemOffsetZ);
         tag.putBoolean("DescentTargetReady", descentTargetReady);
@@ -1470,6 +1481,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 tag.getInt("FlightDescentTicksRemaining"),
                 tag.getString("FlightMessage"));
         solarSystemAnchored = tag.getBoolean("SolarSystemAnchored");
+        solarVisualReady = tag.getBoolean("SolarVisualReady");
         solarSystemOffsetX = tag.getDouble("SolarSystemOffsetX");
         solarSystemOffsetZ = tag.getDouble("SolarSystemOffsetZ");
         descentTargetReady = tag.getBoolean("DescentTargetReady");
