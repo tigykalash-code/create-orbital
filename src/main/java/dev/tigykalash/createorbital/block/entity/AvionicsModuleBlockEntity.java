@@ -567,8 +567,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         double x = bodyPosition.x();
         double z = bodyPosition.z();
         PlanetSurfaceGenerator.generateOrbitBody(serverLevel, body, (int) Math.round(x), (int) Math.round(z));
-        double y = 104.0D + bodyPosition.y() * 0.04D
-                + PlanetSurfaceGenerator.visualRadius(body) + 230.0D;
+        double y = PlanetSurfaceGenerator.PLANET_CENTER_Y
+                + PlanetSurfaceGenerator.visualRadius(body) + OrbitalFlightSimulation.ORBIT_ALTITUDE;
         teleportSubLevel(subLevel, new Vector3d(x, y, z));
     }
 

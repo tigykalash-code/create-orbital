@@ -15,6 +15,15 @@ class CelestialEnvironmentSimulationTest {
     }
 
     @Test
+    void lowOrbitAroundTerraIsOutsideThePlayableAtmosphere() {
+        var orbit = CelestialEnvironmentSimulation.conditionsAt(
+                "terra", OrbitalFlightSimulation.ORBIT_ALTITUDE);
+        assertEquals("VACUUM", orbit.classification());
+        assertFalse(orbit.breathable());
+        assertTrue(orbit.pressureKpa() < 0.01D);
+    }
+
+    @Test
     void airPressureAndGravityDecreaseWithAltitude() {
         var surface = CelestialEnvironmentSimulation.conditionsAt("terra", 0.0D);
         var high = CelestialEnvironmentSimulation.conditionsAt("terra", 1_200.0D);

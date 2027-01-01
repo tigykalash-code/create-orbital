@@ -73,10 +73,11 @@ public final class PlanetSurfaceGenerator {
             }
         }
 
-        // Write the completion marker only after the body is fully generated.
-        // If generation is interrupted, the next visit can safely rebuild it.
-        level.setBlock(center, Blocks.LODESTONE.defaultBlockState(), 3);
         if (body.id().equals("saturn")) generateSaturnRings(level, centerX, centerZ, radius);
+
+        // Write the completion marker only after the body and its rings are
+        // fully generated. If interrupted earlier, the next visit can rebuild.
+        level.setBlock(center, Blocks.LODESTONE.defaultBlockState(), 3);
     }
 
     private static void generateSaturnRings(ServerLevel level, int centerX, int centerZ, int radius) {

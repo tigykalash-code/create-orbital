@@ -52,6 +52,20 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void lowOrbitAltitudeMatchesTheWorldSpaceOrbitBand() {
+        var state = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "terra", "jupiter",
+                0.0D, 0, 0, 0, 0, "");
+        double altitude = OrbitalFlightSimulation.altitudeAboveBody(state, 0.0D);
+        assertEquals(OrbitalFlightSimulation.ORBIT_ALTITUDE, altitude);
+        var map = OrbitalFlightSimulation.mapPosition(state, 123_456L, 0.0D);
+        var body = CelestialSystem.positionAt("jupiter", 123_456L);
+        assertEquals(PlanetVisualScale.radiusFor("jupiter",
+                CelestialSystem.findBody("jupiter").orElseThrow().physicalRadius())
+                + OrbitalFlightSimulation.ORBIT_ALTITUDE, map.y() - body.y(), 1.0E-6D);
+    }
+
+    @Test
     void transferCannotStartFromSurfaceOrTargetCurrentBody() {
         assertFalse(OrbitalFlightSimulation.beginTransfer(
                 OrbitalFlightSimulation.State.initial(), 0L).accepted());

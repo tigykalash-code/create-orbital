@@ -197,16 +197,16 @@ public final class OrbitalFlightSimulation {
             case SURFACE -> 0.0D;
             case ASCENT -> Double.isFinite(currentWorldAltitude)
                     ? Math.max(0.0D, currentWorldAltitude - state.ascentStartAltitude()) : 0.0D;
-            case LOW_ORBIT, ARRIVAL_ORBIT -> 230.0D;
+            case LOW_ORBIT, ARRIVAL_ORBIT -> ORBIT_ALTITUDE;
             case TRANSFER -> 100_000.0D;
-            case DESCENT -> 230.0D * (1.0D - state.progress());
+            case DESCENT -> ORBIT_ALTITUDE * (1.0D - state.progress());
         };
     }
 
     public static CelestialSystem.Position mapPosition(State state, long gameTime, double ascentAltitude) {
         Body current = CelestialSystem.findBody(state.currentBodyId()).orElseThrow();
         CelestialSystem.Position currentPosition = CelestialSystem.positionAt(current.id(), gameTime);
-        double currentOffset = current.physicalRadius() + 4.0D;
+        double currentOffset = PlanetVisualScale.radiusFor(current.id(), current.physicalRadius()) + 4.0D;
 
         if (state.phase() == Phase.TRANSFER) {
             Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
@@ -222,8 +222,11 @@ public final class OrbitalFlightSimulation {
         if (state.phase() == Phase.ARRIVAL_ORBIT || state.phase() == Phase.DESCENT) {
             Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
             CelestialSystem.Position targetPosition = CelestialSystem.positionAt(target.id(), gameTime);
-            double height = target.physicalRadius() + 230.0D;
-            if (state.phase() == Phase.DESCENT) height = target.physicalRadius() + 230.0D * (1.0D - state.progress());
+            double targetRadius = PlanetVisualScale.radiusFor(target.id(), target.physicalRadius());
+            double height = targetRadius + ORBIT_ALTITUDE;
+            if (state.phase() == Phase.DESCENT) {
+                height = targetRadius + ORBIT_ALTITUDE * (1.0D - state.progress());
+            }
             return targetPosition.add(new CelestialSystem.Position(0.0D, height, 0.0D));
         }
 
@@ -231,7 +234,7 @@ public final class OrbitalFlightSimulation {
         if (state.phase() == Phase.ASCENT) {
             height += Math.max(0.0D, Math.min(ORBIT_ALTITUDE, ascentAltitude - state.ascentStartAltitude()));
         } else if (state.phase() == Phase.LOW_ORBIT) {
-            height += 230.0D;
+            height += ORBIT_ALTITUDE;
         }
         return currentPosition.add(new CelestialSystem.Position(0.0D, height, 0.0D));
     }

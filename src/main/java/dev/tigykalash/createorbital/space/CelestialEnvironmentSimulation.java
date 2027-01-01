@@ -47,7 +47,7 @@ public final class CelestialEnvironmentSimulation {
         return switch (bodyId == null ? "" : bodyId) {
             case "mercury" -> new Profile(0.38D, 167.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
             case "venus" -> new Profile(0.90D, 464.0D, 9_200.0D, 75.0D, 0.22D, "CO2 / SO2", false);
-            case "terra" -> new Profile(1.00D, 15.0D, 101.3D, 110.0D, 0.08D, "N2 / O2", true);
+            case "terra" -> new Profile(1.00D, 15.0D, 101.3D, 16.0D, 0.08D, "N2 / O2", true);
             case "luna" -> new Profile(0.165D, -20.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
             case "mars" -> new Profile(0.38D, -63.0D, 0.64D, 30.0D, 0.05D, "CO2", false);
             case "phobos" -> new Profile(0.0006D, -40.0D, 0.0D, 1.0D, 0.0D, "VACUUM", false);
