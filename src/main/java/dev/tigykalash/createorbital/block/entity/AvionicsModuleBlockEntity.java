@@ -17,6 +17,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 
 import java.util.Locale;
 import java.util.function.Predicate;
@@ -36,7 +37,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private long lastTick = Long.MIN_VALUE;
     private BlockPos linkedComputerPos;
     private BlockPos linkedCapsulePos;
+    private BlockPos linkedLifeSupportPos;
     private boolean networkPowered;
+    private LifeSupportSimulation.State lifeSupportState = LifeSupportSimulation.State.initial();
+    private int lastLifeSupportOxygen = 100;
+    private int lastLifeSupportPressure = 100;
+    private int lastLifeSupportCrew;
+    private int lastLifeSupportAlert = 0;
     private boolean telemetryLinked;
     private int physicsTicks;
     private long lastPhysicsTick = Long.MIN_VALUE;
@@ -52,7 +59,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean isComputerModule() { return getBlockState().is(OrbitalBlocks.FLIGHT_COMPUTER.get()); }
     public boolean isDisplayModule() { return getBlockState().is(OrbitalBlocks.MFD_DISPLAY.get()); }
     public boolean isControlModule() { return getBlockState().is(OrbitalBlocks.FLIGHT_CONTROL_PANEL.get()); }
+    public boolean isLifeSupportModule() { return getBlockState().is(OrbitalBlocks.LIFE_SUPPORT_UNIT.get()); }
     public boolean isPowered() { return powered; }
+    public double getLifeSupportOxygen() { return lifeSupportState.oxygen(); }
+    public double getLifeSupportPressure() { return lifeSupportState.pressure(); }
+    public int getLifeSupportCrew() { return lifeSupportState.crew(); }
+    public boolean isVentOpen() { return lifeSupportState.ventOpen(); }
+    public boolean isOxygenFlowActive() { return lifeSupportState.oxygenFlowActive(); }
+    public int getLifeSupportAlertLevel() { return lifeSupportState.alertLevel(); }
+    public String getLifeSupportStatusLabel() { return lifeSupportState.statusLabel(); }
     public boolean isNetworkPowered() { return isComputerModule() ? powered : networkPowered; }
     public boolean hasComputerLink() { return isComputerModule() || linkedComputerPos != null; }
     public boolean isTelemetryLinked() { return telemetryLinked; }
@@ -84,6 +99,20 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             syncClient();
             player.displayClientMessage(Component.literal(
                     "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/6)"), true);
+            return;
+        }
+        if (isLifeSupportModule()) {
+            if (player.isShiftKeyDown()) {
+                powered = !powered;
+                lifeSupportState = lifeSupportState.withPower(powered);
+                player.displayClientMessage(Component.literal(
+                        powered ? "Система жизнеобеспечения включена." : "Система жизнеобеспечения выключена."), true);
+            } else {
+                lifeSupportState = lifeSupportState.withVent(!lifeSupportState.ventOpen());
+                player.displayClientMessage(Component.literal(
+                        lifeSupportState.ventOpen() ? "Клапан вентиляции открыт." : "Клапан вентиляции закрыт."), true);
+            }
+            syncClient();
             return;
         }
         if (isControlModule() && player.isShiftKeyDown()) {
@@ -118,16 +147,21 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         long now = level.getGameTime();
         if (now == lastTick) return;
         lastTick = now;
+        if (isLifeSupportModule()) tickLifeSupport();
         if (++scanTicks < SCAN_INTERVAL) return;
         scanTicks = 0;
 
         BlockPos oldComputer = linkedComputerPos;
         BlockPos oldCapsule = linkedCapsulePos;
+        BlockPos oldLifeSupport = linkedLifeSupportPos;
         boolean oldPower = networkPowered;
         if (isComputerModule()) {
             linkedComputerPos = null;
             linkedCapsulePos = findNearest(worldPosition, RANGE, 5,
                     be -> be instanceof CommandCapsuleBlockEntity);
+            linkedLifeSupportPos = findNearest(worldPosition, RANGE, 5,
+                    be -> be instanceof AvionicsModuleBlockEntity module
+                            && module != this && module.isLifeSupportModule());
             networkPowered = powered;
         } else {
             linkedComputerPos = findNearest(worldPosition, RANGE, 5,
@@ -138,9 +172,65 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     ? module : null;
             networkPowered = computer != null && computer.isPowered();
             linkedCapsulePos = computer == null ? null : computer.getLinkedCapsulePos();
+            linkedLifeSupportPos = computer == null ? null : computer.getLinkedLifeSupportPos();
         }
         if (!samePos(oldComputer, linkedComputerPos) || !samePos(oldCapsule, linkedCapsulePos)
+                || !samePos(oldLifeSupport, linkedLifeSupportPos)
                 || oldPower != networkPowered) syncClient();
+    }
+
+    private void tickLifeSupport() {
+        Level level = getLevel();
+        if (level == null || level.isClientSide) return;
+        int previousOxygen = (int) Math.floor(lifeSupportState.oxygen());
+        int previousPressure = (int) Math.round(lifeSupportState.pressure());
+        int previousCrew = lifeSupportState.crew();
+        int previousAlert = lifeSupportState.alertLevel();
+
+        AABB bounds = new AABB(worldPosition).inflate(8.0D);
+        int crew = level.getEntitiesOfClass(Player.class, bounds,
+                player -> player.isAlive() && !player.isSpectator()).size();
+        lifeSupportState = lifeSupportState.withPower(powered).tick(crew);
+
+        int oxygen = (int) Math.floor(lifeSupportState.oxygen());
+        int pressure = (int) Math.round(lifeSupportState.pressure());
+        int alert = lifeSupportState.alertLevel();
+        if (alert != previousAlert) {
+            String message = alert == 2
+                    ? (lifeSupportState.pressure() <= 20.0D
+                            ? "КРИТИЧЕСКОЕ ДАВЛЕНИЕ В КАБИНЕ!"
+                            : "КРИТИЧЕСКИЙ ЗАПАС КИСЛОРОДА!")
+                    : alert == 1
+                            ? (lifeSupportState.pressure() <= 70.0D
+                                    ? "НИЗКОЕ ДАВЛЕНИЕ В КАБИНЕ."
+                                    : "ЗАПАС КИСЛОРОДА НИЗКИЙ.")
+                            : "СИСТЕМА ЖИЗНЕОБЕСПЕЧЕНИЯ В НОРМЕ.";
+            level.getEntitiesOfClass(Player.class, bounds,
+                    player -> player.isAlive() && !player.isSpectator())
+                    .forEach(player -> player.displayClientMessage(Component.literal(message), true));
+        }
+
+        if (oxygen != lastLifeSupportOxygen || pressure != lastLifeSupportPressure
+                || crew != previousCrew || alert != lastLifeSupportAlert) {
+            lastLifeSupportOxygen = oxygen;
+            lastLifeSupportPressure = pressure;
+            lastLifeSupportCrew = crew;
+            lastLifeSupportAlert = alert;
+            syncClient();
+        }
+    }
+
+    public String[] getLifeSupportRows() {
+        return new String[]{
+                "-- LIFE SUPPORT --",
+                String.format(Locale.ROOT, "O2  %5.1f%%", lifeSupportState.oxygen()),
+                String.format(Locale.ROOT, "PRS %5.1f kPa", lifeSupportState.pressure()),
+                "CREW " + lifeSupportState.crew(),
+                "FLOW " + (lifeSupportState.oxygenFlowActive() ? "ON" : "OFF"),
+                "VENT " + (lifeSupportState.ventOpen() ? "OPEN" : "SEALED"),
+                "LIFE " + lifeSupportState.statusLabel(),
+                "RCLICK: VENT SHIFT: POWER"
+        };
     }
 
     @Override
@@ -234,6 +324,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     private BlockPos getLinkedCapsulePos() { return linkedCapsulePos; }
+    private BlockPos getLinkedLifeSupportPos() { return linkedLifeSupportPos; }
+
+    private AvionicsModuleBlockEntity findLinkedLifeSupportModule() {
+        Level level = getLevel();
+        if (level == null) return null;
+        AvionicsModuleBlockEntity computer = isComputerModule() ? this : getLinkedComputer();
+        BlockPos source = computer == null ? null : computer.getLinkedLifeSupportPos();
+        return source != null
+                && level.getBlockEntity(source) instanceof AvionicsModuleBlockEntity module
+                && module.isLifeSupportModule() ? module : null;
+    }
 
     private CommandCapsuleBlockEntity findTelemetrySource() {
         Level level = getLevel();
@@ -298,6 +399,28 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             CelestialSystem.Position craft = computer.telemetryLinked
                     ? new CelestialSystem.Position(computer.worldX, 0.0D, computer.worldZ) : null;
             return CelestialSystem.orbitalMapRows(computer.targetBodyId, gameTime, craft);
+        }
+        if (displayPage == 1) {
+            AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
+            if (lifeSupport != null) {
+                return lifeSupport.isPowered()
+                        ? lifeSupport.getLifeSupportRows()
+                        : new String[]{"-- LIFE SUPPORT --", "UNIT POWER OFF", "SHIFT+CLICK TO ON", "", "", "", "", "R-CLICK: PAGE"};
+            }
+            CommandCapsuleBlockEntity legacyCabin = findTelemetrySource();
+            if (legacyCabin != null) {
+                return new String[]{
+                        "-- LIFE SUPPORT --",
+                        String.format(Locale.ROOT, "O2  %5.1f%%", legacyCabin.getOxygenReserve()),
+                        String.format(Locale.ROOT, "PRS %5.1f kPa", legacyCabin.getCabinPressure()),
+                        "CREW " + legacyCabin.getLifeSupportOccupants(),
+                        "LIFE " + legacyCabin.getLifeSupportStatusLabel(),
+                        "AIR " + (legacyCabin.isOxygenFlowActive() ? "FLOW" : "OFF"),
+                        "HATCH " + (legacyCabin.isHatchOpen() ? "OPEN" : "SEALED"),
+                        "R-CLICK: PAGE"
+                };
+            }
+            return new String[]{"-- LIFE SUPPORT --", "NO LIFE UNIT", "INSTALL MODULE", "", "", "", "", "R-CLICK: PAGE"};
         }
         if (!computer.telemetryLinked) {
             if (displayPage == 1)
@@ -385,6 +508,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putBoolean("NetworkPowered", networkPowered);
         if (linkedComputerPos != null) tag.putLong("LinkedComputerPos", linkedComputerPos.asLong());
         if (linkedCapsulePos != null) tag.putLong("LinkedCapsulePos", linkedCapsulePos.asLong());
+        if (linkedLifeSupportPos != null) tag.putLong("LinkedLifeSupportPos", linkedLifeSupportPos.asLong());
+        tag.putDouble("LifeSupportOxygen", lifeSupportState.oxygen());
+        tag.putDouble("LifeSupportPressure", lifeSupportState.pressure());
+        tag.putInt("LifeSupportCrew", lifeSupportState.crew());
+        tag.putBoolean("LifeSupportVentOpen", lifeSupportState.ventOpen());
         tag.putBoolean("ComputerTelemetryLinked", telemetryLinked);
         tag.putString("TargetBodyId", targetBodyId);
         tag.putDouble("ComputerAltitude", altitude);
@@ -410,7 +538,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedCapsulePos = tag.contains("LinkedCapsulePos")
                 ? BlockPos.of(tag.getLong("LinkedCapsulePos")) : null;
+        linkedLifeSupportPos = tag.contains("LinkedLifeSupportPos")
+                ? BlockPos.of(tag.getLong("LinkedLifeSupportPos")) : null;
         networkPowered = tag.getBoolean("NetworkPowered");
+        lifeSupportState = new LifeSupportSimulation.State(
+                tag.contains("LifeSupportOxygen") ? tag.getDouble("LifeSupportOxygen") : 100.0D,
+                tag.contains("LifeSupportPressure") ? tag.getDouble("LifeSupportPressure") : 100.0D,
+                tag.getInt("LifeSupportCrew"), powered, tag.getBoolean("LifeSupportVentOpen"));
+        lastLifeSupportOxygen = (int) Math.floor(lifeSupportState.oxygen());
+        lastLifeSupportPressure = (int) Math.round(lifeSupportState.pressure());
+        lastLifeSupportCrew = lifeSupportState.crew();
+        lastLifeSupportAlert = lifeSupportState.alertLevel();
         telemetryLinked = tag.getBoolean("ComputerTelemetryLinked");
         targetBodyId = tag.contains("TargetBodyId") ? tag.getString("TargetBodyId") : "terra";
         if (CelestialSystem.findBody(targetBodyId).isEmpty()) targetBodyId = "terra";
