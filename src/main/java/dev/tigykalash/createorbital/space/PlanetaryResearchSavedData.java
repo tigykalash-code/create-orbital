@@ -16,12 +16,13 @@ import java.util.TreeSet;
 /** Shared multiplayer science log, persistent across world restarts. */
 public final class PlanetaryResearchSavedData extends SavedData {
     private static final String DATA_NAME = "create_orbital_planetary_research";
-    private static final int DATA_VERSION = 1;
+    private static final int DATA_VERSION = 2;
     private static final Factory<PlanetaryResearchSavedData> FACTORY =
             new Factory<>(PlanetaryResearchSavedData::new, PlanetaryResearchSavedData::load);
 
     private final Set<String> surveyedBodies = new TreeSet<>();
     private final Map<String, String> firstSurveyors = new TreeMap<>();
+    private final Map<String, String> landmarkSurveyors = new TreeMap<>();
 
     public static PlanetaryResearchSavedData get(ServerLevel level) {
         return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
@@ -52,6 +53,31 @@ public final class PlanetaryResearchSavedData extends SavedData {
         return Collections.unmodifiableMap(new TreeMap<>(firstSurveyors));
     }
 
+    public synchronized boolean recordLandmark(String bodyId, String landmarkId, String playerName) {
+        int radius = CelestialSystem.findBody(bodyId)
+                .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
+        if (PlanetarySurfaceFeatureSimulation.findLandmark(bodyId, landmarkId, radius).isEmpty()) {
+            return false;
+        }
+        String key = bodyId + "/" + landmarkId;
+        if (landmarkSurveyors.containsKey(key)) return false;
+        landmarkSurveyors.put(key, playerName == null || playerName.isBlank() ? "unknown" : playerName);
+        setDirty();
+        return true;
+    }
+
+    public synchronized boolean isLandmarkSurveyed(String bodyId, String landmarkId) {
+        return landmarkSurveyors.containsKey(bodyId + "/" + landmarkId);
+    }
+
+    public synchronized int landmarkSurveyCount() {
+        return landmarkSurveyors.size();
+    }
+
+    public synchronized Map<String, String> landmarkSurveyors() {
+        return Collections.unmodifiableMap(new TreeMap<>(landmarkSurveyors));
+    }
+
     @Override
     public synchronized CompoundTag save(CompoundTag root, HolderLookup.Provider registries) {
         root.putInt("data_version", DATA_VERSION);
@@ -63,6 +89,17 @@ public final class PlanetaryResearchSavedData extends SavedData {
             entries.add(entry);
         }
         root.put("surveys", entries);
+        ListTag landmarks = new ListTag();
+        for (Map.Entry<String, String> entry : landmarkSurveyors.entrySet()) {
+            int separator = entry.getKey().indexOf('/');
+            if (separator <= 0 || separator >= entry.getKey().length() - 1) continue;
+            CompoundTag landmark = new CompoundTag();
+            landmark.putString("body", entry.getKey().substring(0, separator));
+            landmark.putString("id", entry.getKey().substring(separator + 1));
+            landmark.putString("surveyor", entry.getValue());
+            landmarks.add(landmark);
+        }
+        root.put("landmark_surveys", landmarks);
         return root;
     }
 
@@ -77,6 +114,17 @@ public final class PlanetaryResearchSavedData extends SavedData {
             if (!PlanetaryResearchSimulation.isSurveyable(bodyId)) continue;
             data.surveyedBodies.add(bodyId);
             data.firstSurveyors.put(bodyId, entry.getString("surveyor"));
+        }
+
+        ListTag landmarks = root.getList("landmark_surveys", Tag.TAG_COMPOUND);
+        for (int i = 0; i < landmarks.size(); i++) {
+            CompoundTag entry = landmarks.getCompound(i);
+            String bodyId = entry.getString("body");
+            String landmarkId = entry.getString("id");
+            int radius = CelestialSystem.findBody(bodyId)
+                    .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
+            if (PlanetarySurfaceFeatureSimulation.findLandmark(bodyId, landmarkId, radius).isEmpty()) continue;
+            data.landmarkSurveyors.put(bodyId + "/" + landmarkId, entry.getString("surveyor"));
         }
         return data;
     }

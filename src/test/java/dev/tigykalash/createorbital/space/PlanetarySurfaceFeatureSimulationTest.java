@@ -14,6 +14,39 @@ class PlanetarySurfaceFeatureSimulationTest {
     }
 
     @Test
+    void solidWorldsHaveStableSurfaceLandmarks() {
+        var luna = PlanetarySurfaceFeatureSimulation.landmarksFor("luna", 16);
+        var mars = PlanetarySurfaceFeatureSimulation.landmarksFor("mars", 12);
+        assertEquals(2, luna.size());
+        assertEquals(2, mars.size());
+        assertNotEquals(luna.get(0).id(), luna.get(1).id());
+        assertNotEquals(luna.get(0).nameRu(), mars.get(0).nameRu());
+        assertEquals(luna,
+                PlanetarySurfaceFeatureSimulation.landmarksFor("luna", 16));
+    }
+
+    @Test
+    void landmarksStayOnUpperHalfOfTheBodyAndCanBeFoundNearby() {
+        var sites = PlanetarySurfaceFeatureSimulation.landmarkSites("europa", 100.0D, 96.0D, -50.0D, 8);
+        assertFalse(sites.isEmpty());
+        var site = sites.get(0);
+        assertTrue(site.y() > 96.0D);
+        var found = PlanetarySurfaceFeatureSimulation.nearestLandmark(
+                "europa", 100.0D, 96.0D, -50.0D, 8,
+                site.x(), site.y(), site.z(), 0.1D);
+        assertTrue(found.isPresent());
+        assertEquals(site.landmark().id(), found.orElseThrow().landmark().id());
+        assertEquals(0.0D, found.orElseThrow().distance(), 1.0E-9D);
+    }
+
+    @Test
+    void gasGiantsAndTerraHaveNoSurfaceLandmarks() {
+        assertTrue(PlanetarySurfaceFeatureSimulation.landmarksFor("terra", 16).isEmpty());
+        assertTrue(PlanetarySurfaceFeatureSimulation.landmarksFor("jupiter", 20).isEmpty());
+        assertTrue(PlanetarySurfaceFeatureSimulation.landmarksFor("sol", 20).isEmpty());
+    }
+
+    @Test
     void gasGiantsAndTerraDoNotReceiveImpactCraters() {
         assertTrue(PlanetarySurfaceFeatureSimulation.cratersFor("terra", 16).isEmpty());
         assertTrue(PlanetarySurfaceFeatureSimulation.cratersFor("jupiter", 20).isEmpty());

@@ -58,7 +58,8 @@ public final class CelestialSystemCommands {
         PlanetaryResearchSavedData research = PlanetaryResearchSavedData.get(context.getSource().getLevel());
         context.getSource().sendSuccess(() -> Component.literal(
                 "Журнал исследований: " + research.surveyedCount() + "/"
-                        + PlanetaryResearchSimulation.surveyableBodyCount() + " доступных твёрдых тел"), false);
+                        + PlanetaryResearchSimulation.surveyableBodyCount() + " доступных твёрдых тел; "
+                        + research.landmarkSurveyCount() + " найденных объектов"), false);
         if (research.surveyedBodies().isEmpty()) {
             context.getSource().sendSuccess(() -> Component.literal(
                     "Пока нет записей. Используй планетарный сканер на посадочной площадке."), false);
@@ -71,7 +72,20 @@ public final class CelestialSystemCommands {
             context.getSource().sendSuccess(() -> Component.literal(
                     "✓ " + body.nameRu() + " [" + id + "] — первый исследователь: " + surveyor), false);
         }
-        return research.surveyedCount();
+        for (var entry : research.landmarkSurveyors().entrySet()) {
+            int separator = entry.getKey().indexOf('/');
+            if (separator <= 0) continue;
+            String bodyId = entry.getKey().substring(0, separator);
+            String landmarkId = entry.getKey().substring(separator + 1);
+            int radius = CelestialSystem.findBody(bodyId)
+                    .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
+            String name = PlanetarySurfaceFeatureSimulation.findLandmark(bodyId, landmarkId, radius)
+                    .map(PlanetarySurfaceFeatureSimulation.Landmark::nameRu).orElse(landmarkId);
+            String bodyName = CelestialSystem.findBody(bodyId).map(Body::nameRu).orElse(bodyId);
+            context.getSource().sendSuccess(() -> Component.literal(
+                    "  • " + bodyName + " — " + name + " — первый исследователь: " + entry.getValue()), false);
+        }
+        return research.surveyedCount() + research.landmarkSurveyCount();
     }
 
     private static int inspectBody(CommandContext<CommandSourceStack> context) {

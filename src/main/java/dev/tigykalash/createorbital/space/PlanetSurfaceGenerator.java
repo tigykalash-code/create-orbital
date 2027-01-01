@@ -46,6 +46,7 @@ public final class PlanetSurfaceGenerator {
         BlockPos center = new BlockPos(centerX, PLANET_CENTER_Y, centerZ);
         if (level.getBlockState(center).is(Blocks.LODESTONE)) {
             if (body.id().equals("saturn")) generateSaturnRings(level, centerX, centerZ, visualRadius(body));
+            generateSurfaceLandmarks(level, body.id(), centerX, centerZ, visualRadius(body));
             return;
         }
 
@@ -75,9 +76,10 @@ public final class PlanetSurfaceGenerator {
 
         if (body.id().equals("saturn")) generateSaturnRings(level, centerX, centerZ, radius);
         generateSurfaceCraters(level, body.id(), centerX, centerZ, radius);
+        generateSurfaceLandmarks(level, body.id(), centerX, centerZ, radius);
 
-        // Write the completion marker only after the body, rings and craters
-        // are fully generated. If interrupted earlier, the next visit can rebuild.
+        // Write the completion marker only after the body, rings, craters and
+        // landmarks are fully generated. If interrupted earlier, the next visit can rebuild.
         level.setBlock(center, Blocks.LODESTONE.defaultBlockState(), 3);
     }
 
@@ -107,6 +109,90 @@ public final class PlanetSurfaceGenerator {
         }
     }
 
+
+
+    private static void generateSurfaceLandmarks(
+            ServerLevel level, String bodyId, int centerX, int centerZ, int radius) {
+        for (PlanetarySurfaceFeatureSimulation.LandmarkSite site
+                : PlanetarySurfaceFeatureSimulation.landmarkSites(
+                        bodyId, centerX, PLANET_CENTER_Y, centerZ, radius)) {
+            BlockPos base = BlockPos.containing(site.x(), site.y(), site.z());
+            switch (site.landmark().type()) {
+                case SURVEY_BEACON -> buildSurveyBeacon(level, base);
+                case PROBE -> buildProbeSite(level, base);
+                case OUTPOST -> buildResearchOutpost(level, base);
+                case ICE_GEYSER -> buildIceGeyser(level, base);
+                case VOLCANIC_VENT -> buildVolcanicVent(level, base);
+                case RELAY -> buildRelay(level, base);
+            }
+        }
+    }
+
+    private static void buildSurveyBeacon(ServerLevel level, BlockPos base) {
+        level.setBlock(base, Blocks.CUT_COPPER.defaultBlockState(), 2);
+        level.setBlock(base.above(), Blocks.IRON_BLOCK.defaultBlockState(), 2);
+        level.setBlock(base.above(2), Blocks.SEA_LANTERN.defaultBlockState(), 2);
+        level.setBlock(base.above(3), Blocks.LIGHTNING_ROD.defaultBlockState(), 3);
+    }
+
+    private static void buildProbeSite(ServerLevel level, BlockPos base) {
+        level.setBlock(base, Blocks.IRON_BLOCK.defaultBlockState(), 2);
+        level.setBlock(base.above(), Blocks.CUT_COPPER.defaultBlockState(), 2);
+        level.setBlock(base.above(2), Blocks.LIGHTNING_ROD.defaultBlockState(), 3);
+        level.setBlock(base.east(), Blocks.IRON_BLOCK.defaultBlockState(), 2);
+        level.setBlock(base.west(), Blocks.IRON_BLOCK.defaultBlockState(), 2);
+        level.setBlock(base.north(), Blocks.BLUE_STAINED_GLASS.defaultBlockState(), 2);
+        level.setBlock(base.south(), Blocks.BLUE_STAINED_GLASS.defaultBlockState(), 2);
+    }
+
+    private static void buildResearchOutpost(ServerLevel level, BlockPos base) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                level.setBlock(base.offset(dx, 0, dz), Blocks.SMOOTH_STONE.defaultBlockState(), 2);
+            }
+        }
+        for (int dx : new int[]{-2, 2}) {
+            for (int dz : new int[]{-2, 2}) {
+                BlockPos corner = base.offset(dx, 1, dz);
+                level.setBlock(corner, Blocks.IRON_BLOCK.defaultBlockState(), 2);
+                level.setBlock(corner.above(), Blocks.GLASS.defaultBlockState(), 2);
+                level.setBlock(corner.above(2), Blocks.SEA_LANTERN.defaultBlockState(), 3);
+            }
+        }
+        level.setBlock(base.above(), Blocks.CUT_COPPER.defaultBlockState(), 2);
+        level.setBlock(base.above(2), Blocks.LIGHTNING_ROD.defaultBlockState(), 3);
+    }
+
+    private static void buildIceGeyser(ServerLevel level, BlockPos base) {
+        level.setBlock(base, Blocks.BLUE_ICE.defaultBlockState(), 2);
+        level.setBlock(base.above(), Blocks.PACKED_ICE.defaultBlockState(), 2);
+        level.setBlock(base.above(2), Blocks.BLUE_ICE.defaultBlockState(), 2);
+        level.setBlock(base.above(3), Blocks.SNOW_BLOCK.defaultBlockState(), 2);
+        level.setBlock(base.east(), Blocks.PACKED_ICE.defaultBlockState(), 2);
+        level.setBlock(base.west(), Blocks.PACKED_ICE.defaultBlockState(), 2);
+    }
+
+    private static void buildVolcanicVent(ServerLevel level, BlockPos base) {
+        level.setBlock(base, Blocks.MAGMA_BLOCK.defaultBlockState(), 2);
+        level.setBlock(base.above(), Blocks.BASALT.defaultBlockState(), 2);
+        level.setBlock(base.above(2), Blocks.MAGMA_BLOCK.defaultBlockState(), 2);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                if (Math.abs(dx) + Math.abs(dz) <= 2) {
+                    level.setBlock(base.offset(dx, 0, dz), Blocks.BLACKSTONE.defaultBlockState(), 2);
+                }
+            }
+        }
+    }
+
+    private static void buildRelay(ServerLevel level, BlockPos base) {
+        level.setBlock(base, Blocks.CUT_COPPER.defaultBlockState(), 2);
+        level.setBlock(base.above(), Blocks.REDSTONE_LAMP.defaultBlockState(), 2);
+        level.setBlock(base.above(2), Blocks.LIGHTNING_ROD.defaultBlockState(), 3);
+        level.setBlock(base.east(), Blocks.COPPER_BLOCK.defaultBlockState(), 2);
+        level.setBlock(base.west(), Blocks.COPPER_BLOCK.defaultBlockState(), 2);
+    }
 
     private static void generateSurfaceCraters(
             ServerLevel level, String bodyId, int centerX, int centerZ, int radius) {
