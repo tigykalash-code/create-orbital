@@ -91,6 +91,20 @@ public final class OrbitalSatelliteSavedData extends SavedData {
         return satellites.size();
     }
 
+    /** Removes a satellite record and returns the removed immutable deployment record. */
+    public synchronized java.util.Optional<Satellite> remove(String satelliteId) {
+        if (satelliteId == null || satelliteId.isBlank()) return java.util.Optional.empty();
+        for (int i = 0; i < satellites.size(); i++) {
+            Satellite satellite = satellites.get(i);
+            if (satellite.id().equalsIgnoreCase(satelliteId)) {
+                satellites.remove(i);
+                setDirty();
+                return java.util.Optional.of(satellite);
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     @Override
     public synchronized CompoundTag save(CompoundTag root, HolderLookup.Provider registries) {
         root.putInt("data_version", DATA_VERSION);

@@ -34,7 +34,16 @@ public final class CelestialSystemCommands {
                 .then(Commands.literal("research")
                         .executes(CelestialSystemCommands::listResearch))
                 .then(Commands.literal("satellites")
-                        .executes(CelestialSystemCommands::listSatellites)));
+                        .executes(CelestialSystemCommands::listSatellites)
+                        .then(Commands.literal("remove")
+                                .requires(source -> source.hasPermission(2))
+                                .then(Commands.argument("id", word())
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                OrbitalSatelliteSavedData.get(context.getSource().getLevel())
+                                                        .all().stream()
+                                                        .map(OrbitalSatelliteSavedData.Satellite::id).toList(),
+                                                builder))
+                                        .executes(CelestialSystemCommands::removeSatellite))));
     }
 
     private static int listBodies(CommandContext<CommandSourceStack> context) {
@@ -108,6 +117,25 @@ public final class CelestialSystemCommands {
                             + " | орбита: " + String.format(Locale.ROOT, "%.0f", satellite.orbitRadius()) + " u"), false);
         }
         return data.count();
+    }
+
+
+    private static int removeSatellite(CommandContext<CommandSourceStack> context) {
+        String id = getString(context, "id");
+        var data = OrbitalSatelliteSavedData.get(context.getSource().getLevel());
+        OrbitalSatelliteSavedData.Satellite satellite = data.remove(id).orElse(null);
+        if (satellite == null) {
+            context.getSource().sendFailure(Component.literal("Спутник не найден: " + id));
+            return 0;
+        }
+        int cleared = SatelliteStructureGenerator.remove(context.getSource().getLevel(), satellite);
+        String body = CelestialSystem.findBody(satellite.bodyId())
+                .map(Body::nameRu).orElse(satellite.bodyId());
+        context.getSource().sendSuccess(() -> Component.literal(
+                "Спутник " + satellite.id() + " снят с орбиты " + body
+                        + ". Удалено блоков аппарата: " + cleared
+                        + ". Осталось спутников: " + data.count()), false);
+        return 1;
     }
 
     private static int inspectBody(CommandContext<CommandSourceStack> context) {
