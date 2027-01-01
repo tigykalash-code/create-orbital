@@ -30,7 +30,9 @@ public final class CelestialSystemCommands {
                         .then(Commands.argument("body", word())
                                 .suggests((context, builder) -> SharedSuggestionProvider.suggest(
                                         CelestialSystem.BODIES.stream().map(Body::id).toList(), builder))
-                                .executes(CelestialSystemCommands::inspectBody))));
+                                .executes(CelestialSystemCommands::inspectBody)))
+                .then(Commands.literal("research")
+                        .executes(CelestialSystemCommands::listResearch)));
     }
 
     private static int listBodies(CommandContext<CommandSourceStack> context) {
@@ -49,6 +51,27 @@ public final class CelestialSystemCommands {
         context.getSource().sendSuccess(
                 () -> Component.literal("Подробности: /orbital system <body>"), false);
         return CelestialSystem.BODIES.size();
+    }
+
+
+    private static int listResearch(CommandContext<CommandSourceStack> context) {
+        PlanetaryResearchSavedData research = PlanetaryResearchSavedData.get(context.getSource().getLevel());
+        context.getSource().sendSuccess(() -> Component.literal(
+                "Журнал исследований: " + research.surveyedCount() + "/"
+                        + PlanetaryResearchSimulation.surveyableBodyCount() + " доступных твёрдых тел"), false);
+        if (research.surveyedBodies().isEmpty()) {
+            context.getSource().sendSuccess(() -> Component.literal(
+                    "Пока нет записей. Используй планетарный сканер на посадочной площадке."), false);
+            return 0;
+        }
+        for (String id : research.surveyedBodies()) {
+            Body body = CelestialSystem.findBody(id).orElse(null);
+            if (body == null) continue;
+            String surveyor = research.firstSurveyors().getOrDefault(id, "unknown");
+            context.getSource().sendSuccess(() -> Component.literal(
+                    "✓ " + body.nameRu() + " [" + id + "] — первый исследователь: " + surveyor), false);
+        }
+        return research.surveyedCount();
     }
 
     private static int inspectBody(CommandContext<CommandSourceStack> context) {
