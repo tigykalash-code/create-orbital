@@ -38,6 +38,16 @@ class SatelliteDeploymentSimulationTest {
     }
 
     @Test
+    void deployedSatellitesExtendPlanetaryScannerRelayRange() {
+        assertEquals(16.0D, SatelliteDeploymentSimulation.surveyRangeForRelayCount(0));
+        assertEquals(64.0D, SatelliteDeploymentSimulation.surveyRangeForRelayCount(1));
+        assertEquals(64.0D, SatelliteDeploymentSimulation.surveyRangeForRelayCount(3));
+        assertEquals(96.0D, SatelliteDeploymentSimulation.surveyRangeForRelayCount(4));
+        assertEquals(96.0D, SatelliteDeploymentSimulation.surveyRangeForRelayCount(100));
+        assertEquals(16.0D, SatelliteDeploymentSimulation.surveyRangeForRelayCount(-5));
+    }
+
+    @Test
     void starAndUnknownBodiesCannotHaveSatelliteSlots() {
         assertEquals(0.0D, SatelliteDeploymentSimulation.slotFor(
                 "sol", 0.0D, 96.0D, 0.0D, 0).radius());

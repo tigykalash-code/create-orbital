@@ -12,6 +12,14 @@ public final class SatelliteDeploymentSimulation {
     private SatelliteDeploymentSimulation() {
     }
 
+    /** Direct handheld scan range plus relay-assisted range from local satellites. */
+    public static double surveyRangeForRelayCount(int localSatelliteCount) {
+        int count = Math.max(0, localSatelliteCount);
+        if (count == 0) return 16.0D;
+        if (count < 4) return 64.0D;
+        return 96.0D;
+    }
+
     public static boolean canDeploy(OrbitalFlightSimulation.Phase phase) {
         return phase == OrbitalFlightSimulation.Phase.LOW_ORBIT
                 || phase == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT;

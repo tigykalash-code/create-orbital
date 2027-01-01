@@ -9,6 +9,8 @@ import dev.tigykalash.createorbital.space.PlanetarySurfaceFeatureSimulation;
 import dev.tigykalash.createorbital.space.PlanetVisualScale;
 import dev.tigykalash.createorbital.space.PlanetSurfaceGenerator;
 import dev.tigykalash.createorbital.space.SolarSystemSavedData;
+import dev.tigykalash.createorbital.space.OrbitalSatelliteSavedData;
+import dev.tigykalash.createorbital.space.SatelliteDeploymentSimulation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -53,11 +55,13 @@ public final class PlanetarySurveyScannerItem extends Item {
         String surveyor = player.getGameProfile().getName();
         boolean firstSurvey = research.recordSurvey(body.id(), surveyor);
         int radius = PlanetVisualScale.radiusFor(body.id(), body.physicalRadius());
+        int localSatelliteCount = OrbitalSatelliteSavedData.get(serverLevel).forBody(body.id()).size();
+        double surveyRange = SatelliteDeploymentSimulation.surveyRangeForRelayCount(localSatelliteCount);
         PlanetarySurfaceFeatureSimulation.LandmarkSite landmark =
                 PlanetarySurfaceFeatureSimulation.nearestLandmark(
                         body.id(), location.centerX(), PlanetSurfaceGenerator.PLANET_CENTER_Y,
                         location.centerZ(), radius,
-                        player.getX(), player.getY(), player.getZ(), 16.0D).orElse(null);
+                        player.getX(), player.getY(), player.getZ(), surveyRange).orElse(null);
         boolean newLandmark = landmark != null
                 && research.recordLandmark(body.id(), landmark.landmark().id(), surveyor);
 
@@ -71,6 +75,9 @@ public final class PlanetarySurveyScannerItem extends Item {
                         + " | " + String.format(Locale.ROOT, "%.1f°C", conditions.temperatureC())
                         + " | " + String.format(Locale.ROOT, "%.2f kPa", conditions.pressureKpa())
                         + " | " + conditions.atmosphere()
+                        + " | " + (localSatelliteCount > 0
+                                ? "SAT RELAY x" + localSatelliteCount + " / " + (int) surveyRange + "m"
+                                : "DIRECT SCAN / 16m")
                         + " | " + landmarkReport
                         + " | Тела " + research.surveyedCount() + "/"
                         + PlanetaryResearchSimulation.surveyableBodyCount()
