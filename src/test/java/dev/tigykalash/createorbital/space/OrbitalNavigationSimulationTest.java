@@ -38,6 +38,17 @@ class OrbitalNavigationSimulationTest {
     }
 
     @Test
+    void departureDirectionProvidesProgradeAndRetrogradeVectors() {
+        var outbound = OrbitalNavigationSimulation.departureDirection("terra", "mars", 120_000L);
+        var inbound = OrbitalNavigationSimulation.departureDirection("terra", "mercury", 120_000L);
+        assertTrue(outbound.isFinite());
+        assertTrue(inbound.isFinite());
+        assertEquals(1.0D, outbound.length(), 1.0E-9D);
+        assertEquals(1.0D, inbound.length(), 1.0E-9D);
+        assertEquals(-1.0D, outbound.dot(inbound), 1.0E-9D);
+    }
+
+    @Test
     void sameBodyOrStarTargetsAreRejected() {
         assertFalse(OrbitalNavigationSimulation.planTransfer("terra", "terra", 0L).valid());
         assertFalse(OrbitalNavigationSimulation.planTransfer("terra", "sol", 0L).valid());

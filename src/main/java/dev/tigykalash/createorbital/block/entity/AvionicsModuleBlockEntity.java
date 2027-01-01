@@ -71,6 +71,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private int activeEngineCount;
     private double currentEngineThrust;
     private double maximumEngineThrust;
+    private double engineThrustDirectionLocalX;
+    private double engineThrustDirectionLocalY;
+    private double engineThrustDirectionLocalZ;
+    private boolean transferBurnActive;
+    private double transferBurnProgress;
+    private double transferBurnRequiredDeltaV;
+    private double transferBurnDirectionX;
+    private double transferBurnDirectionY;
+    private double transferBurnDirectionZ;
+    private double transferBurnAlignment;
     private int engineFuelAmountMb;
     private int engineFuelCapacityMb;
     private boolean engineControlWasLinked;
@@ -467,6 +477,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         int fuelCapacity = 0;
         double thrust = 0.0D;
         double maxThrust = 0.0D;
+        Vector3d thrustDirectionLocal = new Vector3d();
         for (int dx = -24; dx <= 24; dx++) {
             for (int dy = -8; dy <= 8; dy++) {
                 for (int dz = -24; dz <= 24; dz++) {
@@ -479,7 +490,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     double engineThrust = Math.max(0.0D, thruster.getCurrentThrust());
                     if (engineThrust > 0.01D) active++;
                     thrust += engineThrust;
-                    maxThrust += Math.max(0.0D, thruster.getMaxThrustPn());
+                    double engineMaximum = Math.max(0.0D, thruster.getMaxThrustPn());
+                    maxThrust += engineMaximum;
+                    if (engineMaximum > 0.01D) {
+                        Vector3d direction = new Vector3d(thruster.getThrustDirectionLocal());
+                        if (finite(direction) && direction.lengthSquared() > 1.0E-8D) {
+                            thrustDirectionLocal.fma(engineMaximum, direction.normalize());
+                        }
+                    }
                     if (thruster instanceof ThrusterBlockEntity liquidThruster) {
                         fuel += Math.max(0, liquidThruster.getFuelAmountMb());
                         fuelCapacity += Math.max(0, liquidThruster.getFuelCapacityMb());
@@ -504,6 +522,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         activeEngineCount = active;
         currentEngineThrust = thrust;
         maximumEngineThrust = maxThrust;
+        engineThrustDirectionLocalX = thrustDirectionLocal.x;
+        engineThrustDirectionLocalY = thrustDirectionLocal.y;
+        engineThrustDirectionLocalZ = thrustDirectionLocal.z;
         engineFuelAmountMb = fuel;
         engineFuelCapacityMb = fuelCapacity;
 
@@ -624,10 +645,54 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (!Double.isFinite(orientation.x) || !Double.isFinite(orientation.y)
                 || !Double.isFinite(orientation.z) || !Double.isFinite(orientation.w)
                 || orientation.lengthSquared() < 1.0E-8D) return;
-        Vector3d localImpulse = orientation.normalize().transformInverse(worldCorrection, new Vector3d());
+        orientation.normalize();
+        tickTransferDepartureBurn(serverLevel, orientation, mass, timeStep);
+        Vector3d localImpulse = orientation.transformInverse(worldCorrection, new Vector3d());
         if (finite(localImpulse) && localImpulse.lengthSquared() > 1.0E-12D) {
             handle.applyLinearImpulse(localImpulse);
         }
+    }
+
+    private void tickTransferDepartureBurn(
+            ServerLevel level, Quaterniond orientation, double mass, double timeStep) {
+        if (flightState.phase() != OrbitalFlightSimulation.Phase.TRANSFER
+                || !transferBurnActive || !engineControlState.armed()
+                || engineControlState.throttle() <= 0.0F || !engineControlWasLinked
+                || transferBurnRequiredDeltaV <= 0.0D || mass <= 0.0D) return;
+
+        Vector3d localThrust = new Vector3d(
+                engineThrustDirectionLocalX, engineThrustDirectionLocalY, engineThrustDirectionLocalZ);
+        Vector3d desiredDirection = new Vector3d(
+                transferBurnDirectionX, transferBurnDirectionY, transferBurnDirectionZ);
+        if (!finite(localThrust) || !finite(desiredDirection)
+                || localThrust.lengthSquared() < 1.0E-8D
+                || desiredDirection.lengthSquared() < 1.0E-8D) {
+            transferBurnAlignment = 0.0D;
+            return;
+        }
+
+        Vector3d worldThrust = orientation.transform(localThrust, new Vector3d());
+        double thrustMagnitude = worldThrust.length();
+        if (!Double.isFinite(thrustMagnitude) || thrustMagnitude < 0.01D) {
+            transferBurnAlignment = 0.0D;
+            return;
+        }
+        desiredDirection.normalize();
+        transferBurnAlignment = worldThrust.dot(desiredDirection) / thrustMagnitude;
+        if (!Double.isFinite(transferBurnAlignment) || transferBurnAlignment < 0.75D) return;
+
+        double projectedThrust = worldThrust.dot(desiredDirection);
+        transferBurnProgress += Math.max(0.0D, projectedThrust) / mass * timeStep;
+        if (!Double.isFinite(transferBurnProgress)) transferBurnProgress = 0.0D;
+        if (transferBurnProgress + 1.0E-6D < transferBurnRequiredDeltaV) return;
+
+        transferBurnProgress = transferBurnRequiredDeltaV;
+        transferBurnActive = false;
+        engineControlState = EngineControlSimulation.State.safe();
+        scanAndControlEngines(level, true);
+        flightState = flightState.withTarget(flightState.targetBodyId(),
+                "Импульс разгона завершён. Двигатели SAFE; далее — свободный перелёт и захват цели.");
+        syncClient();
     }
 
     private void captureSolarSystemAnchor(ServerSubLevel subLevel) {
@@ -1182,22 +1247,28 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             flightState = action.state();
         }
         if (action.accepted()) landingActionSelected = false;
-        if (action.accepted() && level instanceof ServerLevel serverLevel) {
+        if (action.accepted()) {
             transferStabilized = false;
-            int expectedFuel = engineFuelCapacityMb > 0
-                    ? OrbitalFlightSimulation.transferFuelCostMb(physicalRouteDistance) : 0;
-            if (expectedFuel > 0
-                    && consumeOrbitalTransferFuel(serverLevel, physicalRouteDistance) < expectedFuel) {
+            transferBurnActive = true;
+            transferBurnProgress = 0.0D;
+            transferBurnRequiredDeltaV = Math.max(0.1D, transferPlan.departureDeltaV());
+            OrbitalMechanicsSimulation.Vector3 burnDirection =
+                    OrbitalNavigationSimulation.departureDirection(
+                            flightState.currentBodyId(), flightState.targetBodyId(), now);
+            transferBurnDirectionX = burnDirection.x();
+            transferBurnDirectionY = burnDirection.y();
+            transferBurnDirectionZ = burnDirection.z();
+            transferBurnAlignment = 0.0D;
+            if (!burnDirection.isFinite() || burnDirection.length() < 0.5D) {
+                transferBurnActive = false;
                 flightState = new OrbitalFlightSimulation.State(
                         OrbitalFlightSimulation.Phase.LOW_ORBIT,
                         flightState.currentBodyId(), flightState.targetBodyId(),
                         flightState.ascentStartAltitude(), 0, 0, 0, 0,
-                        "Импульс отменён: не удалось списать нужное количество топлива.");
+                        "Манёвр отменён: не удалось рассчитать направление импульса.");
                 syncClient();
                 return flightState.message();
             }
-            // Keep the already armed controller active: propulsion must perform the
-            // real departure burn. Sable gravity then carries the vehicle through coast.
         }
         syncClient();
         return flightState.message();
@@ -1237,6 +1308,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 "Перехват успешен: корабль захвачен орбитой " + target.nameRu() + ".");
         transferMotionReady = false;
         transferTargetBodyId = "";
+        transferBurnActive = false;
+        transferBurnAlignment = 0.0D;
         engineControlState = EngineControlSimulation.State.safe();
         scanAndControlEngines(serverLevel, true);
         generateBodyForOrbit(serverLevel, target.id(), gameTime);
@@ -1253,6 +1326,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     public String abortFlight() {
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.abort(flightState);
+        if (action.accepted()) transferBurnActive = false;
         flightState = action.state();
         if (flightState.phase() != OrbitalFlightSimulation.Phase.DESCENT) {
             descentTargetReady = false;
@@ -1543,12 +1617,28 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     "R-CLICK: PAGE"
             };
         }
-        String window = plan.windowOpen() ? "WINDOW OPEN"
-                : "WAIT " + formatPlanDuration(plan.waitTicks());
+        String window;
+        String impulse;
+        String duration;
+        if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
+            if (transferBurnActive) {
+                if (!engineControlState.armed() || activeEngineCount == 0) window = "BURN PAUSED";
+                else window = transferBurnAlignment >= 0.75D ? "BURN ALIGNED" : "ALIGN VECTOR";
+                impulse = String.format(Locale.ROOT, "DV %.1f/%.1f",
+                        transferBurnProgress, transferBurnRequiredDeltaV);
+            } else {
+                window = "COAST / ARRIVAL";
+                impulse = "DEPARTURE DONE";
+            }
+            duration = "ETA " + formatPlanDuration(flightState.transferTicksRemaining());
+        } else {
+            window = plan.windowOpen() ? "WINDOW OPEN"
+                    : "WAIT " + formatPlanDuration(plan.waitTicks());
+            impulse = String.format(Locale.ROOT, "DV OUT %.2f", plan.departureDeltaV());
+            duration = "TOF " + formatPlanDuration(plan.flightTicks());
+        }
         String phase = String.format(Locale.ROOT, "PHASE %03.0f>%03.0f",
                 plan.currentPhaseDegrees(), plan.requiredPhaseDegrees());
-        String deltaV = String.format(Locale.ROOT, "DV %.2f OUT %.2f",
-                plan.totalDeltaV(), plan.departureDeltaV());
         String arrival = String.format(Locale.ROOT, "ARRIVE DV %.2f", plan.arrivalDeltaV());
         String mode = plan.localRoute() ? "LOCAL RENDEZVOUS" : "HOHMANN TRANSFER";
         return new String[]{
@@ -1556,9 +1646,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 "TARGET " + target.toUpperCase(Locale.ROOT),
                 mode,
                 window,
-                "TOF " + formatPlanDuration(plan.flightTicks()),
+                duration,
                 phase,
-                deltaV,
+                impulse,
                 arrival
         };
     }
@@ -1730,6 +1820,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putInt("ActiveEngineCount", activeEngineCount);
         tag.putDouble("CurrentEngineThrust", currentEngineThrust);
         tag.putDouble("MaximumEngineThrust", maximumEngineThrust);
+        tag.putDouble("EngineThrustDirectionLocalX", engineThrustDirectionLocalX);
+        tag.putDouble("EngineThrustDirectionLocalY", engineThrustDirectionLocalY);
+        tag.putDouble("EngineThrustDirectionLocalZ", engineThrustDirectionLocalZ);
+        tag.putBoolean("TransferBurnActive", transferBurnActive);
+        tag.putDouble("TransferBurnProgress", transferBurnProgress);
+        tag.putDouble("TransferBurnRequiredDeltaV", transferBurnRequiredDeltaV);
+        tag.putDouble("TransferBurnDirectionX", transferBurnDirectionX);
+        tag.putDouble("TransferBurnDirectionY", transferBurnDirectionY);
+        tag.putDouble("TransferBurnDirectionZ", transferBurnDirectionZ);
+        tag.putDouble("TransferBurnAlignment", transferBurnAlignment);
         tag.putInt("EngineFuelAmountMb", engineFuelAmountMb);
         tag.putInt("EngineFuelCapacityMb", engineFuelCapacityMb);
         tag.putBoolean("EngineControlWasLinked", engineControlWasLinked);
@@ -1835,6 +1935,23 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         activeEngineCount = Math.max(0, tag.getInt("ActiveEngineCount"));
         currentEngineThrust = Math.max(0.0D, tag.getDouble("CurrentEngineThrust"));
         maximumEngineThrust = Math.max(0.0D, tag.getDouble("MaximumEngineThrust"));
+        engineThrustDirectionLocalX = tag.getDouble("EngineThrustDirectionLocalX");
+        engineThrustDirectionLocalY = tag.getDouble("EngineThrustDirectionLocalY");
+        engineThrustDirectionLocalZ = tag.getDouble("EngineThrustDirectionLocalZ");
+        transferBurnActive = tag.getBoolean("TransferBurnActive");
+        transferBurnProgress = Math.max(0.0D, tag.getDouble("TransferBurnProgress"));
+        transferBurnRequiredDeltaV = Math.max(0.0D, tag.getDouble("TransferBurnRequiredDeltaV"));
+        transferBurnDirectionX = tag.getDouble("TransferBurnDirectionX");
+        transferBurnDirectionY = tag.getDouble("TransferBurnDirectionY");
+        transferBurnDirectionZ = tag.getDouble("TransferBurnDirectionZ");
+        transferBurnAlignment = tag.getDouble("TransferBurnAlignment");
+        if (!Double.isFinite(engineThrustDirectionLocalX)) engineThrustDirectionLocalX = 0.0D;
+        if (!Double.isFinite(engineThrustDirectionLocalY)) engineThrustDirectionLocalY = 0.0D;
+        if (!Double.isFinite(engineThrustDirectionLocalZ)) engineThrustDirectionLocalZ = 0.0D;
+        if (!Double.isFinite(transferBurnDirectionX)) transferBurnDirectionX = 0.0D;
+        if (!Double.isFinite(transferBurnDirectionY)) transferBurnDirectionY = 0.0D;
+        if (!Double.isFinite(transferBurnDirectionZ)) transferBurnDirectionZ = 0.0D;
+        if (!Double.isFinite(transferBurnAlignment)) transferBurnAlignment = 0.0D;
         engineFuelAmountMb = Math.max(0, tag.getInt("EngineFuelAmountMb"));
         engineFuelCapacityMb = Math.max(0, tag.getInt("EngineFuelCapacityMb"));
         engineControlWasLinked = tag.getBoolean("EngineControlWasLinked");

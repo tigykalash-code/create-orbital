@@ -115,6 +115,42 @@ public final class OrbitalNavigationSimulation {
                 synodic, windowOpen ? "Окно перелёта открыто." : "Ожидание следующего окна Хомана.");
     }
 
+    /**
+     * Unit world-space direction for the departure impulse. Outward transfers
+     * use the origin body's prograde tangent; inward transfers use retrograde.
+     * Local moon/parent routes point along the current relative position.
+     */
+    public static OrbitalMechanicsSimulation.Vector3 departureDirection(
+            String originId, String targetId, long gameTime) {
+        Body origin = CelestialSystem.findBody(originId).orElse(null);
+        Body target = CelestialSystem.findBody(targetId).orElse(null);
+        if (origin == null || target == null || origin.isStar() || target.isStar()
+                || origin.id().equals(target.id())) {
+            return new OrbitalMechanicsSimulation.Vector3(0.0D, 0.0D, 0.0D);
+        }
+
+        String originPrimaryId = primaryBodyId(origin);
+        String targetPrimaryId = primaryBodyId(target);
+        if (originPrimaryId.equals(targetPrimaryId)) {
+            CelestialSystem.Position from = CelestialSystem.positionAt(origin.id(), gameTime);
+            CelestialSystem.Position to = CelestialSystem.positionAt(target.id(), gameTime);
+            return new OrbitalMechanicsSimulation.Vector3(
+                    to.x() - from.x(), 0.0D, to.z() - from.z()).normalized();
+        }
+
+        Body primary = CelestialSystem.findBody(originPrimaryId).orElse(null);
+        Body destination = CelestialSystem.findBody(targetPrimaryId).orElse(null);
+        if (primary == null || destination == null) {
+            return new OrbitalMechanicsSimulation.Vector3(0.0D, 0.0D, 0.0D);
+        }
+        CelestialSystem.Position before = CelestialSystem.positionAt(primary.id(), gameTime - 1L);
+        CelestialSystem.Position after = CelestialSystem.positionAt(primary.id(), gameTime + 1L);
+        OrbitalMechanicsSimulation.Vector3 tangent = new OrbitalMechanicsSimulation.Vector3(
+                after.x() - before.x(), 0.0D, after.z() - before.z()).normalized();
+        boolean outbound = destination.orbitalRadius() > primary.orbitalRadius();
+        return outbound ? tangent : tangent.multiply(-1.0D);
+    }
+
     public static double solarGravitationalParameter() {
         Body earth = CelestialSystem.findBody("terra").orElseThrow();
         double radius = earth.orbitalRadius();
