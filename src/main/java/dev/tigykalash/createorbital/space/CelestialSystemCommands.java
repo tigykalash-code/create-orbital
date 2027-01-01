@@ -32,7 +32,9 @@ public final class CelestialSystemCommands {
                                         CelestialSystem.BODIES.stream().map(Body::id).toList(), builder))
                                 .executes(CelestialSystemCommands::inspectBody)))
                 .then(Commands.literal("research")
-                        .executes(CelestialSystemCommands::listResearch)));
+                        .executes(CelestialSystemCommands::listResearch))
+                .then(Commands.literal("satellites")
+                        .executes(CelestialSystemCommands::listSatellites)));
     }
 
     private static int listBodies(CommandContext<CommandSourceStack> context) {
@@ -86,6 +88,26 @@ public final class CelestialSystemCommands {
                     "  • " + bodyName + " — " + name + " — первый исследователь: " + entry.getValue()), false);
         }
         return research.surveyedCount() + research.landmarkSurveyCount();
+    }
+
+
+    private static int listSatellites(CommandContext<CommandSourceStack> context) {
+        OrbitalSatelliteSavedData data = OrbitalSatelliteSavedData.get(context.getSource().getLevel());
+        context.getSource().sendSuccess(() -> Component.literal(
+                "Орбитальные спутники: " + data.count() + "/" + OrbitalSatelliteSavedData.MAX_SATELLITES), false);
+        if (data.all().isEmpty()) {
+            context.getSource().sendSuccess(() -> Component.literal(
+                    "Спутников пока нет. Используй комплект развёртывания на низкой орбите."), false);
+            return 0;
+        }
+        for (OrbitalSatelliteSavedData.Satellite satellite : data.all()) {
+            String body = CelestialSystem.findBody(satellite.bodyId())
+                    .map(Body::nameRu).orElse(satellite.bodyId());
+            context.getSource().sendSuccess(() -> Component.literal(
+                    satellite.id() + " | " + body + " | оператор: " + satellite.owner()
+                            + " | орбита: " + String.format(Locale.ROOT, "%.0f", satellite.orbitRadius()) + " u"), false);
+        }
+        return data.count();
     }
 
     private static int inspectBody(CommandContext<CommandSourceStack> context) {

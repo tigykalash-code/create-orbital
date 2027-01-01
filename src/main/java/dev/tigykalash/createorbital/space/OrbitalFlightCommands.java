@@ -59,7 +59,7 @@ public final class OrbitalFlightCommands {
         return 1;
     }
 
-    private static AvionicsModuleBlockEntity findComputer(ServerPlayer player) {
+    public static AvionicsModuleBlockEntity findComputer(ServerPlayer player) {
         Level level = player.level();
         BlockPos origin = player.blockPosition();
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();

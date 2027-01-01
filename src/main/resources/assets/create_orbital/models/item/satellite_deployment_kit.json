@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "create_orbital:item/satellite_deployment_kit"
+  }
+}

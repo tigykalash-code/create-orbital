@@ -15,6 +15,9 @@ import dev.tigykalash.createorbital.space.OrbitalMotionSimulation;
 import dev.tigykalash.createorbital.space.PlanetSurfaceGenerator;
 import dev.tigykalash.createorbital.space.PowerStorageSimulation;
 import dev.tigykalash.createorbital.space.SolarSystemSavedData;
+import dev.tigykalash.createorbital.space.OrbitalSatelliteSavedData;
+import dev.tigykalash.createorbital.space.SatelliteDeploymentSimulation;
+import dev.tigykalash.createorbital.space.SatelliteStructureGenerator;
 import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
 import dev.propulsionteam.propulsionsimulated.content.thruster.thruster.ThrusterBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -1065,6 +1068,58 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case TRANSFER, DESCENT -> abortFlight();
             default -> "Действие недоступно в фазе " + OrbitalFlightSimulation.phaseLabel(flightState.phase());
         };
+    }
+
+
+    public boolean deploySatellite(Player player) {
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel serverLevel) || level.isClientSide) {
+            player.displayClientMessage(Component.literal("Спутник можно развернуть только на сервере."), true);
+            return false;
+        }
+        if (!SatelliteDeploymentSimulation.canDeploy(flightState.phase())) {
+            player.displayClientMessage(Component.literal(
+                    "Развёртывание доступно только после выхода на низкую орбиту."), true);
+            return false;
+        }
+        if (!isPowered() || !telemetryLinked) {
+            player.displayClientMessage(Component.literal(
+                    "Для развёртывания спутника нужен включённый компьютер и телеметрия корабля."), true);
+            return false;
+        }
+
+        CelestialSystem.Body body = CelestialSystem.findBody(flightState.currentBodyId()).orElse(null);
+        if (body == null || body.isStar()) {
+            player.displayClientMessage(Component.literal("Текущее небесное тело не поддерживает такую орбиту."), true);
+            return false;
+        }
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        if (!system.isInitialized()) {
+            player.displayClientMessage(Component.literal("Карта Солнечной системы ещё не привязана к миру."), true);
+            return false;
+        }
+
+        long gameTime = level.getGameTime();
+        CelestialSystem.Position centre = system.worldPosition(body.id(), gameTime);
+        OrbitalSatelliteSavedData satellites = OrbitalSatelliteSavedData.get(serverLevel);
+        int sequence = satellites.forBody(body.id()).size();
+        SatelliteDeploymentSimulation.OrbitSlot slot = SatelliteDeploymentSimulation.slotFor(
+                body.id(), centre.x(), PlanetSurfaceGenerator.PLANET_CENTER_Y, centre.z(), sequence);
+        CelestialSystem.Position position = new CelestialSystem.Position(slot.x(), slot.y(), slot.z());
+        OrbitalSatelliteSavedData.Satellite satellite = satellites.deploy(
+                body.id(), player.getGameProfile().getName(), gameTime,
+                position, slot.radius(), slot.phaseRadians()).orElse(null);
+        if (satellite == null) {
+            player.displayClientMessage(Component.literal(
+                    "Достигнут предел спутников или не удалось рассчитать орбиту."), true);
+            return false;
+        }
+
+        SatelliteStructureGenerator.generate(serverLevel, satellite);
+        player.displayClientMessage(Component.literal(
+                "Спутник " + satellite.id() + " развёрнут на орбите: " + body.nameRu()
+                        + ". Всего в системе: " + satellites.count()), false);
+        return true;
     }
 
     public String getTargetBodyId() { return flightState.targetBodyId(); }
