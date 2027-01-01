@@ -90,3 +90,10 @@
 - [ ] Real in-game celestial map and target tracking.
 - [ ] Planetary surface dimensions, biomes, resources and landing zones.
 - [ ] Surface exploration, launch sites and orbital infrastructure.
+
+
+### Dev.82 — solar map display
+- [x] Add a compact top-down map to the MFD.
+- [x] Plot current orbital positions for planets and parented moons.
+- [x] Highlight the selected navigation target.
+- [x] Add an automated test for MFD solar-map output.

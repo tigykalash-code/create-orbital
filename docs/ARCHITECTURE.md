@@ -113,3 +113,8 @@ A standalone `pilot_seat` block creates a per-block invisible ArmorStand passeng
 `CelestialSystem` contains a deterministic game-scale star system with a star, rocky and habitable planets, gas/ice giants, a dwarf planet and parented moons. Positions are evaluated from world game time with a Newton-solved Kepler eccentric anomaly. Moon positions are the sum of their parent's position and their own local orbit. Distances/periods are normalized gameplay values rather than real astronomical units.
 
 The MFD's fifth page, **SOLAR NAV**, shows a selected body, its type and parent, game-scale orbital radius and period, and live X/Z map coordinates. Shift-right-click on the flight-control panel cycles the linked computer's target; the target ID is persisted in the computer BlockEntity. This is currently navigation/catalogue data only: persistent spacecraft orbit propagation, transfers, actual planet dimensions and landing still belong to later milestones.
+
+
+## Dev.82 — orbital map display
+
+The modular MFD now has six pages. Page five is the target/orbit data view; page six is a compact top-down 19x5 orbital map. Each celestial body is plotted from the deterministic game-time position, the Sun is marked at the centre, and the selected target is shown with an uppercase marker. Page selection remains ordinary right-click on the MFD; Shift+right-click on the flight-control panel advances the computer's target.
