@@ -13,6 +13,16 @@ public final class PlanetarySampleItem extends Item {
         super(properties);
     }
 
+    public static String getBodyId(ItemStack stack) {
+        var data = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        return data == null ? "" : data.copyTag().getString("OrbitalBodyId");
+    }
+
+    public static String getLandmarkId(ItemStack stack) {
+        var data = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        return data == null ? "" : data.copyTag().getString("OrbitalLandmarkId");
+    }
+
     @Override
     public void appendHoverText(
             ItemStack stack,
