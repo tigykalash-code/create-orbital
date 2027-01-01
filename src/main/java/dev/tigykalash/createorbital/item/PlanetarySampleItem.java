@@ -1,5 +1,8 @@
 package dev.tigykalash.createorbital.item;
 
+import dev.tigykalash.createorbital.space.CelestialSystem;
+import dev.tigykalash.createorbital.space.PlanetarySurfaceFeatureSimulation;
+import dev.tigykalash.createorbital.space.PlanetVisualScale;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -32,6 +35,21 @@ public final class PlanetarySampleItem extends Item {
     ) {
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
         tooltipComponents.add(Component.literal("Материальный образец, полученный планетарным сканером."));
-        tooltipComponents.add(Component.literal("Название хранит небесное тело и исследованный объект."));
+        String bodyId = getBodyId(stack);
+        String landmarkId = getLandmarkId(stack);
+        if (!bodyId.isBlank()) {
+            String bodyName = CelestialSystem.findBody(bodyId)
+                    .map(CelestialSystem.Body::nameRu).orElse(bodyId);
+            tooltipComponents.add(Component.literal("Небесное тело: " + bodyName));
+        }
+        if (!bodyId.isBlank() && !landmarkId.isBlank()) {
+            int radius = CelestialSystem.findBody(bodyId)
+                    .map(body -> PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())).orElse(0);
+            String landmarkName = PlanetarySurfaceFeatureSimulation
+                    .findLandmark(bodyId, landmarkId, radius)
+                    .map(PlanetarySurfaceFeatureSimulation.Landmark::nameRu).orElse(landmarkId);
+            tooltipComponents.add(Component.literal("Объект: " + landmarkName));
+            tooltipComponents.add(Component.literal("ID: " + bodyId + "/" + landmarkId));
+        }
     }
 }
