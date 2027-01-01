@@ -216,10 +216,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return;
         }
         if (isDisplayModule()) {
-            displayPage = (displayPage + 1) % 6;
+            displayPage = (displayPage + 1) % 7;
             syncClient();
             player.displayClientMessage(Component.literal(
-                    "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/6)"), true);
+                    "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/7)"), true);
             return;
         }
         if (isEngineControlModule()) {
@@ -294,6 +294,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         BlockPos oldCapsule = linkedCapsulePos;
         BlockPos oldLifeSupport = linkedLifeSupportPos;
         BlockPos oldPowerUnit = linkedPowerUnitPos;
+        BlockPos oldEngineControl = linkedEngineControlPos;
         boolean oldPower = networkPowered;
         if (isPowerModule()) {
             linkedComputerPos = null;
@@ -334,6 +335,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (!samePos(oldComputer, linkedComputerPos) || !samePos(oldCapsule, linkedCapsulePos)
                 || !samePos(oldLifeSupport, linkedLifeSupportPos)
                 || !samePos(oldPowerUnit, linkedPowerUnitPos)
+                || !samePos(oldEngineControl, linkedEngineControlPos)
                 || oldPower != networkPowered) syncClient();
     }
 
@@ -393,8 +395,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     if (!(level.getBlockEntity(candidate) instanceof AbstractThrusterBlockEntity thruster)
                             || !thruster.isController()) continue;
                     engines++;
-                    if (thruster.isActive()) active++;
-                    thrust += Math.max(0.0D, thruster.getCurrentThrust());
+                    double engineThrust = Math.max(0.0D, thruster.getCurrentThrust());
+                    if (engineThrust > 0.01D) active++;
+                    thrust += engineThrust;
                     maxThrust += Math.max(0.0D, thruster.getMaxThrustPn());
                     fuel += Math.max(0, thruster.getFuelAmountMb());
                     fuelCapacity += Math.max(0, thruster.getFuelCapacityMb());
@@ -663,6 +666,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     ? new CelestialSystem.Position(computer.worldX, 0.0D, computer.worldZ) : null;
             return CelestialSystem.orbitalMapRows(computer.targetBodyId, gameTime, craft);
         }
+        if (displayPage == 6) return computer.getEngineStatusRows();
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -756,6 +760,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 3 -> "SYSTEM STATUS";
             case 4 -> "SOLAR NAV";
             case 5 -> "SOLAR MAP";
+            case 6 -> "ENGINE STATUS";
             default -> "NAV / FLIGHT";
         };
     }
@@ -814,7 +819,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 6);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 7);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")
