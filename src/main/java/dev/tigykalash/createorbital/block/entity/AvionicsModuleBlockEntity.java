@@ -81,6 +81,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double engineThrustDirectionLocalZ;
     private boolean transferBurnActive;
     private boolean transferCaptureBurnPlanned;
+    private boolean descentBurnPlanned;
     private double transferBurnProgress;
     private UUID dockingPartnerSubLevelId;
     private BlockPos dockingPartnerComputerPos;
@@ -661,10 +662,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 new OrbitalMechanicsSimulation.Vector3(velocity.x, velocity.y, velocity.z);
         OrbitalMechanicsSimulation.Vector3 gravity =
                 OrbitalPhysicsSimulation.gravityAt(craftPosition, system, now);
-        if (flightState.phase() != OrbitalFlightSimulation.Phase.TRANSFER) {
-            gravity = gravity.add(OrbitalPhysicsSimulation.atmosphericDrag(
-                    flightState.currentBodyId(), craftPosition, craftVelocity, system, now));
-        }
+        String atmosphericBodyId = switch (flightState.phase()) {
+            case TRANSFER, DESCENT -> flightState.targetBodyId();
+            default -> flightState.currentBodyId();
+        };
+        gravity = gravity.add(OrbitalPhysicsSimulation.atmosphericDrag(
+                atmosphericBodyId, craftPosition, craftVelocity, system, now));
 
         Vector3d worldGravity = new Vector3d(DimensionPhysicsData.getGravity(level));
         if (!finite(worldGravity)) worldGravity.set(0.0D, -OrbitalMechanicsSimulation.STANDARD_GRAVITY, 0.0D);
@@ -687,7 +690,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     private void tickTransferDepartureBurn(
             ServerLevel level, Quaterniond orientation, double mass, double timeStep) {
-        if (flightState.phase() != OrbitalFlightSimulation.Phase.TRANSFER
+        boolean transferBurn = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER;
+        boolean deorbitBurn = flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT && descentBurnPlanned;
+        if ((!transferBurn && !deorbitBurn)
                 || !transferBurnActive || !engineControlState.armed()
                 || engineControlState.throttle() <= 0.0F || !engineControlWasLinked
                 || transferBurnRequiredDeltaV <= 0.0D || mass <= 0.0D) return;
@@ -724,9 +729,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         engineControlState = EngineControlSimulation.State.safe();
         scanAndControlEngines(level, true);
         flightState = flightState.withTarget(flightState.targetBodyId(),
-                transferCaptureBurnPlanned
-                        ? "Тормозной импульс завершён. Двигатели SAFE; проверяется захват орбиты."
-                        : "Импульс разгона завершён. Двигатели SAFE; далее — свободный перелёт и захват цели.");
+                descentBurnPlanned
+                        ? "Деорбитальный импульс завершён. Двигатели SAFE; выполняется физическое снижение."
+                        : transferCaptureBurnPlanned
+                                ? "Тормозной импульс завершён. Двигатели SAFE; проверяется захват орбиты."
+                                : "Импульс разгона завершён. Двигатели SAFE; далее — свободный перелёт и захват цели.");
+        if (descentBurnPlanned) descentBurnPlanned = false;
         syncClient();
     }
 
@@ -770,15 +778,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
         OrbitalFlightSimulation.State previous = flightState;
         OrbitalMechanicsSimulation.OrbitElements orbit = null;
-        double referenceRadius = OrbitalPhysicsSimulation.referenceRadius(flightState.currentBodyId());
+        String referenceBodyId = flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT
+                ? flightState.targetBodyId() : flightState.currentBodyId();
+        double referenceRadius = OrbitalPhysicsSimulation.referenceRadius(referenceBodyId);
         if (level instanceof ServerLevel serverLevel) {
             SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
             RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
             if (system.isInitialized() && handle != null && handle.isValid()) {
                 Vector3d ship = new Vector3d(subLevel.logicalPose().position());
                 Vector3d velocity = handle.getLinearVelocity(new Vector3d());
+                String orbitBodyId = flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT
+                        ? flightState.targetBodyId() : flightState.currentBodyId();
                 orbit = OrbitalPhysicsSimulation.calculateOrbit(
-                        flightState.currentBodyId(),
+                        orbitBodyId,
                         new OrbitalMechanicsSimulation.Vector3(ship.x, ship.y, ship.z),
                         new OrbitalMechanicsSimulation.Vector3(velocity.x, velocity.y, velocity.z),
                         system, now);
@@ -808,9 +820,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 }
                 case DESCENT -> prepareDescentMotion(subLevel, flightState.targetBodyId(), now);
                 case SURFACE -> {
-                    teleportToLandingSite(subLevel, flightState.currentBodyId(), now);
                     descentTargetReady = false;
                     descentTargetBodyId = "";
+                    descentBurnPlanned = false;
+                    transferBurnActive = false;
+                    engageOrbitalEngineSafe(level);
                 }
                 default -> {
                 }
@@ -902,16 +916,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (!(level instanceof ServerLevel serverLevel)) return;
         CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
         if (body == null || !body.isLandable()) return;
-
         SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
         if (!system.isInitialized()) return;
         CelestialSystem.Position center = system.worldPosition(bodyId, gameTime);
         BlockPos landing = PlanetSurfaceGenerator.generateLandingSite(
                 serverLevel, body, (int) Math.round(center.x()), (int) Math.round(center.z()));
-        Vector3d start = new Vector3d(subLevel.logicalPose().position());
-        descentStartX = start.x;
-        descentStartY = start.y;
-        descentStartZ = start.z;
         descentTargetX = landing.getX() + 0.5D;
         descentTargetY = landing.getY();
         descentTargetZ = landing.getZ() + 0.5D;
@@ -919,70 +928,53 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         descentTargetReady = true;
     }
 
+    /** Confirm landing from actual rigid-body contact; never interpolate or teleport the ship. */
     private void tickDescentMotion(ServerSubLevel subLevel, long gameTime) {
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel serverLevel)) return;
         if (!descentTargetReady || !flightState.targetBodyId().equals(descentTargetBodyId)) {
             prepareDescentMotion(subLevel, flightState.targetBodyId(), gameTime);
         }
-        if (!descentTargetReady) {
-            stabilizeCraft(subLevel);
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
+        if (!system.isInitialized() || handle == null || !handle.isValid()) return;
+
+        String bodyId = flightState.targetBodyId();
+        Vector3d position = new Vector3d(subLevel.logicalPose().position());
+        Vector3d velocity = handle.getLinearVelocity(new Vector3d());
+        if (!finite(position) || !finite(velocity)) return;
+        CelestialSystem.Position center = OrbitalPhysicsSimulation.centre(bodyId, system, gameTime);
+        Vector3d relativePosition = new Vector3d(
+                position.x - center.x(), position.y - center.y(), position.z - center.z());
+        double distance = relativePosition.length();
+        double altitude = distance - OrbitalPhysicsSimulation.referenceRadius(bodyId);
+        double radialSpeed = distance > 1.0E-6D
+                ? relativePosition.dot(velocity) / distance : velocity.y;
+        double speed = velocity.length();
+
+        if (OrbitalMechanicsSimulation.isSoftTouchdown(altitude, speed, radialSpeed, 2.5D)) {
+            String name = CelestialSystem.findBody(bodyId)
+                    .map(CelestialSystem.Body::nameRu).orElse(bodyId);
+            flightState = new OrbitalFlightSimulation.State(
+                    OrbitalFlightSimulation.Phase.SURFACE, bodyId, bodyId,
+                    flightState.ascentStartAltitude(), 0, 0, 0, 0,
+                    "Мягкое касание поверхности " + name + " подтверждено физикой.");
+            descentTargetReady = false;
+            descentTargetBodyId = "";
+            descentBurnPlanned = false;
+            transferBurnActive = false;
+            engineControlState = EngineControlSimulation.State.safe();
+            scanAndControlEngines(serverLevel, true);
+            syncClient();
             return;
         }
-        OrbitalMotionSimulation.Vector point = OrbitalMotionSimulation.descentPosition(
-                new OrbitalMotionSimulation.Vector(descentStartX, descentStartY, descentStartZ),
-                new OrbitalMotionSimulation.Vector(descentTargetX, descentTargetY, descentTargetZ),
-                flightState.progress());
-        teleportSubLevel(subLevel, new Vector3d(point.x(), point.y(), point.z()));
-    }
 
-    private void teleportToOrbit(ServerSubLevel subLevel, String bodyId, long gameTime) {
-        CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
-        if (body == null || !solarSystemAnchored) return;
-        Level level = getLevel();
-        if (!(level instanceof ServerLevel serverLevel)) return;
-        Vector3d ship = new Vector3d(subLevel.logicalPose().position());
-        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
-        system.initializeIfAbsent(flightState.currentBodyId(), ship.x, ship.z, gameTime);
-        CelestialSystem.Position bodyPosition = system.worldPosition(bodyId, gameTime);
-        double x = bodyPosition.x();
-        double z = bodyPosition.z();
-        PlanetSurfaceGenerator.generateOrbitBody(serverLevel, body, (int) Math.round(x), (int) Math.round(z));
-        double orbitRadius = PlanetSurfaceGenerator.visualRadius(body) + OrbitalFlightSimulation.ORBIT_ALTITUDE;
-        double y = PlanetSurfaceGenerator.PLANET_CENTER_Y;
-        teleportSubLevel(subLevel, new Vector3d(x + orbitRadius, y, z));
-    }
-
-    private void teleportToLandingSite(ServerSubLevel subLevel, String bodyId, long gameTime) {
-        CelestialSystem.Body body = CelestialSystem.findBody(bodyId).orElse(null);
-        if (body == null || !solarSystemAnchored) return;
-        Level level = getLevel();
-        if (!(level instanceof ServerLevel serverLevel)) return;
-        Vector3d ship = new Vector3d(subLevel.logicalPose().position());
-        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
-        system.initializeIfAbsent(flightState.currentBodyId(), ship.x, ship.z, gameTime);
-        CelestialSystem.Position bodyPosition = system.worldPosition(bodyId, gameTime);
-        int x = (int) Math.round(bodyPosition.x());
-        int z = (int) Math.round(bodyPosition.z());
-        if (!descentTargetReady || !bodyId.equals(descentTargetBodyId)) {
-            BlockPos landing = PlanetSurfaceGenerator.generateLandingSite(serverLevel, body, x, z);
-            descentTargetX = landing.getX() + 0.5D;
-            descentTargetY = landing.getY();
-            descentTargetZ = landing.getZ() + 0.5D;
+        if (gameTime % 20L == 0L) {
+            flightState = flightState.withTarget(bodyId,
+                    String.format(Locale.ROOT, "СНИЖЕНИЕ: высота %.0f, скорость %.1f, вертикальная %.1f.",
+                            Math.max(0.0D, altitude), speed, radialSpeed));
+            syncClient();
         }
-        teleportSubLevel(subLevel, new Vector3d(descentTargetX, descentTargetY, descentTargetZ));
-        descentTargetReady = false;
-        descentTargetBodyId = "";
-        solarSystemAnchored = true;
-    }
-
-    private void teleportSubLevel(ServerSubLevel subLevel, Vector3d destination) {
-        RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
-        if (handle == null || !handle.isValid()) return;
-        Vector3d linear = handle.getLinearVelocity(new Vector3d());
-        Vector3d angular = handle.getAngularVelocity(new Vector3d());
-        handle.addLinearAndAngularVelocity(linear.negate(), angular.negate());
-        subLevel.logicalPose().position().set(destination);
-        handle.teleport(destination, subLevel.logicalPose().orientation());
-        subLevel.updateLastPose();
     }
 
     private CelestialSystem.Position getFlightMapPosition(long gameTime) {
@@ -1660,9 +1652,82 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     public String beginFlightLanding() {
+        if (!(getLevel() instanceof ServerLevel serverLevel)) {
+            return "Посадка доступна только на сервере.";
+        }
+        scanAndControlEngines(serverLevel, true);
+        if (!telemetryLinked || !engineControlWasLinked || engineCount < 1) {
+            return "Для деорбитального импульса нужны телеметрия, двигатели и подключённая панель управления.";
+        }
+        if (!engineControlState.armed() || engineControlState.throttle() < 0.25F) {
+            return "Для деорбитального импульса включи ARM и установи газ не ниже 25%.";
+        }
+        if (engineFuelCapacityMb > 0 && engineFuelAmountMb <= 0) {
+            return "Жидкостные баки пусты. Заправь двигатели перед снижением.";
+        }
+
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(serverLevel);
+        if (container == null) return "Физический контейнер Sable недоступен.";
+        ServerSubLevel ownSubLevel = null;
+        for (ServerSubLevel candidate : container.getAllSubLevels()) {
+            if (candidate.isRemoved()) continue;
+            for (BlockEntitySubLevelActor actor : candidate.getPlot().getBlockEntityActors()) {
+                if (actor == this) {
+                    ownSubLevel = candidate;
+                    break;
+                }
+            }
+            if (ownSubLevel != null) break;
+        }
+        if (ownSubLevel == null) return "Бортовой компьютер не связан с физическим кораблём.";
+
+        String bodyId = flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT
+                ? flightState.targetBodyId() : flightState.currentBodyId();
+        SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+        if (!system.isInitialized()) return "Координаты Солнечной системы ещё не синхронизированы.";
+        RigidBodyHandle handle = RigidBodyHandle.of(ownSubLevel);
+        if (handle == null || !handle.isValid()) return "Физическая телеметрия корабля недоступна.";
+        Vector3d position = new Vector3d(ownSubLevel.logicalPose().position());
+        Vector3d velocity = handle.getLinearVelocity(new Vector3d());
+        if (!finite(position) || !finite(velocity)) return "Некорректная физическая телеметрия.";
+
+        CelestialSystem.Position center = OrbitalPhysicsSimulation.centre(
+                bodyId, system, serverLevel.getGameTime());
+        OrbitalMechanicsSimulation.Vector3 relativePosition = new OrbitalMechanicsSimulation.Vector3(
+                position.x - center.x(), position.y - center.y(), position.z - center.z());
+        OrbitalMechanicsSimulation.Vector3 relativeVelocity = new OrbitalMechanicsSimulation.Vector3(
+                velocity.x, velocity.y, velocity.z);
+        double mu = OrbitalPhysicsSimulation.gravitationalParameter(bodyId);
+        double surfaceRadius = OrbitalPhysicsSimulation.referenceRadius(bodyId);
+        OrbitalMechanicsSimulation.OrbitElements orbit =
+                OrbitalMechanicsSimulation.calculateOrbit(relativePosition, relativeVelocity, mu);
+        OrbitalMechanicsSimulation.CircularizationBurn deorbit =
+                OrbitalMechanicsSimulation.deorbitBurn(
+                        relativePosition, relativeVelocity, mu, surfaceRadius + 2.0D);
+        boolean needsBurn = deorbit.isValid() && deorbit.deltaV() > 0.05D;
+        if (orbit.bound() && orbit.periapsis() <= surfaceRadius + 4.0D) needsBurn = false;
+        if (needsBurn && (!deorbit.direction().isFinite()
+                || deorbit.direction().length() < 0.5D || !Double.isFinite(deorbit.deltaV()))) {
+            return "Не удалось рассчитать безопасный деорбитальный импульс.";
+        }
+
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginLanding(flightState);
+        if (!action.accepted()) return action.state().message();
         flightState = action.state();
-        if (action.accepted()) landingActionSelected = false;
+        landingActionSelected = false;
+        transferCaptureBurnPlanned = false;
+        descentBurnPlanned = needsBurn;
+        transferBurnActive = needsBurn;
+        transferBurnProgress = 0.0D;
+        transferBurnRequiredDeltaV = needsBurn ? deorbit.deltaV() : 0.0D;
+        transferBurnDirectionX = needsBurn ? deorbit.direction().x() : 0.0D;
+        transferBurnDirectionY = needsBurn ? deorbit.direction().y() : 0.0D;
+        transferBurnDirectionZ = needsBurn ? deorbit.direction().z() : 0.0D;
+        transferBurnAlignment = 0.0D;
+        prepareDescentMotion(ownSubLevel, bodyId, serverLevel.getGameTime());
+        flightState = flightState.withTarget(bodyId, needsBurn
+                ? String.format(Locale.ROOT, "Деорбитальный импульс %.1f Δv: наведи тягу по вектору, ARM включён.", deorbit.deltaV())
+                : "Траектория уже пересекает поверхность. Начато физическое снижение.");
         syncClient();
         return flightState.message();
     }
@@ -1672,6 +1737,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (action.accepted()) {
             transferBurnActive = false;
             transferCaptureBurnPlanned = false;
+            descentBurnPlanned = false;
+            if (flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT) {
+                engineControlState = EngineControlSimulation.State.safe();
+                if (getLevel() instanceof ServerLevel serverLevel) scanAndControlEngines(serverLevel, true);
+            }
         }
         flightState = action.state();
         if (flightState.phase() != OrbitalFlightSimulation.Phase.DESCENT) {
@@ -1966,7 +2036,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         String window;
         String impulse;
         String duration;
-        if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
+        if (flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT) {
+            if (descentBurnPlanned && transferBurnActive) {
+                window = transferBurnAlignment >= 0.75D ? "DEORBIT ALIGNED" : "ALIGN DEORBIT";
+                impulse = String.format(Locale.ROOT, "DV %.1f/%.1f",
+                        transferBurnProgress, transferBurnRequiredDeltaV);
+            } else {
+                window = "ATMOSPHERIC ENTRY";
+                impulse = "BURN " + (descentBurnPlanned ? "WAITING" : "COMPLETE");
+            }
+            duration = "ETA " + formatPlanDuration(flightState.descentTicksRemaining());
+        } else if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
             if (transferBurnActive) {
                 if (!engineControlState.armed() || activeEngineCount == 0) window = "BURN PAUSED";
                 else if (transferCaptureBurnPlanned) {
@@ -2180,6 +2260,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("EngineThrustDirectionLocalZ", engineThrustDirectionLocalZ);
         tag.putBoolean("TransferBurnActive", transferBurnActive);
         tag.putBoolean("TransferCaptureBurnPlanned", transferCaptureBurnPlanned);
+        tag.putBoolean("DescentBurnPlanned", descentBurnPlanned);
         if (dockingPartnerSubLevelId != null) tag.putUUID("DockingPartnerSubLevel", dockingPartnerSubLevelId);
         if (dockingPartnerComputerPos != null) tag.putLong("DockingPartnerComputerPos", dockingPartnerComputerPos.asLong());
         tag.putDouble("TransferBurnProgress", transferBurnProgress);
@@ -2298,6 +2379,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         engineThrustDirectionLocalZ = tag.getDouble("EngineThrustDirectionLocalZ");
         transferBurnActive = tag.getBoolean("TransferBurnActive");
         transferCaptureBurnPlanned = tag.getBoolean("TransferCaptureBurnPlanned");
+        descentBurnPlanned = tag.getBoolean("DescentBurnPlanned");
         dockingPartnerSubLevelId = tag.hasUUID("DockingPartnerSubLevel")
                 ? tag.getUUID("DockingPartnerSubLevel") : null;
         dockingPartnerComputerPos = tag.contains("DockingPartnerComputerPos")

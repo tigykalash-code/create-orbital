@@ -183,6 +183,19 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void descentEstimateCannotDeclareSurfaceWithoutPhysicalTouchdown() {
+        var descent = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.DESCENT, "terra", "terra",
+                0.0D, 0, 0, OrbitalFlightSimulation.LANDING_DURATION_TICKS, 1, "Landing");
+        var afterEta = OrbitalFlightSimulation.tick(descent, 0.0D, 0.0D);
+        assertEquals(OrbitalFlightSimulation.Phase.DESCENT, afterEta.phase());
+        assertEquals(0, afterEta.descentTicksRemaining());
+        assertTrue(afterEta.message().contains("касание"));
+        var aborted = OrbitalFlightSimulation.abort(afterEta);
+        assertEquals(OrbitalFlightSimulation.Phase.DESCENT, aborted.state().phase());
+    }
+
+    @Test
     void lowOrbitCanLandBackOnItsCurrentBody() {
         var lowOrbit = new OrbitalFlightSimulation.State(
                 OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",

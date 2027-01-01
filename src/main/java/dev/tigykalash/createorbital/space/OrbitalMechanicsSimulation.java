@@ -243,6 +243,51 @@ public final class OrbitalMechanicsSimulation {
                 deltaV);
     }
 
+    /** Calculates the impulsive velocity correction that lowers periapsis to targetRadius. */
+    public static CircularizationBurn deorbitBurn(
+            Vector3 relativePosition, Vector3 relativeVelocity, double mu, double targetRadius) {
+        if (relativePosition == null || relativeVelocity == null
+                || !relativePosition.isFinite() || !relativeVelocity.isFinite()
+                || !Double.isFinite(mu) || !Double.isFinite(targetRadius)
+                || mu <= 0.0D || targetRadius <= 0.0D) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        double radius = relativePosition.length();
+        if (!Double.isFinite(radius) || radius <= targetRadius + EPSILON) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        Vector3 angularMomentum = relativePosition.cross(relativeVelocity);
+        if (angularMomentum.lengthSquared() < EPSILON) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        Vector3 radial = relativePosition.multiply(1.0D / radius);
+        Vector3 tangent = angularMomentum.normalized().cross(radial).normalized();
+        double semiMajorAxis = (radius + targetRadius) * 0.5D;
+        double targetSpeedSquared = mu * (2.0D / radius - 1.0D / semiMajorAxis);
+        if (!Double.isFinite(targetSpeedSquared) || targetSpeedSquared <= 0.0D) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        Vector3 targetVelocity = tangent.multiply(Math.sqrt(targetSpeedSquared));
+        Vector3 deltaVelocity = targetVelocity.subtract(relativeVelocity);
+        double deltaV = deltaVelocity.length();
+        if (!Double.isFinite(deltaV)) {
+            return new CircularizationBurn(new Vector3(0.0D, 0.0D, 0.0D), 0.0D);
+        }
+        return new CircularizationBurn(
+                deltaV > EPSILON ? deltaVelocity.multiply(1.0D / deltaV)
+                        : new Vector3(0.0D, 0.0D, 0.0D),
+                deltaV);
+    }
+
+    public static boolean isSoftTouchdown(double altitude, double speed,
+                                          double radialSpeed, double maximumSpeed) {
+        return Double.isFinite(altitude) && Double.isFinite(speed)
+                && Double.isFinite(radialSpeed) && Double.isFinite(maximumSpeed)
+                && altitude <= 2.0D && altitude >= -4.0D
+                && speed >= 0.0D && speed <= maximumSpeed
+                && radialSpeed <= 0.75D;
+    }
+
     /** Patched-conic sphere-of-influence estimate with game-scale safety bounds. */
     public static double sphereOfInfluenceRadius(
             double orbitalRadius, double bodyMu, double parentMu,

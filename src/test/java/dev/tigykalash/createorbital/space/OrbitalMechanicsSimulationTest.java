@@ -114,6 +114,35 @@ class OrbitalMechanicsSimulationTest {
     }
 
     @Test
+    void deorbitBurnLowersPeriapsisFromACircularOrbit() {
+        double mu = 40_000.0D;
+        double currentRadius = 200.0D;
+        double targetRadius = 100.0D;
+        double circularSpeed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, currentRadius);
+        var burn = OrbitalMechanicsSimulation.deorbitBurn(
+                new OrbitalMechanicsSimulation.Vector3(currentRadius, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, circularSpeed), mu, targetRadius);
+        assertTrue(burn.isValid());
+        assertTrue(burn.deltaV() > 0.0D);
+        assertTrue(burn.direction().z() < -0.99D);
+        var postBurnVelocity = new OrbitalMechanicsSimulation.Vector3(0, 0, circularSpeed)
+                .add(burn.direction().multiply(burn.deltaV()));
+        var resultingOrbit = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(currentRadius, 0, 0), postBurnVelocity, mu);
+        assertTrue(resultingOrbit.bound());
+        assertEquals(targetRadius, resultingOrbit.periapsis(), 1.0E-7D);
+        assertEquals(currentRadius, resultingOrbit.apoapsis(), 1.0E-7D);
+    }
+
+    @Test
+    void softTouchdownRequiresLowSpeedAndNearSurfaceAltitude() {
+        assertTrue(OrbitalMechanicsSimulation.isSoftTouchdown(1.0D, 1.5D, -0.5D, 2.5D));
+        assertFalse(OrbitalMechanicsSimulation.isSoftTouchdown(12.0D, 1.0D, -0.5D, 2.5D));
+        assertFalse(OrbitalMechanicsSimulation.isSoftTouchdown(1.0D, 5.0D, -0.5D, 2.5D));
+        assertFalse(OrbitalMechanicsSimulation.isSoftTouchdown(1.0D, 1.0D, 4.0D, 2.5D));
+    }
+
+    @Test
     void sphereOfInfluenceUsesPatchedConicRadiusAndSafetyBounds() {
         double radius = OrbitalMechanicsSimulation.sphereOfInfluenceRadius(
                 5_000, 500, 50_000, 100, 2_000);

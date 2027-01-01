@@ -252,8 +252,9 @@ public final class OrbitalFlightSimulation {
                     0.0D, 0, 0, 0, 0, "Набор высоты отменён."), true);
             case TRANSFER -> new Action(new State(Phase.LOW_ORBIT, state.currentBodyId(), state.currentBodyId(),
                     state.ascentStartAltitude(), 0, 0, 0, 0, "Перелёт отменён. Корабль остался на исходной орбите."), true);
-            case DESCENT -> new Action(new State(Phase.ARRIVAL_ORBIT, state.currentBodyId(), state.targetBodyId(),
-                    state.ascentStartAltitude(), 0, 0, 0, 0, "Снижение отменено. Корабль удерживает орбиту."), true);
+            case DESCENT -> new Action(new State(Phase.DESCENT, state.currentBodyId(), state.targetBodyId(),
+                    state.ascentStartAltitude(), 0, 0, state.descentTicksTotal(),
+                    state.descentTicksRemaining(), "Снижение приостановлено. Траектория остаётся физической; для ухода нужен новый импульс."), true);
             default -> reject(state, "Сейчас нечего отменять.");
         };
     }
@@ -283,15 +284,13 @@ public final class OrbitalFlightSimulation {
         }
         if (state.phase() == Phase.DESCENT) {
             int remaining = Math.max(0, state.descentTicksRemaining() - 1);
-            if (remaining == 0) {
-                Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
-                return new State(Phase.SURFACE, target.id(), target.id(),
-                        state.ascentStartAltitude(), 0, 0, 0, 0,
-                        "Посадка завершена: " + target.nameRu());
-            }
+            String message = remaining == 0 && state.descentTicksRemaining() > 0
+                    ? "Расчётное время снижения истекло. Посадка ещё не подтверждена: продолжай контролируемое снижение."
+                    : state.message();
+            // The timer is an estimate only. Physical contact completes landing.
             return new State(Phase.DESCENT, state.currentBodyId(), state.targetBodyId(),
                     state.ascentStartAltitude(), 0, 0, state.descentTicksTotal(), remaining,
-                    state.message());
+                    message);
         }
         return state;
     }
