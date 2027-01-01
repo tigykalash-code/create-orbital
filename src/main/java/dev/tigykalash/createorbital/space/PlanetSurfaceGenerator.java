@@ -13,7 +13,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
  * Body radii are visual gameplay scale, not astronomical measurements.
  */
 public final class PlanetSurfaceGenerator {
-    private static final int PLANET_CENTER_Y = 96;
+    public static final int PLANET_CENTER_Y = 96;
 
     private PlanetSurfaceGenerator() {
     }
