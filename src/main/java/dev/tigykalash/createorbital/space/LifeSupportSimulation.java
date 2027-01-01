@@ -32,6 +32,11 @@ public final class LifeSupportSimulation {
             return new State(oxygen, pressure, crew, powered, value);
         }
 
+        public State withOxygenAdded(double amount) {
+            return new State(Math.min(MAX_OXYGEN, oxygen + Math.max(0.0D, amount)),
+                    pressure, crew, powered, ventOpen);
+        }
+
         public State tick(int currentCrew) {
             int occupants = Math.max(0, currentCrew);
             double nextOxygen = oxygen;
