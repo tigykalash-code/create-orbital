@@ -257,18 +257,66 @@ public final class PlanetSurfaceGenerator {
             if (dy > -radius / 3) return Blocks.SMOOTH_SANDSTONE.defaultBlockState();
             return Blocks.ORANGE_TERRACOTTA.defaultBlockState();
         }
+        int variant = PlanetarySurfaceFeatureSimulation.surfaceVariant(id, dx, dy, dz);
         return switch (id) {
-            case "mercury" -> Blocks.TUFF.defaultBlockState();
-            case "venus" -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
-            case "mars", "phobos", "deimos", "ceres", "vesta" -> Blocks.RED_SANDSTONE.defaultBlockState();
-            case "io" -> Blocks.BASALT.defaultBlockState();
-            case "luna", "europa", "ganymede", "callisto", "mimas", "enceladus",
-                    "rhea", "iapetus", "miranda", "ariel", "umbriel", "titania",
-                    "oberon", "triton", "charon" -> Blocks.PACKED_ICE.defaultBlockState();
-            case "titan" -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
-            case "uranus" -> Blocks.CYAN_TERRACOTTA.defaultBlockState();
-            case "neptune" -> Blocks.BLUE_ICE.defaultBlockState();
-            case "pluto", "eris", "haumea", "makemake" -> Blocks.BLUE_ICE.defaultBlockState();
+            case "mercury" -> switch (variant) {
+                case 0 -> Blocks.TUFF.defaultBlockState();
+                case 1 -> Blocks.ANDESITE.defaultBlockState();
+                case 2 -> Blocks.STONE.defaultBlockState();
+                default -> Blocks.DIORITE.defaultBlockState();
+            };
+            case "venus" -> switch (variant) {
+                case 0, 1 -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+                case 2 -> Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+                default -> Blocks.MAGMA_BLOCK.defaultBlockState();
+            };
+            case "mars" -> switch (variant) {
+                case 0, 1 -> Blocks.RED_SANDSTONE.defaultBlockState();
+                case 2 -> Blocks.RED_SAND.defaultBlockState();
+                default -> Blocks.TERRACOTTA.defaultBlockState();
+            };
+            case "phobos", "deimos", "ceres", "vesta" -> switch (variant) {
+                case 0, 1 -> Blocks.RED_SANDSTONE.defaultBlockState();
+                case 2 -> Blocks.TUFF.defaultBlockState();
+                default -> Blocks.ANDESITE.defaultBlockState();
+            };
+            case "io" -> switch (variant) {
+                case 0 -> Blocks.BASALT.defaultBlockState();
+                case 1 -> Blocks.BLACKSTONE.defaultBlockState();
+                case 2 -> Blocks.MAGMA_BLOCK.defaultBlockState();
+                default -> Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+            };
+            case "luna", "mimas", "rhea", "iapetus", "miranda", "ariel", "umbriel",
+                    "titania", "oberon", "charon" -> switch (variant) {
+                case 0, 1 -> Blocks.PACKED_ICE.defaultBlockState();
+                case 2 -> Blocks.CALCITE.defaultBlockState();
+                default -> Blocks.SNOW_BLOCK.defaultBlockState();
+            };
+            case "europa", "ganymede", "callisto", "enceladus", "triton" -> switch (variant) {
+                case 0, 1 -> Blocks.PACKED_ICE.defaultBlockState();
+                case 2 -> Blocks.BLUE_ICE.defaultBlockState();
+                default -> Blocks.SNOW_BLOCK.defaultBlockState();
+            };
+            case "titan" -> switch (variant) {
+                case 0, 1 -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+                case 2 -> Blocks.BLACKSTONE.defaultBlockState();
+                default -> Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+            };
+            case "uranus" -> switch (variant) {
+                case 0, 1 -> Blocks.CYAN_TERRACOTTA.defaultBlockState();
+                case 2 -> Blocks.LIGHT_BLUE_CONCRETE.defaultBlockState();
+                default -> Blocks.PACKED_ICE.defaultBlockState();
+            };
+            case "neptune" -> switch (variant) {
+                case 0, 1 -> Blocks.BLUE_ICE.defaultBlockState();
+                case 2 -> Blocks.PACKED_ICE.defaultBlockState();
+                default -> Blocks.CYAN_TERRACOTTA.defaultBlockState();
+            };
+            case "pluto", "eris", "haumea", "makemake" -> switch (variant) {
+                case 0, 1 -> Blocks.BLUE_ICE.defaultBlockState();
+                case 2 -> Blocks.PACKED_ICE.defaultBlockState();
+                default -> Blocks.SNOW_BLOCK.defaultBlockState();
+            };
             default -> Blocks.STONE.defaultBlockState();
         };
     }

@@ -218,6 +218,16 @@ public final class PlanetarySurfaceFeatureSimulation {
                 .findFirst();
     }
 
+    /** Deterministic 0..3 material variation for block-built planetary terrain. */
+    public static int surfaceVariant(String bodyId, int x, int y, int z) {
+        if (bodyId == null) return 0;
+        int mixed = x * 73_856_093 ^ y * 19_349_663 ^ z * 83_492_791 ^ bodyId.hashCode();
+        mixed ^= mixed >>> 13;
+        mixed *= 0x5bd1e995;
+        mixed ^= mixed >>> 15;
+        return Math.floorMod(mixed, 4);
+    }
+
     public static boolean isCrateredBody(String bodyId) {
         if (bodyId == null) return false;
         return switch (bodyId) {

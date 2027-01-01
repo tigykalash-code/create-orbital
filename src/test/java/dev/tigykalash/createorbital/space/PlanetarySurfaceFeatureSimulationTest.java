@@ -67,6 +67,26 @@ class PlanetarySurfaceFeatureSimulationTest {
     }
 
     @Test
+    void surfaceMaterialVariationIsDeterministicAndBounded() {
+        int first = PlanetarySurfaceFeatureSimulation.surfaceVariant("mars", 3, 7, -2);
+        int second = PlanetarySurfaceFeatureSimulation.surfaceVariant("mars", 3, 7, -2);
+        assertEquals(first, second);
+        assertTrue(first >= 0 && first <= 3);
+        assertTrue(PlanetarySurfaceFeatureSimulation.surfaceVariant("luna", 3, 7, -2) >= 0);
+    }
+
+    @Test
+    void nearbyTerrainSamplesCanProduceDifferentSurfacePatches() {
+        java.util.Set<Integer> variants = new java.util.HashSet<>();
+        for (int x = -4; x <= 4; x++) {
+            for (int z = -4; z <= 4; z++) {
+                variants.add(PlanetarySurfaceFeatureSimulation.surfaceVariant("europa", x, 8, z));
+            }
+        }
+        assertTrue(variants.size() > 1);
+    }
+
+    @Test
     void invalidCraterAndBodyValuesAreSafelyClamped() {
         var crater = new PlanetarySurfaceFeatureSimulation.Crater(Double.NaN, 0.0D, 0.0D, Double.NaN, 99);
         assertEquals(0.0D, crater.normalX());
