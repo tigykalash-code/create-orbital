@@ -194,7 +194,11 @@ tasks.register('mergeOrbitalTranslations') {
                         'item.create_orbital.oxygen_cartridge': 'Oxygen Cartridge',
                         'block.create_orbital.power_cell': 'Power Cell',
                         'block.create_orbital.engine_control': 'Engine Control Panel',
-                        'item.create_orbital.power_cartridge': 'Energy Cartridge'
+                        'item.create_orbital.power_cartridge': 'Energy Cartridge',
+                        'item.create_orbital.space_suit_helmet': 'EVA Suit Helmet',
+                        'item.create_orbital.space_suit_chestplate': 'EVA Suit Chestplate',
+                        'item.create_orbital.space_suit_leggings': 'EVA Suit Leggings',
+                        'item.create_orbital.space_suit_boots': 'EVA Suit Boots'
                 ],
                 'ru_ru': [
                         'block.create_orbital.flight_computer': 'Бортовой компьютер',
@@ -205,7 +209,11 @@ tasks.register('mergeOrbitalTranslations') {
                         'item.create_orbital.oxygen_cartridge': 'Кислородный картридж',
                         'block.create_orbital.power_cell': 'Аккумуляторный блок',
                         'block.create_orbital.engine_control': 'Панель управления двигателями',
-                        'item.create_orbital.power_cartridge': 'Энергоячейка'
+                        'item.create_orbital.power_cartridge': 'Энергоячейка',
+                        'item.create_orbital.space_suit_helmet': 'Шлем скафандра',
+                        'item.create_orbital.space_suit_chestplate': 'Нагрудник скафандра',
+                        'item.create_orbital.space_suit_leggings': 'Поножи скафандра',
+                        'item.create_orbital.space_suit_boots': 'Ботинки скафандра'
                 ]
         ]
         overlays.each { locale, additions ->

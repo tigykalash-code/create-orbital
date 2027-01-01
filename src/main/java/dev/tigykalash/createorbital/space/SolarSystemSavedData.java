@@ -7,9 +7,12 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * World-wide physical placement index for the generated solar system.
@@ -79,6 +82,20 @@ public final class SolarSystemSavedData extends SavedData {
     public synchronized CelestialSystem.Position worldPosition(String bodyId, long gameTime) {
         CelestialSystem.Position local = bodyPosition(bodyId, gameTime);
         return new CelestialSystem.Position(originX + local.x(), local.y(), originZ + local.z());
+    }
+
+    /** Finds a player standing just above a generated solid planetary surface. */
+    public synchronized Optional<PlanetSurfaceLocator.SurfaceLocation> locateSurface(
+            double playerX, double playerY, double playerZ, long gameTime) {
+        if (!initialized) return Optional.empty();
+        List<PlanetSurfaceLocator.Anchor> anchors = new ArrayList<>();
+        for (CelestialSystem.Body body : CelestialSystem.BODIES) {
+            if (!body.isLandable() || body.id().equals("terra")) continue;
+            CelestialSystem.Position position = worldPosition(body.id(), gameTime);
+            anchors.add(new PlanetSurfaceLocator.Anchor(body.id(), position.x(), position.z()));
+        }
+        return PlanetSurfaceLocator.locate(
+                anchors, playerX, playerY, playerZ, PlanetSurfaceGenerator.PLANET_CENTER_Y, 4.5D);
     }
 
     @Override

@@ -6,7 +6,17 @@ import dev.tigykalash.createorbital.block.CommandCapsuleBlock;
 import dev.tigykalash.createorbital.block.PilotSeatBlock;
 import dev.tigykalash.createorbital.item.OxygenCartridgeItem;
 import dev.tigykalash.createorbital.item.PowerCellItem;
+import dev.tigykalash.createorbital.item.SpaceSuitHelmetItem;
 import dev.tigykalash.createorbital.block.CommandCapsulePartBlock;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.ArmorMaterial;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.neoforged.neoforge.registries.DeferredHolder;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.SoundType;
@@ -20,6 +30,24 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class OrbitalBlocks {
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(CreateOrbital.MOD_ID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(CreateOrbital.MOD_ID);
+    public static final DeferredRegister<ArmorMaterial> ARMOR_MATERIALS =
+            DeferredRegister.create(Registries.ARMOR_MATERIAL, CreateOrbital.MOD_ID);
+
+    public static final DeferredHolder<ArmorMaterial, ArmorMaterial> SPACE_SUIT_MATERIAL =
+            ARMOR_MATERIALS.register("space_suit", () -> new ArmorMaterial(
+                    java.util.Map.of(
+                            ArmorItem.Type.HELMET, 2,
+                            ArmorItem.Type.CHESTPLATE, 6,
+                            ArmorItem.Type.LEGGINGS, 5,
+                            ArmorItem.Type.BOOTS, 2,
+                            ArmorItem.Type.BODY, 4),
+                    12,
+                    SoundEvents.ARMOR_EQUIP_IRON,
+                    () -> Ingredient.of(Items.IRON_INGOT),
+                    java.util.List.of(new ArmorMaterial.Layer(
+                            ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "space_suit"))),
+                    1.0F,
+                    0.0F));
 
     public static final DeferredBlock<CommandCapsulePartBlock> COMMAND_CAPSULE_PART = BLOCKS.registerBlock(
             "command_capsule_part", CommandCapsulePartBlock::new,
@@ -57,6 +85,17 @@ public final class OrbitalBlocks {
             "oxygen_cartridge", () -> new OxygenCartridgeItem(new Item.Properties().stacksTo(16)));
     public static final DeferredItem<PowerCellItem> POWER_CARTRIDGE = ITEMS.register(
             "power_cartridge", () -> new PowerCellItem(new Item.Properties().stacksTo(16)));
+    public static final DeferredItem<SpaceSuitHelmetItem> SPACE_SUIT_HELMET = ITEMS.register(
+            "space_suit_helmet", () -> new SpaceSuitHelmetItem(SPACE_SUIT_MATERIAL));
+    public static final DeferredItem<ArmorItem> SPACE_SUIT_CHESTPLATE = ITEMS.register(
+            "space_suit_chestplate", () -> new ArmorItem(SPACE_SUIT_MATERIAL, ArmorItem.Type.CHESTPLATE,
+                    new Item.Properties().durability(ArmorItem.Type.CHESTPLATE.getDurability(50))));
+    public static final DeferredItem<ArmorItem> SPACE_SUIT_LEGGINGS = ITEMS.register(
+            "space_suit_leggings", () -> new ArmorItem(SPACE_SUIT_MATERIAL, ArmorItem.Type.LEGGINGS,
+                    new Item.Properties().durability(ArmorItem.Type.LEGGINGS.getDurability(50))));
+    public static final DeferredItem<ArmorItem> SPACE_SUIT_BOOTS = ITEMS.register(
+            "space_suit_boots", () -> new ArmorItem(SPACE_SUIT_MATERIAL, ArmorItem.Type.BOOTS,
+                    new Item.Properties().durability(ArmorItem.Type.BOOTS.getDurability(50))));
     public static final DeferredItem<BlockItem> FLIGHT_COMPUTER_ITEM = registerBlockItem("flight_computer", FLIGHT_COMPUTER);
     public static final DeferredItem<BlockItem> MFD_DISPLAY_ITEM = registerBlockItem("mfd_display", MFD_DISPLAY);
     public static final DeferredItem<BlockItem> FLIGHT_CONTROL_PANEL_ITEM = registerBlockItem("flight_control_panel", FLIGHT_CONTROL_PANEL);
@@ -71,6 +110,7 @@ public final class OrbitalBlocks {
 
     private OrbitalBlocks() { }
     public static void register(IEventBus modEventBus) {
+        ARMOR_MATERIALS.register(modEventBus);
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
     }
