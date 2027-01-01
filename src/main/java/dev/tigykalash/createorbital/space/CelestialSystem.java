@@ -159,8 +159,6 @@ public final class CelestialSystem {
             if (body.id().equals(selectedBodyId)) marker = Character.toUpperCase(marker);
             if (grid[z][x] == '.' || body.id().equals(selectedBodyId)) {
                 grid[z][x] = marker;
-            } else if (body.id().equals(selectedBodyId)) {
-                grid[z][x] = marker;
             }
         }
 
