@@ -80,10 +80,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return;
         }
         if (isDisplayModule()) {
-            displayPage = (displayPage + 1) % 5;
+            displayPage = (displayPage + 1) % 6;
             syncClient();
             player.displayClientMessage(Component.literal(
-                    "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/5)"), true);
+                    "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/6)"), true);
             return;
         }
         if (isControlModule() && player.isShiftKeyDown()) {
@@ -285,10 +285,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return new String[]{"ORBITAL MFD", "NO COMPUTER", "LINK SEARCH...", "", "", "", "", "R-CLICK: PAGE"};
         if (!computer.powered)
             return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK AVIONICS", "", "", "", "", "R-CLICK: PAGE"};
+        Level level = getLevel();
+        long gameTime = level == null ? 0L : level.getGameTime();
         if (displayPage == 4) {
-            Level level = getLevel();
-            return CelestialSystem.navigationRows(computer.targetBodyId,
-                    level == null ? 0L : level.getGameTime());
+            return CelestialSystem.navigationRows(computer.targetBodyId, gameTime);
+        }
+        if (displayPage == 5) {
+            return CelestialSystem.orbitalMapRows(computer.targetBodyId, gameTime);
         }
         if (!computer.telemetryLinked) {
             if (displayPage == 1)
@@ -355,7 +358,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 1 -> "LIFE SUPPORT";
             case 2 -> "ATTITUDE";
             case 3 -> "SYSTEM STATUS";
-            case 4 -> "SOLAR SYSTEM";
+            case 4 -> "SOLAR NAV";
+            case 5 -> "SOLAR MAP";
             default -> "NAV / FLIGHT";
         };
     }
@@ -393,7 +397,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 5);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 6);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedCapsulePos = tag.contains("LinkedCapsulePos")
