@@ -92,6 +92,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private boolean transferMotionReady;
     private String transferTargetBodyId = "";
     private boolean landingActionSelected;
+    private long lastSatelliteTelemetryTick = Long.MIN_VALUE;
+    private int satelliteTelemetryTotal;
+    private int satelliteTelemetryLocal;
+    private String satelliteTelemetryBody = "terra";
+    private String[] satelliteTelemetryIds = new String[]{"", "", "", ""};
     private double transferStartX, transferStartY, transferStartZ;
     private double transferEndX, transferEndY, transferEndZ;
     private double transferArcHeight = 48.0D;
@@ -264,13 +269,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     }
                     displayPage = 8;
                     syncClient();
-                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/9)"), true);
+                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/10)"), true);
                 }
             } else {
-                displayPage = (displayPage + 1) % 9;
+                displayPage = (displayPage + 1) % 10;
                 syncClient();
                 player.displayClientMessage(Component.literal(
-                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/9)"), true);
+                        "MFD: " + pageName(displayPage) + " (" + (displayPage + 1) + "/10)"), true);
             }
             return;
         }
@@ -572,6 +577,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         long now = level.getGameTime();
         if (now == lastFlightTick) return;
         lastFlightTick = now;
+        if (level instanceof ServerLevel serverLevel
+                && (lastSatelliteTelemetryTick == Long.MIN_VALUE || now - lastSatelliteTelemetryTick >= 20L)) {
+            refreshSatelliteTelemetry(serverLevel);
+            lastSatelliteTelemetryTick = now;
+        }
 
         OrbitalFlightSimulation.State previous = flightState;
         flightState = OrbitalFlightSimulation.tick(flightState, altitude, horizontalSpeed);
@@ -1131,6 +1141,45 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         syncClient();
     }
 
+
+    private void refreshSatelliteTelemetry(ServerLevel level) {
+        if (!isComputerModule()) return;
+        OrbitalSatelliteSavedData data = OrbitalSatelliteSavedData.get(level);
+        String bodyId = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER
+                ? flightState.targetBodyId() : flightState.currentBodyId();
+        java.util.List<OrbitalSatelliteSavedData.Satellite> local = data.forBody(bodyId);
+        String[] ids = new String[]{"", "", "", ""};
+        for (int i = 0; i < Math.min(ids.length, local.size()); i++) {
+            ids[i] = local.get(i).id();
+        }
+        boolean changed = satelliteTelemetryTotal != data.count()
+                || satelliteTelemetryLocal != local.size()
+                || !satelliteTelemetryBody.equals(bodyId)
+                || !java.util.Arrays.equals(satelliteTelemetryIds, ids);
+        if (!changed) return;
+        satelliteTelemetryTotal = data.count();
+        satelliteTelemetryLocal = local.size();
+        satelliteTelemetryBody = bodyId;
+        satelliteTelemetryIds = ids;
+        syncClient();
+    }
+
+    public String[] getSatelliteRows() {
+        String body = CelestialSystem.findBody(satelliteTelemetryBody)
+                .map(CelestialSystem.Body::nameRu).orElse(satelliteTelemetryBody);
+        String[] rows = new String[]{
+                "-- ORBITAL SATELLITES --",
+                "BODY " + body.toUpperCase(Locale.ROOT),
+                "LOCAL " + satelliteTelemetryLocal,
+                "TOTAL " + satelliteTelemetryTotal + "/" + OrbitalSatelliteSavedData.MAX_SATELLITES,
+                satelliteTelemetryIds[0].isEmpty() ? "SAT --" : satelliteTelemetryIds[0],
+                satelliteTelemetryIds[1].isEmpty() ? "SAT --" : satelliteTelemetryIds[1],
+                satelliteTelemetryIds[2].isEmpty() ? "SAT --" : satelliteTelemetryIds[2],
+                satelliteTelemetryIds[3].isEmpty() ? "SAT --" : satelliteTelemetryIds[3]
+        };
+        return rows;
+    }
+
     public String[] getEnvironmentRows() {
         boolean deepSpace = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER;
         CelestialEnvironmentSimulation.Conditions conditions = deepSpace
@@ -1173,6 +1222,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (displayPage == 6) return computer.getEngineStatusRows();
         if (displayPage == 7) return computer.getFlightStatusRows();
         if (displayPage == 8) return computer.getEnvironmentRows();
+        if (displayPage == 9) return computer.getSatelliteRows();
         if (displayPage == 1) {
             AvionicsModuleBlockEntity lifeSupport = computer.findLinkedLifeSupportModule();
             if (lifeSupport != null) {
@@ -1262,6 +1312,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 6 -> "ENGINE STATUS";
             case 7 -> "FLIGHT SYSTEM";
             case 8 -> "ENVIRONMENT";
+            case 9 -> "SATELLITES";
             default -> "NAV / FLIGHT";
         };
     }
@@ -1343,13 +1394,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("TransferEndZ", transferEndZ);
         tag.putDouble("TransferArcHeight", transferArcHeight);
         tag.putBoolean("LandingActionSelected", landingActionSelected);
+        tag.putInt("SatelliteTelemetryTotal", satelliteTelemetryTotal);
+        tag.putInt("SatelliteTelemetryLocal", satelliteTelemetryLocal);
+        tag.putString("SatelliteTelemetryBody", satelliteTelemetryBody);
+        for (int i = 0; i < satelliteTelemetryIds.length; i++) {
+            tag.putString("SatelliteTelemetryId" + i, satelliteTelemetryIds[i]);
+        }
     }
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         powered = !tag.contains("ModulePowered") || tag.getBoolean("ModulePowered");
-        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 9);
+        displayPage = Math.floorMod(tag.getInt("DisplayPage"), 10);
         linkedComputerPos = tag.contains("LinkedComputerPos")
                 ? BlockPos.of(tag.getLong("LinkedComputerPos")) : null;
         linkedPowerUnitPos = tag.contains("LinkedPowerUnitPos")
@@ -1434,6 +1491,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         transferArcHeight = tag.contains("TransferArcHeight")
                 ? Math.max(0.0D, Math.min(48.0D, tag.getDouble("TransferArcHeight"))) : 48.0D;
         landingActionSelected = tag.getBoolean("LandingActionSelected");
+        satelliteTelemetryTotal = Math.max(0, tag.getInt("SatelliteTelemetryTotal"));
+        satelliteTelemetryLocal = Math.max(0, tag.getInt("SatelliteTelemetryLocal"));
+        satelliteTelemetryBody = tag.contains("SatelliteTelemetryBody")
+                ? tag.getString("SatelliteTelemetryBody") : "terra";
+        satelliteTelemetryIds = new String[]{
+                tag.getString("SatelliteTelemetryId0"),
+                tag.getString("SatelliteTelemetryId1"),
+                tag.getString("SatelliteTelemetryId2"),
+                tag.getString("SatelliteTelemetryId3")
+        };
+        lastSatelliteTelemetryTick = Long.MIN_VALUE;
         altitude = tag.getDouble("ComputerAltitude");
         worldX = tag.getDouble("ComputerWorldX");
         worldZ = tag.getDouble("ComputerWorldZ");
