@@ -74,3 +74,19 @@
 - [x] Computer reads physical craft pose and velocities directly from Sable.
 - [x] Navigation and attitude MFD pages no longer require a Command Capsule.
 - [x] Keep life-support data explicitly linked to a compatible cabin source.
+
+
+### Dev.81 — celestial catalogue and solar navigation
+- [x] Deterministic game-scale catalogue of star, planets, dwarf planet and moons.
+- [x] Elliptical orbital positions evaluated from world game time.
+- [x] Child moons inherit their parent planet's position.
+- [x] Fifth MFD page with target, orbit, period and current map coordinates.
+- [x] Shift-right-click flight-control panel cycles the navigation target.
+- [x] Unit tests for catalogue, orbital period, parented moons and target cycling.
+
+### Remaining planetary milestones
+- [ ] Persistent orbit state for assembled spacecraft and orbital transfers.
+- [ ] Interplanetary navigation, encounter and transfer planning gameplay.
+- [ ] Real in-game celestial map and target tracking.
+- [ ] Planetary surface dimensions, biomes, resources and landing zones.
+- [ ] Surface exploration, launch sites and orbital infrastructure.

@@ -106,3 +106,10 @@ The current telemetry adapter uses the existing CommandCapsule BlockEntity. The 
 The modular computer samples the assembled Sable sublevel directly through `RigidBodyHandle` and `logicalPose`. It provides altitude, linear/angular speed, heading, pitch, roll and ground track without requiring a legacy Command Capsule. The MFD's NAV and ATTITUDE pages consume the computer snapshot; LIFE SUPPORT remains attached to a compatible cabin/life-support source and explicitly reports unavailable data when none exists.
 
 A standalone `pilot_seat` block creates a per-block invisible ArmorStand passenger anchor. Seat anchors are keyed by their source block position, so multiple seats can coexist and each seat removes only its own anchor when broken. ArmorStand is already included in Sable's retained-entity tag.
+
+
+## Dev.81 — deterministic celestial-system catalogue
+
+`CelestialSystem` contains a deterministic game-scale star system with a star, rocky and habitable planets, gas/ice giants, a dwarf planet and parented moons. Positions are evaluated from world game time with a Newton-solved Kepler eccentric anomaly. Moon positions are the sum of their parent's position and their own local orbit. Distances/periods are normalized gameplay values rather than real astronomical units.
+
+The MFD's fifth page, **SOLAR NAV**, shows a selected body, its type and parent, game-scale orbital radius and period, and live X/Z map coordinates. Shift-right-click on the flight-control panel cycles the linked computer's target; the target ID is persisted in the computer BlockEntity. This is currently navigation/catalogue data only: persistent spacecraft orbit propagation, transfers, actual planet dimensions and landing still belong to later milestones.
