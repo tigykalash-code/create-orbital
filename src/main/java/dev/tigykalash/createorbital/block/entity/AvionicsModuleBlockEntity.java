@@ -85,6 +85,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double altitude, worldX, worldZ, horizontalSpeed, verticalSpeed, totalSpeed;
     private double pitch, yaw, roll, angularSpeed, groundTrack;
     private boolean groundTrackValid;
+    private boolean craftOrbitTelemetryValid;
+    private boolean craftOrbitBound;
+    private double craftOrbitPeriapsis;
+    private double craftOrbitApoapsis;
+    private double craftOrbitEccentricity;
+    private double craftOrbitPeriodSeconds;
+    private double craftOrbitRadialVelocity;
     private OrbitalFlightSimulation.State flightState = OrbitalFlightSimulation.State.initial();
     private long lastFlightTick = Long.MIN_VALUE;
     private int flightSyncTicks;
@@ -677,6 +684,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         system, now);
             }
         }
+        updateOrbitTelemetry(orbit, now);
         flightState = OrbitalFlightSimulation.tick(
                 flightState, altitude, horizontalSpeed, orbit, referenceRadius);
         if (previous.phase() != flightState.phase()) {
@@ -1443,6 +1451,72 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         };
     }
 
+    private void updateOrbitTelemetry(
+            OrbitalMechanicsSimulation.OrbitElements orbit, long gameTime) {
+        boolean valid = orbit != null
+                && Double.isFinite(orbit.specificEnergy())
+                && Double.isFinite(orbit.semiMajorAxis())
+                && Double.isFinite(orbit.eccentricity());
+        if (!valid) {
+            craftOrbitTelemetryValid = false;
+            craftOrbitBound = false;
+            craftOrbitPeriapsis = 0.0D;
+            craftOrbitApoapsis = 0.0D;
+            craftOrbitEccentricity = 0.0D;
+            craftOrbitPeriodSeconds = 0.0D;
+            craftOrbitRadialVelocity = 0.0D;
+        } else {
+            craftOrbitTelemetryValid = true;
+            craftOrbitBound = orbit.bound();
+            craftOrbitPeriapsis = Double.isFinite(orbit.periapsis())
+                    ? Math.max(0.0D, orbit.periapsis()) : 0.0D;
+            craftOrbitApoapsis = Double.isFinite(orbit.apoapsis())
+                    ? Math.max(0.0D, orbit.apoapsis()) : 0.0D;
+            craftOrbitEccentricity = Math.max(0.0D, orbit.eccentricity());
+            craftOrbitPeriodSeconds = Double.isFinite(orbit.periodSeconds())
+                    ? Math.max(0.0D, orbit.periodSeconds()) : 0.0D;
+            craftOrbitRadialVelocity = Double.isFinite(orbit.radialVelocity())
+                    ? orbit.radialVelocity() : 0.0D;
+        }
+        // The actual orbital elements move continuously; publish a compact update twice per second.
+        if (gameTime % 10L == 0L) syncClient();
+    }
+
+    public String[] getShipOrbitRows() {
+        String body = CelestialSystem.findBody(flightState.currentBodyId())
+                .map(CelestialSystem.Body::nameRu).orElse(flightState.currentBodyId());
+        if (!craftOrbitTelemetryValid) {
+            return new String[]{
+                    "-- SHIP ORBIT --",
+                    "BODY " + body.toUpperCase(Locale.ROOT),
+                    "ORBIT NOT SOLVED",
+                    "WAIT FOR TELEMETRY",
+                    "PERIAP --",
+                    "APOAP --",
+                    "ECC --",
+                    "PERIOD --"
+            };
+        }
+        String state = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER
+                ? "TRANSFER" : craftOrbitBound ? "BOUND" : "ESCAPE";
+        String periapsis = craftOrbitPeriapsis > 0.0D
+                ? String.format(Locale.ROOT, "PERIAP %.0fu", craftOrbitPeriapsis) : "PERIAP --";
+        String apoapsis = craftOrbitBound && craftOrbitApoapsis > 0.0D
+                ? String.format(Locale.ROOT, "APOAP  %.0fu", craftOrbitApoapsis) : "APOAP  ESCAPE";
+        String period = craftOrbitBound && craftOrbitPeriodSeconds > 0.0D
+                ? String.format(Locale.ROOT, "PERIOD %.0fs", craftOrbitPeriodSeconds) : "PERIOD OPEN";
+        return new String[]{
+                "-- SHIP ORBIT --",
+                "BODY " + body.toUpperCase(Locale.ROOT),
+                "STATE " + state,
+                periapsis,
+                apoapsis,
+                String.format(Locale.ROOT, "ECC %.3f", craftOrbitEccentricity),
+                period,
+                String.format(Locale.ROOT, "VRAD %+5.1f", craftOrbitRadialVelocity)
+        };
+    }
+
     private static String formatPlanDuration(long ticks) {
         long seconds = Math.max(0L, (ticks + 19L) / 20L);
         if (seconds < 60L) return seconds + "s";
@@ -1537,7 +1611,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (displayPage == 7) return computer.getFlightStatusRows();
         if (displayPage == 8) return computer.getEnvironmentRows();
         if (displayPage == 9) return computer.getSatelliteRows();
-        if (displayPage == 10) return CelestialSystem.orbitProfileRows(computer.flightState.targetBodyId());
+        if (displayPage == 10) return computer.getShipOrbitRows();
         if (displayPage == 11) return computer.getScienceRows();
         if (displayPage == 12) return computer.getTransferPlanRows(gameTime);
         if (displayPage == 1) {
@@ -1630,7 +1704,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case 7 -> "FLIGHT SYSTEM";
             case 8 -> "ENVIRONMENT";
             case 9 -> "SATELLITES";
-            case 10 -> "ORBIT PROFILE";
+            case 10 -> "SHIP ORBIT";
             case 11 -> "SCIENCE";
             case 12 -> "TRANSFER PLAN";
             default -> "NAV / FLIGHT";
@@ -1684,6 +1758,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("ComputerAngularSpeed", angularSpeed);
         tag.putDouble("ComputerGroundTrack", groundTrack);
         tag.putBoolean("ComputerGroundTrackValid", groundTrackValid);
+        tag.putBoolean("CraftOrbitTelemetryValid", craftOrbitTelemetryValid);
+        tag.putBoolean("CraftOrbitBound", craftOrbitBound);
+        tag.putDouble("CraftOrbitPeriapsis", craftOrbitPeriapsis);
+        tag.putDouble("CraftOrbitApoapsis", craftOrbitApoapsis);
+        tag.putDouble("CraftOrbitEccentricity", craftOrbitEccentricity);
+        tag.putDouble("CraftOrbitPeriodSeconds", craftOrbitPeriodSeconds);
+        tag.putDouble("CraftOrbitRadialVelocity", craftOrbitRadialVelocity);
         tag.putString("FlightPhase", flightState.phase().name());
         tag.putString("FlightCurrentBody", flightState.currentBodyId());
         tag.putString("FlightTargetBody", flightState.targetBodyId());
@@ -1854,6 +1935,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         angularSpeed = tag.getDouble("ComputerAngularSpeed");
         groundTrack = tag.getDouble("ComputerGroundTrack");
         groundTrackValid = tag.getBoolean("ComputerGroundTrackValid");
+        craftOrbitTelemetryValid = tag.getBoolean("CraftOrbitTelemetryValid");
+        craftOrbitBound = tag.getBoolean("CraftOrbitBound");
+        craftOrbitPeriapsis = Math.max(0.0D, tag.getDouble("CraftOrbitPeriapsis"));
+        craftOrbitApoapsis = Math.max(0.0D, tag.getDouble("CraftOrbitApoapsis"));
+        craftOrbitEccentricity = Math.max(0.0D, tag.getDouble("CraftOrbitEccentricity"));
+        craftOrbitPeriodSeconds = Math.max(0.0D, tag.getDouble("CraftOrbitPeriodSeconds"));
+        craftOrbitRadialVelocity = tag.getDouble("CraftOrbitRadialVelocity");
+        if (!Double.isFinite(craftOrbitRadialVelocity)) craftOrbitRadialVelocity = 0.0D;
         physicsTicks = 0;
         lastPhysicsTick = Long.MIN_VALUE;
         lastFlightTick = Long.MIN_VALUE;
