@@ -25,6 +25,18 @@ class CelestialSystemTest {
         assertTrue(CelestialSystem.findBody("eris").orElseThrow().isLandable());
     }
 
+
+    @Test
+    void visiblePlanetRadiiStayInsideTheMinecraftFriendlyBudget() {
+        int mars = PlanetSurfaceGenerator.visualRadius(CelestialSystem.findBody("mars").orElseThrow());
+        int jupiter = PlanetSurfaceGenerator.visualRadius(CelestialSystem.findBody("jupiter").orElseThrow());
+        int saturn = PlanetSurfaceGenerator.visualRadius(CelestialSystem.findBody("saturn").orElseThrow());
+        assertTrue(jupiter > mars);
+        assertTrue(saturn > mars);
+        assertTrue(jupiter <= 20);
+        assertTrue(saturn <= 20);
+    }
+
     @Test
     void oneFullGameOrbitReturnsPlanetToItsStartingPosition() {
         CelestialSystem.Body terra = CelestialSystem.findBody("terra").orElseThrow();

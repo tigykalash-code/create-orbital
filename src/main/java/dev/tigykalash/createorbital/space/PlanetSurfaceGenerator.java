@@ -20,17 +20,17 @@ public final class PlanetSurfaceGenerator {
 
     public static int visualRadius(Body body) {
         return switch (body.id()) {
-            case "mercury" -> 13;
-            case "venus" -> 20;
-            case "mars" -> 18;
-            case "jupiter" -> 34;
-            case "saturn" -> 32;
-            case "uranus", "neptune" -> 27;
-            case "pluto", "eris", "haumea", "makemake" -> 10;
-            case "ceres" -> 9;
-            case "vesta" -> 8;
-            case "terra" -> 22;
-            default -> Math.max(6, Math.min(10, (int) Math.round(body.physicalRadius())));
+            case "mercury" -> 10;
+            case "venus" -> 14;
+            case "mars" -> 12;
+            case "jupiter" -> 20;
+            case "saturn" -> 18;
+            case "uranus", "neptune" -> 16;
+            case "pluto", "eris", "haumea", "makemake" -> 8;
+            case "ceres" -> 7;
+            case "vesta" -> 6;
+            case "terra" -> 16;
+            default -> Math.max(6, Math.min(8, (int) Math.round(body.physicalRadius())));
         };
     }
 
