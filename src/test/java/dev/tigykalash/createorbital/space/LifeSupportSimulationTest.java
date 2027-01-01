@@ -46,6 +46,16 @@ class LifeSupportSimulationTest {
     }
 
     @Test
+    void cartridgeRefillAddsHalfTankAndCapsAtMaximum() {
+        LifeSupportSimulation.State state = new LifeSupportSimulation.State(
+                25.0D, 65.0D, 1, true, false);
+        state = state.withOxygenAdded(50.0D);
+        assertEquals(75.0D, state.oxygen(), 1.0E-9D);
+        state = state.withOxygenAdded(50.0D);
+        assertEquals(100.0D, state.oxygen(), 1.0E-9D);
+    }
+
+    @Test
     void alertThresholdsAndInputClampingAreStable() {
         assertEquals(0, new LifeSupportSimulation.State(100.0D, 100.0D, 0, true, false).alertLevel());
         assertEquals(1, new LifeSupportSimulation.State(20.0D, 90.0D, 0, true, false).alertLevel());
