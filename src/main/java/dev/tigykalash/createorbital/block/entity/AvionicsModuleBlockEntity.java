@@ -88,6 +88,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double descentTargetX, descentTargetY, descentTargetZ;
     private boolean transferMotionReady;
     private String transferTargetBodyId = "";
+    private boolean landingActionSelected;
     private double transferStartX, transferStartY, transferStartZ;
     private double transferEndX, transferEndY, transferEndZ;
     private double transferArcHeight = 48.0D;
@@ -245,6 +246,23 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         ? "Бортовой компьютер не найден."
                         : computer.activateFlightAction();
                 player.displayClientMessage(Component.literal(message), true);
+            } else if (displayPage == 7) {
+                AvionicsModuleBlockEntity computer = getLinkedComputer();
+                if (computer != null && computer.canChooseOrbitalAction()
+                        && !computer.landingActionSelected) {
+                    computer.landingActionSelected = true;
+                    computer.syncClient();
+                    player.displayClientMessage(Component.literal(
+                            "Действие: LAND | SHIFT+ПКМ — выполнить | ПКМ ещё раз — ENVIRONMENT"), true);
+                } else {
+                    if (computer != null && computer.landingActionSelected) {
+                        computer.landingActionSelected = false;
+                        computer.syncClient();
+                    }
+                    displayPage = 8;
+                    syncClient();
+                    player.displayClientMessage(Component.literal("MFD: ENVIRONMENT (9/9)"), true);
+                }
             } else {
                 displayPage = (displayPage + 1) % 9;
                 syncClient();
@@ -903,18 +921,21 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         String eta = flightState.remainingTicks() > 0
                 ? String.format(Locale.ROOT, "ETA %ds", (int) Math.ceil(flightState.remainingTicks() / 20.0D))
                 : "ETA --";
-        String message = flightState.message();
-        if (message.length() > 22) message = message.substring(0, 22);
+        String action = switch (flightState.phase()) {
+            case SURFACE -> "LAUNCH";
+            case LOW_ORBIT, ARRIVAL_ORBIT -> landingActionSelected ? "LAND" : "TRANSFER";
+            case TRANSFER, DESCENT -> "ABORT";
+            default -> "STANDBY";
+        };
         return new String[]{
                 "-- FLIGHT SYSTEM --",
-                "PHASE " + OrbitalFlightSimulation.phaseLabel(flightState.phase()),
+                "PHASE " + OrbitalFlightSimulation.phaseLabel(flightState),
                 "FROM " + current.toUpperCase(Locale.ROOT),
                 "TARGET " + target.toUpperCase(Locale.ROOT),
                 "PROGRESS " + OrbitalFlightSimulation.progressLabel(flightState),
                 eta,
-                "MASTER " + (engineControlState.armed() ? "ARM" : "SAFE")
-                        + " GAS " + Math.round(engineControlState.throttle() * 100.0F) + "%",
-                message
+                "ACTION " + action,
+                "SHIFT+R: EXECUTE"
         };
     }
 
@@ -944,6 +965,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         long now = level == null ? 0L : level.getGameTime();
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginTransfer(flightState, now);
         flightState = action.state();
+        if (action.accepted()) landingActionSelected = false;
         if (action.accepted() && level instanceof ServerLevel serverLevel) {
             prepareTransferMotion(serverLevel, now);
         }
@@ -997,6 +1019,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public String beginFlightLanding() {
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginLanding(flightState);
         flightState = action.state();
+        if (action.accepted()) landingActionSelected = false;
         syncClient();
         return flightState.message();
     }
@@ -1012,11 +1035,23 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         return flightState.message();
     }
 
+    public boolean canChooseOrbitalAction() {
+        return flightState.phase() == OrbitalFlightSimulation.Phase.LOW_ORBIT
+                || flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT;
+    }
+
+    public void toggleFlightActionMode() {
+        if (!canChooseOrbitalAction()) return;
+        landingActionSelected = !landingActionSelected;
+        syncClient();
+    }
+
     public String activateFlightAction() {
         return switch (flightState.phase()) {
             case SURFACE -> launchFlight();
-            case LOW_ORBIT -> beginFlightTransfer();
-            case ARRIVAL_ORBIT -> beginFlightTransfer();
+            case LOW_ORBIT, ARRIVAL_ORBIT ->
+                    landingActionSelected ? beginFlightLanding() : beginFlightTransfer();
+            case TRANSFER, DESCENT -> abortFlight();
             default -> "Действие недоступно в фазе " + OrbitalFlightSimulation.phaseLabel(flightState.phase());
         };
     }
@@ -1241,6 +1276,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("TransferEndY", transferEndY);
         tag.putDouble("TransferEndZ", transferEndZ);
         tag.putDouble("TransferArcHeight", transferArcHeight);
+        tag.putBoolean("LandingActionSelected", landingActionSelected);
     }
 
     @Override
@@ -1331,6 +1367,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         transferEndZ = tag.getDouble("TransferEndZ");
         transferArcHeight = tag.contains("TransferArcHeight")
                 ? Math.max(0.0D, Math.min(48.0D, tag.getDouble("TransferArcHeight"))) : 48.0D;
+        landingActionSelected = tag.getBoolean("LandingActionSelected");
         altitude = tag.getDouble("ComputerAltitude");
         worldX = tag.getDouble("ComputerWorldX");
         worldZ = tag.getDouble("ComputerWorldZ");
