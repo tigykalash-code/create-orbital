@@ -44,6 +44,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import java.util.Locale;
+import java.util.UUID;
 import java.util.function.Predicate;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -1521,11 +1522,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private AvionicsModuleBlockEntity findDockingPartner(ServerSubLevelContainer container) {
         if (dockingPartnerSubLevelId == null || dockingPartnerComputerPos == null) return null;
         for (ServerSubLevel subLevel : container.getAllSubLevels()) {
-            if (subLevel.getUniqueId().equals(dockingPartnerSubLevelId)
-                    && subLevel.getBlockEntity(dockingPartnerComputerPos)
-                            instanceof AvionicsModuleBlockEntity partner
-                    && partner.isComputerModule()) {
-                return partner;
+            if (!subLevel.getUniqueId().equals(dockingPartnerSubLevelId)) continue;
+            for (BlockEntitySubLevelActor actor : subLevel.getPlot().getBlockEntityActors()) {
+                if (actor instanceof AvionicsModuleBlockEntity partner
+                        && partner.isComputerModule()
+                        && partner.getBlockPos().equals(dockingPartnerComputerPos)) {
+                    return partner;
+                }
             }
         }
         return null;
@@ -1606,10 +1609,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
         ServerSubLevel ownSubLevel = null;
         for (ServerSubLevel candidate : container.getAllSubLevels()) {
-            if (!candidate.isRemoved() && candidate.getBlockEntity(worldPosition) == this) {
-                ownSubLevel = candidate;
-                break;
+            if (candidate.isRemoved()) continue;
+            for (BlockEntitySubLevelActor actor : candidate.getPlot().getBlockEntityActors()) {
+                if (actor == this) {
+                    ownSubLevel = candidate;
+                    break;
+                }
             }
+            if (ownSubLevel != null) break;
         }
         if (ownSubLevel == null) return "Бортовой компьютер не связан с физическим кораблём.";
 
