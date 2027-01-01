@@ -1,0 +1,104 @@
+package dev.tigykalash.createorbital.space;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class OrbitalMechanicsSimulationTest {
+    @Test
+    void gravityFallsWithInverseSquareDistance() {
+        var near = OrbitalMechanicsSimulation.gravityAcceleration(
+                new OrbitalMechanicsSimulation.Vector3(10, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 0), 1000, 10);
+        var far = OrbitalMechanicsSimulation.gravityAcceleration(
+                new OrbitalMechanicsSimulation.Vector3(20, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 0), 1000, 10);
+        assertEquals(4.0D, near.length() / far.length(), 1.0E-9D);
+        assertTrue(near.x() < 0.0D);
+    }
+
+    @Test
+    void gravityIsFiniteAtThePlanetCentreAndLinearInsideReferenceRadius() {
+        var centre = OrbitalMechanicsSimulation.gravityAcceleration(
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 0), 1000, 10);
+        var inside = OrbitalMechanicsSimulation.gravityAcceleration(
+                new OrbitalMechanicsSimulation.Vector3(5, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 0), 1000, 10);
+        assertTrue(centre.isFinite());
+        assertEquals(0.0D, centre.length());
+        assertEquals(5.0D, inside.length(), 1.0E-9D);
+    }
+
+    @Test
+    void circularOrbitHasZeroEccentricityAndMatchingApsides() {
+        double mu = 40_000.0D;
+        double radius = 200.0D;
+        double speed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
+        var elements = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(radius, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, speed), mu);
+        assertTrue(elements.bound());
+        assertEquals(0.0D, elements.eccentricity(), 1.0E-9D);
+        assertEquals(radius, elements.periapsis(), 1.0E-7D);
+        assertEquals(radius, elements.apoapsis(), 1.0E-7D);
+        assertTrue(OrbitalMechanicsSimulation.isSafeOrbit(elements, 190, 210, 0.01));
+    }
+
+    @Test
+    void ellipticalOrbitReturnsDistinctPeriapsisAndApoapsis() {
+        double mu = 40_000.0D;
+        var elements = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 20), mu);
+        assertTrue(elements.bound());
+        assertTrue(elements.eccentricity() > 0.0D);
+        assertTrue(elements.periapsis() < elements.apoapsis());
+        assertTrue(elements.isFinite());
+    }
+
+    @Test
+    void hyperbolicTrajectoryIsNotMisclassifiedAsBoundOrbit() {
+        double mu = 1000.0D;
+        var elements = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 20), mu);
+        assertFalse(elements.bound());
+        assertFalse(OrbitalMechanicsSimulation.isSafeOrbit(elements, 50, 1000, 0.8));
+    }
+
+    @Test
+    void atmosphericDragOpposesMotionAndFallsWithAltitude() {
+        var low = OrbitalMechanicsSimulation.atmosphericDrag(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0), 0, 101.3, 16, 0.00008, 40);
+        var high = OrbitalMechanicsSimulation.atmosphericDrag(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0), 160, 101.3, 16, 0.00008, 40);
+        assertTrue(low.x() < 0.0D);
+        assertTrue(low.length() > high.length());
+        assertEquals(0.0D, OrbitalMechanicsSimulation.atmosphericDrag(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0), 0, 0, 16, 0.00008, 40).length());
+    }
+
+    @Test
+    void hohmannTransferReturnsFiniteDeltaVAndFlightTime() {
+        var maneuver = OrbitalMechanicsSimulation.hohmannTransfer(51_000, 3600, 5100);
+        assertTrue(maneuver.isFinite());
+        assertTrue(maneuver.transferTimeSeconds() > 0.0D);
+        assertTrue(maneuver.departureDeltaV() > 0.0D);
+        assertTrue(maneuver.arrivalDeltaV() > 0.0D);
+        assertEquals(maneuver.departureDeltaV() + maneuver.arrivalDeltaV(),
+                maneuver.totalDeltaV(), 1.0E-9D);
+    }
+
+    @Test
+    void rendezvousStatesRequireBothRangeAndRelativeVelocity() {
+        assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.OUT_OF_RANGE,
+                OrbitalMechanicsSimulation.rendezvousStatus(100, 0.1, 20, 1));
+        assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.CLOSING,
+                OrbitalMechanicsSimulation.rendezvousStatus(40, 0.5, 20, 1));
+        assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.CAPTURE_READY,
+                OrbitalMechanicsSimulation.rendezvousStatus(10, 0.5, 20, 1));
+        assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.DOCKED,
+                OrbitalMechanicsSimulation.rendezvousStatus(1, 0.1, 20, 1));
+    }
+}

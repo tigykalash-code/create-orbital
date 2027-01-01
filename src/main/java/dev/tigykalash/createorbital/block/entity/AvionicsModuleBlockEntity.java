@@ -18,6 +18,8 @@ import dev.tigykalash.createorbital.space.SolarSystemSavedData;
 import dev.tigykalash.createorbital.space.OrbitalSatelliteSavedData;
 import dev.tigykalash.createorbital.space.SatelliteDeploymentSimulation;
 import dev.tigykalash.createorbital.space.SatelliteStructureGenerator;
+import dev.tigykalash.createorbital.space.PlanetaryResearchSavedData;
+import dev.tigykalash.createorbital.space.PlanetaryResearchSimulation;
 import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
 import dev.propulsionteam.propulsionsimulated.content.thruster.thruster.ThrusterBlockEntity;
 import net.minecraft.core.BlockPos;

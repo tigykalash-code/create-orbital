@@ -1,0 +1,238 @@
+package dev.tigykalash.createorbital.space;
+
+/**
+ * Deterministic orbital mechanics helpers.
+ *
+ * Distances use the mod's compressed world units; velocities are world units
+ * per second and gravitational parameters are expressed in world-unit^3/s^2.
+ * This keeps the equations physically coherent within the game's scale.
+ */
+public final class OrbitalMechanicsSimulation {
+    public static final double STANDARD_GRAVITY = 9.80665D;
+    public static final double TICKS_PER_SECOND = 20.0D;
+    private static final double EPSILON = 1.0E-9D;
+
+    public record Vector3(double x, double y, double z) {
+        public Vector3 add(Vector3 other) {
+            return new Vector3(x + other.x, y + other.y, z + other.z);
+        }
+
+        public Vector3 subtract(Vector3 other) {
+            return new Vector3(x - other.x, y - other.y, z - other.z);
+        }
+
+        public Vector3 multiply(double scalar) {
+            return new Vector3(x * scalar, y * scalar, z * scalar);
+        }
+
+        public double dot(Vector3 other) {
+            return x * other.x + y * other.y + z * other.z;
+        }
+
+        public Vector3 cross(Vector3 other) {
+            return new Vector3(
+                    y * other.z - z * other.y,
+                    z * other.x - x * other.z,
+                    x * other.y - y * other.x);
+        }
+
+        public double lengthSquared() {
+            return dot(this);
+        }
+
+        public double length() {
+            return Math.sqrt(lengthSquared());
+        }
+
+        public Vector3 normalized() {
+            double length = length();
+            return !Double.isFinite(length) || length < EPSILON
+                    ? new Vector3(0.0D, 0.0D, 0.0D) : multiply(1.0D / length);
+        }
+
+        public boolean isFinite() {
+            return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z);
+        }
+    }
+
+    public record OrbitElements(
+            boolean bound,
+            double semiMajorAxis,
+            double eccentricity,
+            double periapsis,
+            double apoapsis,
+            double periodSeconds,
+            double specificEnergy,
+            double radialVelocity
+    ) {
+        public boolean isFinite() {
+            return Double.isFinite(semiMajorAxis) && Double.isFinite(eccentricity)
+                    && Double.isFinite(periapsis) && Double.isFinite(apoapsis)
+                    && Double.isFinite(periodSeconds) && Double.isFinite(specificEnergy)
+                    && Double.isFinite(radialVelocity);
+        }
+    }
+
+    public record HohmannManeuver(
+            double transferTimeSeconds,
+            double departureDeltaV,
+            double arrivalDeltaV,
+            double totalDeltaV,
+            double departureCircularSpeed,
+            double arrivalCircularSpeed
+    ) {
+        public boolean isFinite() {
+            return Double.isFinite(transferTimeSeconds) && Double.isFinite(departureDeltaV)
+                    && Double.isFinite(arrivalDeltaV) && Double.isFinite(totalDeltaV)
+                    && Double.isFinite(departureCircularSpeed) && Double.isFinite(arrivalCircularSpeed);
+        }
+    }
+
+    public enum RendezvousStatus {
+        OUT_OF_RANGE,
+        CLOSING,
+        CAPTURE_READY,
+        DOCKED
+    }
+
+    private OrbitalMechanicsSimulation() {
+    }
+
+    public static double gravitationalParameter(double surfaceGravityG, double gravityRadius) {
+        if (!Double.isFinite(surfaceGravityG) || !Double.isFinite(gravityRadius)
+                || surfaceGravityG <= 0.0D || gravityRadius <= 0.0D) return 0.0D;
+        double gravity = surfaceGravityG * STANDARD_GRAVITY;
+        return gravity * gravityRadius * gravityRadius;
+    }
+
+    /** Newtonian point-mass gravity outside the reference radius and a linear
+     * interior field to avoid a singularity inside a block-built planet. */
+    public static Vector3 gravityAcceleration(Vector3 position, Vector3 centre,
+                                               double mu, double referenceRadius) {
+        if (position == null || centre == null || !position.isFinite() || !centre.isFinite()
+                || !Double.isFinite(mu) || !Double.isFinite(referenceRadius)
+                || mu <= 0.0D || referenceRadius <= 0.0D) {
+            return new Vector3(0.0D, 0.0D, 0.0D);
+        }
+        Vector3 offset = position.subtract(centre);
+        double distance = offset.length();
+        if (!Double.isFinite(distance) || distance < EPSILON) {
+            return new Vector3(0.0D, 0.0D, 0.0D);
+        }
+        double acceleration;
+        if (distance < referenceRadius) {
+            acceleration = mu * distance / (referenceRadius * referenceRadius * referenceRadius);
+        } else {
+            acceleration = mu / (distance * distance);
+        }
+        return offset.normalized().multiply(-acceleration);
+    }
+
+    /** Quadratic atmospheric drag. Density is inferred from the configured
+     * surface pressure and exponential scale height. */
+    public static Vector3 atmosphericDrag(Vector3 velocity, double altitude,
+                                           double surfacePressureKpa, double scaleHeight,
+                                           double dragCoefficient, double maximumAcceleration) {
+        if (velocity == null || !velocity.isFinite() || !Double.isFinite(altitude)
+                || !Double.isFinite(surfacePressureKpa) || !Double.isFinite(scaleHeight)
+                || !Double.isFinite(dragCoefficient) || velocity.lengthSquared() < EPSILON
+                || surfacePressureKpa <= 0.0D || scaleHeight <= 0.0D || dragCoefficient <= 0.0D) {
+            return new Vector3(0.0D, 0.0D, 0.0D);
+        }
+        double densityRatio = surfacePressureKpa / 101.3D
+                * Math.exp(-Math.max(0.0D, altitude) / scaleHeight);
+        densityRatio = clamp(densityRatio, 0.0D, 100.0D);
+        double speed = velocity.length();
+        double drag = Math.min(Math.max(0.0D, maximumAcceleration),
+                dragCoefficient * densityRatio * speed * speed);
+        return velocity.normalized().multiply(-drag);
+    }
+
+    public static OrbitElements calculateOrbit(Vector3 position, Vector3 velocity, double mu) {
+        if (position == null || velocity == null || !position.isFinite() || !velocity.isFinite()
+                || !Double.isFinite(mu) || mu <= 0.0D) return invalidOrbit();
+        double radius = position.length();
+        double speedSquared = velocity.lengthSquared();
+        if (radius < EPSILON || !Double.isFinite(speedSquared)) return invalidOrbit();
+
+        Vector3 angularMomentum = position.cross(velocity);
+        double energy = 0.5D * speedSquared - mu / radius;
+        if (!Double.isFinite(energy) || Math.abs(energy) < EPSILON) return invalidOrbit();
+        double semiMajorAxis = -mu / (2.0D * energy);
+        Vector3 eccentricityVector = velocity.cross(angularMomentum)
+                .multiply(1.0D / mu).subtract(position.multiply(1.0D / radius));
+        double eccentricity = eccentricityVector.length();
+        if (!Double.isFinite(semiMajorAxis) || !Double.isFinite(eccentricity)) return invalidOrbit();
+
+        boolean bound = energy < 0.0D && semiMajorAxis > 0.0D && eccentricity < 1.0D;
+        double periapsis = bound ? semiMajorAxis * (1.0D - eccentricity) : Double.NaN;
+        double apoapsis = bound ? semiMajorAxis * (1.0D + eccentricity) : Double.POSITIVE_INFINITY;
+        double period = bound ? 2.0D * Math.PI * Math.sqrt(
+                semiMajorAxis * semiMajorAxis * semiMajorAxis / mu) : Double.POSITIVE_INFINITY;
+        double radialVelocity = position.dot(velocity) / radius;
+        return new OrbitElements(bound, semiMajorAxis, eccentricity,
+                periapsis, apoapsis, period, energy, radialVelocity);
+    }
+
+    public static boolean isSafeOrbit(OrbitElements orbit, double minimumPeriapsis,
+                                      double maximumApoapsis, double maximumEccentricity) {
+        return orbit != null && orbit.bound() && orbit.isFinite()
+                && Double.isFinite(minimumPeriapsis) && Double.isFinite(maximumApoapsis)
+                && orbit.periapsis() > minimumPeriapsis
+                && orbit.apoapsis() < maximumApoapsis
+                && orbit.eccentricity() <= clamp(maximumEccentricity, 0.0D, 0.99D);
+    }
+
+    public static double circularOrbitSpeed(double mu, double radius) {
+        if (!Double.isFinite(mu) || !Double.isFinite(radius) || mu <= 0.0D || radius <= 0.0D) return 0.0D;
+        return Math.sqrt(mu / radius);
+    }
+
+    public static HohmannManeuver hohmannTransfer(double mu, double originRadius, double targetRadius) {
+        if (!Double.isFinite(mu) || !Double.isFinite(originRadius) || !Double.isFinite(targetRadius)
+                || mu <= 0.0D || originRadius <= 0.0D || targetRadius <= 0.0D
+                || Math.abs(originRadius - targetRadius) < EPSILON) {
+            return new HohmannManeuver(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D);
+        }
+        double semiMajorAxis = (originRadius + targetRadius) * 0.5D;
+        double transferTime = Math.PI * Math.sqrt(semiMajorAxis * semiMajorAxis * semiMajorAxis / mu);
+        double originCircular = circularOrbitSpeed(mu, originRadius);
+        double targetCircular = circularOrbitSpeed(mu, targetRadius);
+        double transferDeparture = Math.sqrt(mu * (2.0D / originRadius - 1.0D / semiMajorAxis));
+        double transferArrival = Math.sqrt(mu * (2.0D / targetRadius - 1.0D / semiMajorAxis));
+        double departureDeltaV = Math.abs(transferDeparture - originCircular);
+        double arrivalDeltaV = Math.abs(targetCircular - transferArrival);
+        HohmannManeuver result = new HohmannManeuver(transferTime, departureDeltaV,
+                arrivalDeltaV, departureDeltaV + arrivalDeltaV, originCircular, targetCircular);
+        return result.isFinite() ? result
+                : new HohmannManeuver(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D);
+    }
+
+    public static RendezvousStatus rendezvousStatus(double distance, double relativeSpeed,
+                                                     double captureDistance, double dockingSpeed) {
+        if (!Double.isFinite(distance) || !Double.isFinite(relativeSpeed)
+                || !Double.isFinite(captureDistance) || !Double.isFinite(dockingSpeed)
+                || distance < 0.0D || relativeSpeed < 0.0D
+                || captureDistance <= 0.0D || dockingSpeed < 0.0D) {
+            return RendezvousStatus.OUT_OF_RANGE;
+        }
+        if (distance <= 1.5D && relativeSpeed <= dockingSpeed * 0.25D) {
+            return RendezvousStatus.DOCKED;
+        }
+        if (distance <= captureDistance && relativeSpeed <= dockingSpeed) {
+            return RendezvousStatus.CAPTURE_READY;
+        }
+        return distance <= captureDistance * 4.0D
+                ? RendezvousStatus.CLOSING : RendezvousStatus.OUT_OF_RANGE;
+    }
+
+    private static OrbitElements invalidOrbit() {
+        return new OrbitElements(false, Double.NaN, Double.NaN, Double.NaN,
+                Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN, Double.NaN);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        if (!Double.isFinite(value)) return min;
+        return Math.max(min, Math.min(max, value));
+    }
+}
