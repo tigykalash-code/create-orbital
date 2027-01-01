@@ -96,6 +96,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private long lastSatelliteTelemetryTick = Long.MIN_VALUE;
     private int satelliteTelemetryTotal;
     private int satelliteTelemetryLocal;
+    private int estimatedTransferTicks;
     private String satelliteTelemetryBody = "terra";
     private String[] satelliteTelemetryIds = new String[]{"", "", "", ""};
     private double transferStartX, transferStartY, transferStartZ;
@@ -943,7 +944,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 .map(CelestialSystem.Body::nameRu).orElse(flightState.targetBodyId());
         String eta = flightState.remainingTicks() > 0
                 ? String.format(Locale.ROOT, "ETA %ds", (int) Math.ceil(flightState.remainingTicks() / 20.0D))
-                : "ETA --";
+                : estimatedTransferTicks > 0
+                        ? String.format(Locale.ROOT, "NEXT %ds", (int) Math.ceil(estimatedTransferTicks / 20.0D))
+                        : "ETA --";
         String action = switch (flightState.phase()) {
             case SURFACE -> "LAUNCH";
             case LOW_ORBIT, ARRIVAL_ORBIT -> landingActionSelected ? "LAND" : "TRANSFER";
@@ -1162,15 +1165,36 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         for (int i = 0; i < Math.min(ids.length, local.size()); i++) {
             ids[i] = local.get(i).id();
         }
+
+        int nextEstimate = 0;
+        if ((flightState.phase() == OrbitalFlightSimulation.Phase.LOW_ORBIT
+                || flightState.phase() == OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT)
+                && !flightState.currentBodyId().equals(flightState.targetBodyId())) {
+            SolarSystemSavedData system = SolarSystemSavedData.get(level);
+            if (system.isInitialized()) {
+                CelestialSystem.Position from = system.worldPosition(flightState.currentBodyId(), level.getGameTime());
+                CelestialSystem.Position to = system.worldPosition(flightState.targetBodyId(), level.getGameTime());
+                nextEstimate = OrbitalFlightSimulation.transferDurationTicks(from.distance(to));
+            } else {
+                CelestialSystem.Position from = CelestialSystem.positionAt(
+                        flightState.currentBodyId(), level.getGameTime());
+                CelestialSystem.Position to = CelestialSystem.positionAt(
+                        flightState.targetBodyId(), level.getGameTime());
+                nextEstimate = OrbitalFlightSimulation.transferDurationTicks(from.distance(to));
+            }
+        }
+
         boolean changed = satelliteTelemetryTotal != data.count()
                 || satelliteTelemetryLocal != local.size()
                 || !satelliteTelemetryBody.equals(bodyId)
-                || !java.util.Arrays.equals(satelliteTelemetryIds, ids);
+                || !java.util.Arrays.equals(satelliteTelemetryIds, ids)
+                || estimatedTransferTicks != nextEstimate;
         if (!changed) return;
         satelliteTelemetryTotal = data.count();
         satelliteTelemetryLocal = local.size();
         satelliteTelemetryBody = bodyId;
         satelliteTelemetryIds = ids;
+        estimatedTransferTicks = nextEstimate;
         syncClient();
     }
 
@@ -1408,6 +1432,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("TransferArcHeight", transferArcHeight);
         tag.putBoolean("LandingActionSelected", landingActionSelected);
         tag.putInt("SatelliteTelemetryTotal", satelliteTelemetryTotal);
+        tag.putInt("EstimatedTransferTicks", estimatedTransferTicks);
         tag.putInt("SatelliteTelemetryLocal", satelliteTelemetryLocal);
         tag.putString("SatelliteTelemetryBody", satelliteTelemetryBody);
         for (int i = 0; i < satelliteTelemetryIds.length; i++) {
@@ -1506,6 +1531,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 ? Math.max(0.0D, Math.min(48.0D, tag.getDouble("TransferArcHeight"))) : 48.0D;
         landingActionSelected = tag.getBoolean("LandingActionSelected");
         satelliteTelemetryTotal = Math.max(0, tag.getInt("SatelliteTelemetryTotal"));
+        estimatedTransferTicks = Math.max(0, tag.getInt("EstimatedTransferTicks"));
         satelliteTelemetryLocal = Math.max(0, tag.getInt("SatelliteTelemetryLocal"));
         satelliteTelemetryBody = tag.contains("SatelliteTelemetryBody")
                 ? tag.getString("SatelliteTelemetryBody") : "terra";
