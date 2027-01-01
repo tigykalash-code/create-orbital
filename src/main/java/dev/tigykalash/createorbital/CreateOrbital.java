@@ -5,6 +5,7 @@ import dev.tigykalash.createorbital.compat.IntegrationStatus;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.registry.OrbitalCreativeTabs;
+import dev.tigykalash.createorbital.space.CelestialSystemCommands;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintCommands;
 import dev.tigykalash.createorbital.vehicle.VehicleBlueprintEditCommands;
 import net.neoforged.bus.api.IEventBus;
@@ -24,6 +25,7 @@ public final class CreateOrbital {
         OrbitalCreativeTabs.register(modEventBus);
         OrbitalBlockEntities.register(modEventBus);
         VehicleBlueprintCommands.register();
+        CelestialSystemCommands.register();
         VehicleBlueprintEditCommands.register();
     }
 }
