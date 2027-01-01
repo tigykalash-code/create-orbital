@@ -28,6 +28,18 @@ class PlanetSurfaceLocatorTest {
     }
 
     @Test
+    void scannerCanFindAPlanetFromTheHoveringLanderButEvaRadiusStaysNarrow() {
+        var anchors = List.of(new PlanetSurfaceLocator.Anchor("europa", 0.0D, 0.0D));
+        // The ship's saved landing position is 8 blocks above the pad.
+        var scannerRange = PlanetSurfaceLocator.locate(
+                anchors, 0.0D, 111.0D, 0.0D, 96.0D, 12.5D);
+        assertTrue(scannerRange.isPresent());
+        assertEquals(9.0D, scannerRange.orElseThrow().altitude(), 1.0E-6D);
+        assertTrue(PlanetSurfaceLocator.locate(
+                anchors, 0.0D, 111.0D, 0.0D, 96.0D, 4.5D).isEmpty());
+    }
+
+    @Test
     void rejectsPlayersAboveTheSurfaceBand() {
         var anchors = List.of(new PlanetSurfaceLocator.Anchor("mars", 0.0D, 0.0D));
         assertTrue(PlanetSurfaceLocator.locate(

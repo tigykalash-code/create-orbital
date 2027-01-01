@@ -38,7 +38,7 @@ public final class PlanetarySurveyScannerItem extends Item {
 
         long gameTime = level.getGameTime();
         PlanetSurfaceLocator.SurfaceLocation location = SolarSystemSavedData.get(serverLevel)
-                .locateSurface(player.getX(), player.getY(), player.getZ(), gameTime).orElse(null);
+                .locateSurface(player.getX(), player.getY(), player.getZ(), gameTime, 12.5D).orElse(null);
         if (location == null) {
             player.displayClientMessage(Component.literal(
                     "Нет поверхности для исследования. Подойди к посадочной площадке планеты или спутника."), true);

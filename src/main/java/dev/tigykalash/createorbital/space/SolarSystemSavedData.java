@@ -87,6 +87,12 @@ public final class SolarSystemSavedData extends SavedData {
     /** Finds a player standing just above a generated solid planetary surface. */
     public synchronized Optional<PlanetSurfaceLocator.SurfaceLocation> locateSurface(
             double playerX, double playerY, double playerZ, long gameTime) {
+        return locateSurface(playerX, playerY, playerZ, gameTime, 4.5D);
+    }
+
+    /** Allows tools to scan from a nearby lander without widening EVA exposure checks. */
+    public synchronized Optional<PlanetSurfaceLocator.SurfaceLocation> locateSurface(
+            double playerX, double playerY, double playerZ, long gameTime, double maximumAltitude) {
         if (!initialized) return Optional.empty();
         List<PlanetSurfaceLocator.Anchor> anchors = new ArrayList<>();
         for (CelestialSystem.Body body : CelestialSystem.BODIES) {
@@ -95,7 +101,8 @@ public final class SolarSystemSavedData extends SavedData {
             anchors.add(new PlanetSurfaceLocator.Anchor(body.id(), position.x(), position.z()));
         }
         return PlanetSurfaceLocator.locate(
-                anchors, playerX, playerY, playerZ, PlanetSurfaceGenerator.PLANET_CENTER_Y, 4.5D);
+                anchors, playerX, playerY, playerZ,
+                PlanetSurfaceGenerator.PLANET_CENTER_Y, maximumAltitude);
     }
 
     @Override
