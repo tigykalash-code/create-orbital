@@ -117,8 +117,7 @@ public final class OrbitalFlightSimulation {
         if (state.phase() != Phase.LOW_ORBIT && state.phase() != Phase.ARRIVAL_ORBIT) {
             return reject(state, "Межпланетный манёвр доступен только с низкой орбиты.");
         }
-        String departureBodyId = state.currentBodyId();
-        Body from = CelestialSystem.findBody(departureBodyId).orElse(null);
+        Body from = CelestialSystem.findBody(state.currentBodyId()).orElse(null);
         Body target = CelestialSystem.findBody(state.targetBodyId()).orElse(null);
         if (from == null || target == null || target.isStar()) {
             return reject(state, "Выбрана недоступная цель.");
@@ -126,12 +125,37 @@ public final class OrbitalFlightSimulation {
         if (from.id().equals(target.id())) {
             return reject(state, "Выбери другое небесное тело на панели навигации.");
         }
-
         CelestialSystem.Position fromPosition = CelestialSystem.positionAt(from.id(), gameTime);
         CelestialSystem.Position toPosition = CelestialSystem.positionAt(target.id(), gameTime);
-        double distance = fromPosition.distance(toPosition);
-        int duration = (int) Math.ceil(600.0D + distance * 0.55D);
-        duration = Math.max(600, Math.min(18_000, duration));
+        return beginTransferWithDistance(state, from, target, fromPosition.distance(toPosition));
+    }
+
+    /** Uses the saved physical planet coordinates so ETA matches the actual in-world route. */
+    public static Action beginTransfer(State state, long gameTime, double physicalRouteDistance) {
+        if (state.phase() != Phase.LOW_ORBIT && state.phase() != Phase.ARRIVAL_ORBIT) {
+            return reject(state, "Межпланетный манёвр доступен только с низкой орбиты.");
+        }
+        Body from = CelestialSystem.findBody(state.currentBodyId()).orElse(null);
+        Body target = CelestialSystem.findBody(state.targetBodyId()).orElse(null);
+        if (from == null || target == null || target.isStar()) {
+            return reject(state, "Выбрана недоступная цель.");
+        }
+        if (from.id().equals(target.id())) {
+            return reject(state, "Выбери другое небесное тело на панели навигации.");
+        }
+        if (!Double.isFinite(physicalRouteDistance) || physicalRouteDistance < 0.0D) {
+            return reject(state, "Не удалось рассчитать расстояние до цели.");
+        }
+        return beginTransferWithDistance(state, from, target, physicalRouteDistance);
+    }
+
+    public static int transferDurationTicks(double distance) {
+        if (!Double.isFinite(distance) || distance < 0.0D) return 600;
+        return (int) Math.max(600.0D, Math.min(18_000.0D, Math.ceil(600.0D + distance * 0.55D)));
+    }
+
+    private static Action beginTransferWithDistance(State state, Body from, Body target, double distance) {
+        int duration = transferDurationTicks(distance);
         State next = new State(Phase.TRANSFER, from.id(), target.id(),
                 state.ascentStartAltitude(), duration, duration, 0, 0,
                 "Межпланетный перелёт начат: " + from.nameRu() + " → " + target.nameRu());

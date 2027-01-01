@@ -102,6 +102,24 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void transferDurationMatchesPhysicalRouteDistanceAndIsBounded() {
+        assertEquals(600, OrbitalFlightSimulation.transferDurationTicks(0.0D));
+        assertEquals(1_150, OrbitalFlightSimulation.transferDurationTicks(1_000.0D));
+        assertEquals(18_000, OrbitalFlightSimulation.transferDurationTicks(100_000.0D));
+        assertEquals(600, OrbitalFlightSimulation.transferDurationTicks(Double.NaN));
+    }
+
+    @Test
+    void transferCanUseThePersistedPhysicalDistance() {
+        var state = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
+                0.0D, 0, 0, 0, 0, "");
+        var action = OrbitalFlightSimulation.beginTransfer(state, 100_000L, 2_000.0D);
+        assertTrue(action.accepted());
+        assertEquals(1_700, action.state().transferTicksTotal());
+    }
+
+    @Test
     void transferCannotStartFromSurfaceOrTargetCurrentBody() {
         assertFalse(OrbitalFlightSimulation.beginTransfer(
                 OrbitalFlightSimulation.State.initial(), 0L).accepted());

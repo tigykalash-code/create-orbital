@@ -963,7 +963,18 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public String beginFlightTransfer() {
         Level level = getLevel();
         long now = level == null ? 0L : level.getGameTime();
-        OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginTransfer(flightState, now);
+        double physicalRouteDistance = Double.NaN;
+        if (level instanceof ServerLevel serverLevel) {
+            SolarSystemSavedData system = SolarSystemSavedData.get(serverLevel);
+            if (system.isInitialized()) {
+                CelestialSystem.Position from = system.worldPosition(flightState.currentBodyId(), now);
+                CelestialSystem.Position to = system.worldPosition(flightState.targetBodyId(), now);
+                physicalRouteDistance = from.distance(to);
+            }
+        }
+        OrbitalFlightSimulation.Action action = Double.isFinite(physicalRouteDistance)
+                ? OrbitalFlightSimulation.beginTransfer(flightState, now, physicalRouteDistance)
+                : OrbitalFlightSimulation.beginTransfer(flightState, now);
         flightState = action.state();
         if (action.accepted()) landingActionSelected = false;
         if (action.accepted() && level instanceof ServerLevel serverLevel) {
