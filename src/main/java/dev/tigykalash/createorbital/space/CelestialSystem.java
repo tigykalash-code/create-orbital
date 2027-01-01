@@ -1,7 +1,5 @@
 package dev.tigykalash.createorbital.space;
 
-import org.joml.Vector3d;
-
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,6 +15,23 @@ import java.util.stream.Collectors;
  * They are not real astronomical measurements.
  */
 public final class CelestialSystem {
+    public record Position(double x, double y, double z) {
+        public Position add(Position other) {
+            return new Position(x + other.x, y + other.y, z + other.z);
+        }
+
+        public double distance(Position other) {
+            double dx = x - other.x;
+            double dy = y - other.y;
+            double dz = z - other.z;
+            return Math.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        public boolean isFinite() {
+            return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z);
+        }
+    }
+
     public record Body(
             String id,
             String nameRu,
@@ -83,12 +98,12 @@ public final class CelestialSystem {
      * Returns a body's game-scale position relative to Sol at a given world
      * game tick. Elliptical orbits are solved with a short Newton iteration.
      */
-    public static Vector3d positionAt(String bodyId, long gameTime) {
+    public static Position positionAt(String bodyId, long gameTime) {
         return positionAt(bodyId, gameTime, 0);
     }
 
-    private static Vector3d positionAt(String bodyId, long gameTime, int depth) {
-        if (depth > 8) return new Vector3d();
+    private static Position positionAt(String bodyId, long gameTime, int depth) {
+        if (depth > 8) return new Position(0.0D, 0.0D, 0.0D);
         Body body = BY_ID.get(bodyId);
         if (body == null || body.isStar() || body.orbitalRadius() <= 0.0D
                 || body.orbitalPeriodTicks() <= 0L) {
@@ -111,7 +126,7 @@ public final class CelestialSystem {
         double z = body.orbitalRadius() * Math.sqrt(1.0D - eccentricity * eccentricity)
                 * Math.sin(eccentricAnomaly);
         double inclination = body.inclinationRadians();
-        Vector3d local = new Vector3d(x, z * Math.sin(inclination), z * Math.cos(inclination));
+        Position local = new Position(x, z * Math.sin(inclination), z * Math.cos(inclination));
 
         if (body.parentId() == null) return local;
         return positionAt(body.parentId(), gameTime, depth + 1).add(local);
@@ -131,7 +146,7 @@ public final class CelestialSystem {
                 "PARENT " + parentName,
                 String.format(Locale.ROOT, "ORBIT %.0fu", body.orbitalRadius()),
                 String.format(Locale.ROOT, "PERIOD %.1fd", periodDays),
-                String.format(Locale.ROOT, "MAP X%+.0f Z%+.0f", position.x, position.z),
+                String.format(Locale.ROOT, "MAP X%+.0f Z%+.0f", position.x(), position.z()),
                 "SHIFT+CLICK: NEXT"
         };
     }
