@@ -24,12 +24,13 @@ import java.util.Optional;
  */
 public final class SolarSystemSavedData extends SavedData {
     private static final String DATA_NAME = "create_orbital_solar_system";
-    private static final int DATA_VERSION = 1;
+    private static final int DATA_VERSION = 2;
 
     private static final Factory<SolarSystemSavedData> FACTORY =
             new Factory<>(SolarSystemSavedData::new, SolarSystemSavedData::load);
 
     private boolean initialized;
+    private long epochGameTime;
     private double originX;
     private double originZ;
     private final Map<String, CelestialSystem.Position> bodyPositions = new HashMap<>();
@@ -44,11 +45,12 @@ public final class SolarSystemSavedData extends SavedData {
         if (initialized || !Double.isFinite(worldX) || !Double.isFinite(worldZ)) return;
         String anchorId = CelestialSystem.findBody(anchorBodyId).isPresent() ? anchorBodyId : "terra";
         CelestialSystem.Position anchor = CelestialSystem.positionAt(anchorId, gameTime);
+        epochGameTime = gameTime;
         originX = worldX - anchor.x();
         originZ = worldZ - anchor.z();
 
         for (CelestialSystem.Body body : CelestialSystem.BODIES) {
-            bodyPositions.put(body.id(), CelestialSystem.positionAt(body.id(), gameTime));
+            bodyPositions.put(body.id(), CelestialSystem.positionAt(body.id(), epochGameTime));
         }
         initialized = true;
         setDirty();
@@ -71,7 +73,8 @@ public final class SolarSystemSavedData extends SavedData {
         if (body == null) return new CelestialSystem.Position(0.0D, 0.0D, 0.0D);
         CelestialSystem.Position position = bodyPositions.get(bodyId);
         if (position != null) return position;
-        position = CelestialSystem.positionAt(bodyId, gameTime);
+        long epoch = initialized ? epochGameTime : gameTime;
+        position = CelestialSystem.positionAt(bodyId, epoch);
         if (position.isFinite()) {
             bodyPositions.put(bodyId, position);
             setDirty();
@@ -109,6 +112,7 @@ public final class SolarSystemSavedData extends SavedData {
     public synchronized CompoundTag save(CompoundTag root, HolderLookup.Provider registries) {
         root.putInt("data_version", DATA_VERSION);
         root.putBoolean("initialized", initialized);
+        root.putLong("epoch_game_time", epochGameTime);
         root.putDouble("origin_x", originX);
         root.putDouble("origin_z", originZ);
 
@@ -134,6 +138,7 @@ public final class SolarSystemSavedData extends SavedData {
         double x = root.getDouble("origin_x");
         double z = root.getDouble("origin_z");
         data.initialized = root.getBoolean("initialized") && Double.isFinite(x) && Double.isFinite(z);
+        data.epochGameTime = root.contains("epoch_game_time") ? root.getLong("epoch_game_time") : 0L;
         data.originX = Double.isFinite(x) ? x : 0.0D;
         data.originZ = Double.isFinite(z) ? z : 0.0D;
 
