@@ -163,6 +163,55 @@ class OrbitalMechanicsSimulationTest {
     }
 
     @Test
+    void closestApproachPredictsHeadOnInterceptAndCrossTrackMissDistance() {
+        var headOn = OrbitalMechanicsSimulation.closestApproach(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(-2, 0, 0), 120.0D);
+        assertTrue(headOn.isFinite());
+        assertEquals(50.0D, headOn.timeSeconds(), 1.0E-9D);
+        assertEquals(0.0D, headOn.distance(), 1.0E-9D);
+
+        var crossTrack = OrbitalMechanicsSimulation.closestApproach(
+                new OrbitalMechanicsSimulation.Vector3(100, 10, 0),
+                new OrbitalMechanicsSimulation.Vector3(-2, 0, 0), 120.0D);
+        assertTrue(crossTrack.isFinite());
+        assertEquals(50.0D, crossTrack.timeSeconds(), 1.0E-9D);
+        assertEquals(10.0D, crossTrack.distance(), 1.0E-9D);
+    }
+
+    @Test
+    void closestApproachDoesNotPredictPastNowForRecedingOrStationaryTargets() {
+        var receding = OrbitalMechanicsSimulation.closestApproach(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(2, 0, 0), 120.0D);
+        assertTrue(receding.isFinite());
+        assertEquals(0.0D, receding.timeSeconds(), 1.0E-9D);
+        assertEquals(100.0D, receding.distance(), 1.0E-9D);
+
+        var stationary = OrbitalMechanicsSimulation.closestApproach(
+                new OrbitalMechanicsSimulation.Vector3(3, 4, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 0), 120.0D);
+        assertTrue(stationary.isFinite());
+        assertEquals(0.0D, stationary.timeSeconds(), 1.0E-9D);
+        assertEquals(5.0D, stationary.distance(), 1.0E-9D);
+    }
+
+    @Test
+    void closestApproachRespectsPredictionHorizonAndRejectsInvalidInputs() {
+        var capped = OrbitalMechanicsSimulation.closestApproach(
+                new OrbitalMechanicsSimulation.Vector3(100, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(-2, 0, 0), 20.0D);
+        assertTrue(capped.isFinite());
+        assertEquals(20.0D, capped.timeSeconds(), 1.0E-9D);
+        assertEquals(60.0D, capped.distance(), 1.0E-9D);
+
+        var invalid = OrbitalMechanicsSimulation.closestApproach(
+                new OrbitalMechanicsSimulation.Vector3(Double.NaN, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, 0), 20.0D);
+        assertFalse(invalid.isFinite());
+    }
+
+    @Test
     void rendezvousStatesRequireBothRangeAndRelativeVelocity() {
         assertEquals(OrbitalMechanicsSimulation.RendezvousStatus.OUT_OF_RANGE,
                 OrbitalMechanicsSimulation.rendezvousStatus(100, 0.1, 20, 1));

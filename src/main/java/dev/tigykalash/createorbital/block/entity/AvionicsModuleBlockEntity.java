@@ -91,6 +91,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private String dockingStatus = "NO TARGET";
     private double dockingDistance = Double.POSITIVE_INFINITY;
     private double dockingRelativeSpeed = Double.POSITIVE_INFINITY;
+    private double dockingClosestApproachDistance = Double.POSITIVE_INFINITY;
+    private double dockingTimeToClosestApproach = Double.POSITIVE_INFINITY;
     private double dockingAlignmentDegrees = 180.0D;
     private long lastDockingTelemetryTick = Long.MIN_VALUE;
     private double transferBurnRequiredDeltaV;
@@ -160,6 +162,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             Quaterniond relativeOrientation,
             double distance,
             double relativeSpeed,
+            double closestApproachDistance,
+            double timeToClosestApproach,
             double alignmentDegrees,
             OrbitalMechanicsSimulation.RendezvousStatus status
     ) {
@@ -1353,6 +1357,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             dockingStatus = "DOCKED";
             dockingDistance = 0.0D;
             dockingRelativeSpeed = 0.0D;
+            dockingClosestApproachDistance = 0.0D;
+            dockingTimeToClosestApproach = 0.0D;
             dockingAlignmentDegrees = 0.0D;
             if (now % 40L == 0L) syncClient();
             return;
@@ -1393,6 +1399,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         dockingTargetLabel = snapshot.otherSubLevel().getUniqueId().toString().substring(0, 8);
         dockingDistance = snapshot.distance();
         dockingRelativeSpeed = snapshot.relativeSpeed();
+        dockingClosestApproachDistance = snapshot.closestApproachDistance();
+        dockingTimeToClosestApproach = snapshot.timeToClosestApproach();
         dockingAlignmentDegrees = snapshot.alignmentDegrees();
         dockingStatus = snapshot.alignmentDegrees() > 12.0D
                 ? "ALIGN PORTS" : switch (snapshot.status()) {
@@ -1410,6 +1418,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         dockingTargetLabel = "--";
         dockingDistance = Double.POSITIVE_INFINITY;
         dockingRelativeSpeed = Double.POSITIVE_INFINITY;
+        dockingClosestApproachDistance = Double.POSITIVE_INFINITY;
+        dockingTimeToClosestApproach = Double.POSITIVE_INFINITY;
         dockingAlignmentDegrees = 180.0D;
         dockingStatus = status;
         if (changed) syncClient();
@@ -1450,7 +1460,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         new Vector3d(otherSubLevel.getMassTracker().getCenterOfMass()), new Vector3d());
                 Vector3d otherVelocity = pointVelocity(
                         otherSubLevel, otherHandle, otherAnchorWorld, otherComWorld);
-                double relativeSpeed = ownVelocity.distance(otherVelocity);
+                Vector3d relativePosition = new Vector3d(otherAnchorWorld).sub(ownAnchorWorld);
+                Vector3d relativeVelocity = new Vector3d(otherVelocity).sub(ownVelocity);
+                double relativeSpeed = relativeVelocity.length();
+                OrbitalMechanicsSimulation.ClosestApproach closest =
+                        OrbitalMechanicsSimulation.closestApproach(
+                                new OrbitalMechanicsSimulation.Vector3(
+                                        relativePosition.x, relativePosition.y, relativePosition.z),
+                                new OrbitalMechanicsSimulation.Vector3(
+                                        relativeVelocity.x, relativeVelocity.y, relativeVelocity.z),
+                                120.0D);
                 Quaterniond otherOrientation = new Quaterniond(
                         otherSubLevel.logicalPose().orientation()).normalize();
                 Quaterniond relativeOrientation = new Quaterniond(ownOrientation)
@@ -1462,7 +1481,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 nearestDistance = distance;
                 nearest = new DockingSnapshot(otherSubLevel, otherComputer,
                         ownAnchorLocal, otherAnchorLocal, relativeOrientation,
-                        distance, relativeSpeed, alignmentDegrees, status);
+                        distance, relativeSpeed,
+                        closest.isFinite() ? closest.distance() : Double.POSITIVE_INFINITY,
+                        closest.isFinite() ? closest.timeSeconds() : Double.POSITIVE_INFINITY,
+                        alignmentDegrees, status);
             }
         }
         return nearest;
@@ -1510,6 +1532,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 ? String.format(Locale.ROOT, "REL V %.2f", dockingRelativeSpeed) : "REL V --";
         String alignment = Double.isFinite(dockingAlignmentDegrees)
                 ? String.format(Locale.ROOT, "ALIGN %.0f DEG", dockingAlignmentDegrees) : "ALIGN --";
+        String closestApproach = Double.isFinite(dockingClosestApproachDistance)
+                && Double.isFinite(dockingTimeToClosestApproach)
+                ? String.format(Locale.ROOT, "CPA %.1fm / TCA %.0fs",
+                        dockingClosestApproachDistance, dockingTimeToClosestApproach)
+                : "CPA / TCA --";
         return new String[]{
                 "-- RENDEZVOUS --",
                 "TARGET " + dockingTargetLabel,
@@ -1517,7 +1544,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 distance,
                 relativeSpeed,
                 alignment,
-                "REQ 1.5M / 0.2M/S",
+                closestApproach,
                 "SHIFT+R: DOCK"
         };
     }
@@ -2350,6 +2377,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         dockingPartnerComputerPos = tag.contains("DockingPartnerComputerPos")
                 ? BlockPos.of(tag.getLong("DockingPartnerComputerPos")) : null;
         dockingTelemetryValid = false;
+        dockingClosestApproachDistance = Double.POSITIVE_INFINITY;
+        dockingTimeToClosestApproach = Double.POSITIVE_INFINITY;
         dockingConstraint = null;
         lastDockingTelemetryTick = Long.MIN_VALUE;
         transferBurnProgress = Math.max(0.0D, tag.getDouble("TransferBurnProgress"));

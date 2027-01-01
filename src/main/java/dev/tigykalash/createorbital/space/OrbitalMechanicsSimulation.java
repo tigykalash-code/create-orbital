@@ -88,6 +88,38 @@ public final class OrbitalMechanicsSimulation {
         }
     }
 
+    public record ClosestApproach(boolean valid, double timeSeconds, double distance) {
+        public boolean isFinite() {
+            return valid && Double.isFinite(timeSeconds) && Double.isFinite(distance)
+                    && timeSeconds >= 0.0D && distance >= 0.0D;
+        }
+    }
+
+    /** Predicts closest approach under constant relative velocity, capped to a useful horizon. */
+    public static ClosestApproach closestApproach(
+            Vector3 relativePosition, Vector3 relativeVelocity, double maximumTimeSeconds) {
+        if (relativePosition == null || relativeVelocity == null
+                || !relativePosition.isFinite() || !relativeVelocity.isFinite()
+                || !Double.isFinite(maximumTimeSeconds) || maximumTimeSeconds < 0.0D) {
+            return new ClosestApproach(false, 0.0D, Double.POSITIVE_INFINITY);
+        }
+        double initialDistance = relativePosition.length();
+        double speedSquared = relativeVelocity.lengthSquared();
+        if (!Double.isFinite(initialDistance) || !Double.isFinite(speedSquared)) {
+            return new ClosestApproach(false, 0.0D, Double.POSITIVE_INFINITY);
+        }
+        if (speedSquared < EPSILON || maximumTimeSeconds == 0.0D) {
+            return new ClosestApproach(true, 0.0D, initialDistance);
+        }
+        double unconstrainedTime = -relativePosition.dot(relativeVelocity) / speedSquared;
+        double time = clamp(unconstrainedTime, 0.0D, maximumTimeSeconds);
+        double distance = relativePosition.add(relativeVelocity.multiply(time)).length();
+        if (!Double.isFinite(time) || !Double.isFinite(distance)) {
+            return new ClosestApproach(false, 0.0D, Double.POSITIVE_INFINITY);
+        }
+        return new ClosestApproach(true, time, distance);
+    }
+
     public enum RendezvousStatus {
         OUT_OF_RANGE,
         CLOSING,
