@@ -13,6 +13,21 @@ public final class OrbitalFlightSimulation {
     public static final double ORBITAL_SPEED = 24.0D;
     public static final int LANDING_DURATION_TICKS = 240;
 
+    public static LaunchRequirements launchRequirements(String bodyId) {
+        Body body = CelestialSystem.findBody(bodyId).orElse(null);
+        if (body == null || !body.isLandable()) {
+            return new LaunchRequirements(ORBIT_ALTITUDE, ORBITAL_SPEED);
+        }
+        double gravity = CelestialEnvironmentSimulation.profile(bodyId).surfaceGravityG();
+        double gravityScale = Math.sqrt(Math.max(0.0001D, Math.min(4.0D, gravity)));
+        double altitudeGain = clamp(ORBIT_ALTITUDE * gravityScale, 32.0D, ORBIT_ALTITUDE);
+        double horizontalSpeed = clamp(ORBITAL_SPEED * gravityScale, 4.0D, 32.0D);
+        return new LaunchRequirements(altitudeGain, horizontalSpeed);
+    }
+
+    public record LaunchRequirements(double altitudeGain, double horizontalSpeed) {
+    }
+
     public enum Phase {
         SURFACE,
         ASCENT,
@@ -95,6 +110,10 @@ public final class OrbitalFlightSimulation {
                                      int fuelAmountMb, int fuelCapacityMb, double altitude) {
         if (state.phase() != Phase.SURFACE) {
             return reject(state, "Старт разрешён только с поверхности.");
+        }
+        Body launchBody = CelestialSystem.findBody(state.currentBodyId()).orElse(null);
+        if (launchBody == null || !launchBody.isLandable()) {
+            return reject(state, "На этом небесном теле нельзя выполнять взлёт с поверхности.");
         }
         if (!telemetryLinked) {
             return reject(state, "Нет связи с физикой корабля. Установи бортовой компьютер на собранный аппарат.");
@@ -193,9 +212,10 @@ public final class OrbitalFlightSimulation {
 
     public static State tick(State state, double altitude, double horizontalSpeed) {
         if (state.phase() == Phase.ASCENT) {
+            LaunchRequirements requirements = launchRequirements(state.currentBodyId());
             if (Double.isFinite(altitude) && Double.isFinite(horizontalSpeed)
-                    && altitude - state.ascentStartAltitude() >= ORBIT_ALTITUDE
-                    && horizontalSpeed >= ORBITAL_SPEED) {
+                    && altitude - state.ascentStartAltitude() >= requirements.altitudeGain()
+                    && horizontalSpeed >= requirements.horizontalSpeed()) {
                 return new State(Phase.LOW_ORBIT, state.currentBodyId(), state.targetBodyId(),
                         state.ascentStartAltitude(), 0, 0, 0, 0,
                         "Низкая орбита достигнута. Можно рассчитывать межпланетный перелёт.");
@@ -227,6 +247,11 @@ public final class OrbitalFlightSimulation {
                     state.message());
         }
         return state;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        if (!Double.isFinite(value)) return min;
+        return Math.max(min, Math.min(max, value));
     }
 
     public static double altitudeAboveBody(State state, double currentWorldAltitude) {

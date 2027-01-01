@@ -48,6 +48,53 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void launchRequirementsScaleWithTheSurfaceGravity() {
+        var terra = OrbitalFlightSimulation.launchRequirements("terra");
+        var luna = OrbitalFlightSimulation.launchRequirements("luna");
+        var mars = OrbitalFlightSimulation.launchRequirements("mars");
+        var phobos = OrbitalFlightSimulation.launchRequirements("phobos");
+
+        assertEquals(OrbitalFlightSimulation.ORBIT_ALTITUDE, terra.altitudeGain(), 1.0E-9D);
+        assertEquals(OrbitalFlightSimulation.ORBITAL_SPEED, terra.horizontalSpeed(), 1.0E-9D);
+        assertTrue(luna.altitudeGain() < terra.altitudeGain());
+        assertTrue(luna.horizontalSpeed() < terra.horizontalSpeed());
+        assertTrue(mars.altitudeGain() < terra.altitudeGain());
+        assertTrue(mars.horizontalSpeed() < terra.horizontalSpeed());
+        assertTrue(phobos.altitudeGain() >= 32.0D);
+        assertTrue(phobos.horizontalSpeed() >= 4.0D);
+    }
+
+    @Test
+    void gasGiantsAndTheSunCannotLaunchFromAPlanetarySurface() {
+        var onJupiter = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.SURFACE, "jupiter", "jupiter",
+                96.0D, 0, 0, 0, 0, "");
+        var onSun = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.SURFACE, "sol", "sol",
+                96.0D, 0, 0, 0, 0, "");
+        assertFalse(OrbitalFlightSimulation.beginLaunch(
+                onJupiter, true, true, true, 1.0F, 2, 1000, 1000, 96.0D).accepted());
+        assertFalse(OrbitalFlightSimulation.beginLaunch(
+                onSun, true, true, true, 1.0F, 2, 1000, 1000, 96.0D).accepted());
+    }
+
+    @Test
+    void moonCanReachOrbitWithLowerGameScaledAscentThresholds() {
+        var launchState = new OrbitalFlightSimulation.State(
+                OrbitalFlightSimulation.Phase.ASCENT, "luna", "luna",
+                100.0D, 0, 0, 0, 0, "");
+        var requirements = OrbitalFlightSimulation.launchRequirements("luna");
+        var stillAscending = OrbitalFlightSimulation.tick(
+                launchState, 100.0D + requirements.altitudeGain() - 1.0D,
+                requirements.horizontalSpeed() + 1.0D);
+        var orbit = OrbitalFlightSimulation.tick(
+                launchState, 100.0D + requirements.altitudeGain(),
+                requirements.horizontalSpeed());
+        assertEquals(OrbitalFlightSimulation.Phase.ASCENT, stillAscending.phase());
+        assertEquals(OrbitalFlightSimulation.Phase.LOW_ORBIT, orbit.phase());
+    }
+
+    @Test
     void transferCountsDownAndArrivesAtTheSelectedBody() {
         var state = new OrbitalFlightSimulation.State(
                 OrbitalFlightSimulation.Phase.LOW_ORBIT, "terra", "mars",
