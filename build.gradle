@@ -182,12 +182,14 @@ tasks.register('mergeOrbitalTranslations') {
                 'en_us': [
                         'block.create_orbital.flight_computer': 'Flight Computer',
                         'block.create_orbital.mfd_display': 'Multifunction Display',
-                        'block.create_orbital.flight_control_panel': 'Flight Control Panel'
+                        'block.create_orbital.flight_control_panel': 'Flight Control Panel',
+                        'block.create_orbital.pilot_seat': 'Pilot Seat'
                 ],
                 'ru_ru': [
                         'block.create_orbital.flight_computer': 'Бортовой компьютер',
                         'block.create_orbital.mfd_display': 'Многофункциональный дисплей',
-                        'block.create_orbital.flight_control_panel': 'Панель управления полётом'
+                        'block.create_orbital.flight_control_panel': 'Панель управления полётом',
+                        'block.create_orbital.pilot_seat': 'Кресло пилота'
                 ]
         ]
         overlays.each { locale, additions ->

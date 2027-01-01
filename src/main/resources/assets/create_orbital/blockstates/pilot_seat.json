@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"create_orbital:block/pilot_seat"},"facing=east":{"model":"create_orbital:block/pilot_seat","y":90},"facing=south":{"model":"create_orbital:block/pilot_seat","y":180},"facing=west":{"model":"create_orbital:block/pilot_seat","y":270}}}

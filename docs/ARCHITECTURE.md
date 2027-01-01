@@ -99,3 +99,10 @@ The in-world avionics system is no longer restricted to the 3x3x3 Command Capsul
 All modules use a shared BlockEntity type and a client renderer. The server ticker is guarded against duplicate calls in one world tick and also implements Sable's sublevel actor callback. Discovery is range-limited and does not cross Minecraft Level boundaries. The fallback state is explicit: an MFD reports missing computer/telemetry instead of inventing data.
 
 The current telemetry adapter uses the existing CommandCapsule BlockEntity. The next architecture step is rocket-level telemetry independent of the legacy capsule, enabling unmanned craft to use the same avionics.
+
+
+## Dev.80 — standalone seat and craft telemetry
+
+The modular computer samples the assembled Sable sublevel directly through `RigidBodyHandle` and `logicalPose`. It provides altitude, linear/angular speed, heading, pitch, roll and ground track without requiring a legacy Command Capsule. The MFD's NAV and ATTITUDE pages consume the computer snapshot; LIFE SUPPORT remains attached to a compatible cabin/life-support source and explicitly reports unavailable data when none exists.
+
+A standalone `pilot_seat` block creates a per-block invisible ArmorStand passenger anchor. Seat anchors are keyed by their source block position, so multiple seats can coexist and each seat removes only its own anchor when broken. ArmorStand is already included in Sable's retained-entity tag.

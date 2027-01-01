@@ -67,3 +67,10 @@
 - [ ] Build validation on the assembled physical craft (no separate VAB).
 - [ ] Persistent celestial-system data, orbital states, transfers, landing zones and exploration progression.
 - [ ] Destination environments and planetary infrastructure.
+
+
+### Dev.80 — independent cockpit pieces
+- [x] Standalone pilot seat block with its own passenger anchor.
+- [x] Computer reads physical craft pose and velocities directly from Sable.
+- [x] Navigation and attitude MFD pages no longer require a Command Capsule.
+- [x] Keep life-support data explicitly linked to a compatible cabin source.

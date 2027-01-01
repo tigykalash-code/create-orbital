@@ -3,6 +3,7 @@ package dev.tigykalash.createorbital.registry;
 import dev.tigykalash.createorbital.CreateOrbital;
 import dev.tigykalash.createorbital.block.AvionicsModuleBlock;
 import dev.tigykalash.createorbital.block.CommandCapsuleBlock;
+import dev.tigykalash.createorbital.block.PilotSeatBlock;
 import dev.tigykalash.createorbital.block.CommandCapsulePartBlock;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -26,6 +27,10 @@ public final class OrbitalBlocks {
             "command_capsule", CommandCapsuleBlock::new,
             BlockBehaviour.Properties.of().strength(4.0F, 12.0F).sound(SoundType.METAL).noOcclusion());
 
+    public static final DeferredBlock<PilotSeatBlock> PILOT_SEAT = BLOCKS.registerBlock(
+            "pilot_seat", PilotSeatBlock::new,
+            BlockBehaviour.Properties.of().strength(3.0F, 6.0F).sound(SoundType.METAL).noOcclusion());
+
     public static final DeferredBlock<AvionicsModuleBlock> FLIGHT_COMPUTER = BLOCKS.registerBlock(
             "flight_computer", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.COMPUTER), moduleProperties());
     public static final DeferredBlock<AvionicsModuleBlock> MFD_DISPLAY = BLOCKS.registerBlock(
@@ -35,6 +40,8 @@ public final class OrbitalBlocks {
 
     public static final DeferredItem<BlockItem> COMMAND_CAPSULE_ITEM = ITEMS.register(
             "command_capsule", () -> new BlockItem(COMMAND_CAPSULE.get(), new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<BlockItem> PILOT_SEAT_ITEM = ITEMS.register(
+            "pilot_seat", () -> new BlockItem(PILOT_SEAT.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> FLIGHT_COMPUTER_ITEM = registerBlockItem("flight_computer", FLIGHT_COMPUTER);
     public static final DeferredItem<BlockItem> MFD_DISPLAY_ITEM = registerBlockItem("mfd_display", MFD_DISPLAY);
     public static final DeferredItem<BlockItem> FLIGHT_CONTROL_PANEL_ITEM = registerBlockItem("flight_control_panel", FLIGHT_CONTROL_PANEL);
