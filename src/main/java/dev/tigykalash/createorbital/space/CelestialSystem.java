@@ -137,6 +137,10 @@ public final class CelestialSystem {
      * moons and planets are plotted at their current positions relative to Sol.
      */
     public static String[] orbitalMapRows(String selectedBodyId, long gameTime) {
+        return orbitalMapRows(selectedBodyId, gameTime, null);
+    }
+
+    public static String[] orbitalMapRows(String selectedBodyId, long gameTime, Position craftPosition) {
         final int width = 19;
         final int height = 5;
         final int centreX = width / 2;
@@ -162,6 +166,14 @@ public final class CelestialSystem {
             }
         }
 
+        if (craftPosition != null && craftPosition.isFinite()) {
+            int craftX = centreX + (int) Math.round(craftPosition.x() / mapRadius * (centreX - 1));
+            int craftZ = centreZ + (int) Math.round(craftPosition.z() / mapRadius * centreZ);
+            craftX = Math.max(0, Math.min(width - 1, craftX));
+            craftZ = Math.max(0, Math.min(height - 1, craftZ));
+            grid[craftZ][craftX] = '@';
+        }
+
         Body selected = BY_ID.getOrDefault(selectedBodyId, BY_ID.get("terra"));
         String[] rows = new String[8];
         rows[0] = "-- SOLAR MAP --";
@@ -169,7 +181,7 @@ public final class CelestialSystem {
             rows[row + 1] = "|" + new String(grid[row]) + "|";
         }
         rows[6] = "TARGET " + selected.nameRu().toUpperCase(Locale.ROOT);
-        rows[7] = "SHIFT+CLICK: NEXT";
+        rows[7] = craftPosition == null ? "SHIP NO LINK" : "@ SHIP / SHIFT NEXT";
         return rows;
     }
 
@@ -195,11 +207,18 @@ public final class CelestialSystem {
 
     /** Eight short rows suitable for the physical MFD text area. */
     public static String[] navigationRows(String bodyId, long gameTime) {
+        return navigationRows(bodyId, gameTime, null);
+    }
+
+    public static String[] navigationRows(String bodyId, long gameTime, Position craftPosition) {
         Body body = BY_ID.getOrDefault(bodyId, BY_ID.get("terra"));
         Position position = positionAt(body.id(), gameTime);
         String parentName = body.parentId() == null
                 ? "SYSTEM" : BY_ID.get(body.parentId()).nameRu().toUpperCase(Locale.ROOT);
         double periodDays = body.orbitalPeriodTicks() / 24_000.0D;
+        String range = craftPosition == null || !craftPosition.isFinite()
+                ? "RANGE NO LINK"
+                : String.format(Locale.ROOT, "RANGE %.0fu", position.distance(craftPosition));
         return new String[]{
                 "-- SOLAR NAV --",
                 "TARGET " + body.nameRu().toUpperCase(Locale.ROOT),
@@ -207,7 +226,7 @@ public final class CelestialSystem {
                 "PARENT " + parentName,
                 String.format(Locale.ROOT, "ORBIT %.0fu", body.orbitalRadius()),
                 String.format(Locale.ROOT, "PERIOD %.1fd", periodDays),
-                String.format(Locale.ROOT, "MAP X%+.0f Z%+.0f", position.x(), position.z()),
+                range,
                 "SHIFT+CLICK: NEXT"
         };
     }
