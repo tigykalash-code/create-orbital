@@ -70,27 +70,35 @@ public final class PlanetSurfaceGenerator {
         return switch (id) {
             case "mercury" -> Blocks.TUFF.defaultBlockState();
             case "venus" -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
-            case "mars", "phobos", "deimos" -> Blocks.RED_SANDSTONE.defaultBlockState();
-            case "luna" -> Blocks.CALCITE.defaultBlockState();
-            case "europa" -> Blocks.PACKED_ICE.defaultBlockState();
+            case "mars", "phobos", "deimos", "ceres", "vesta" -> Blocks.RED_SANDSTONE.defaultBlockState();
+            case "io" -> Blocks.BASALT.defaultBlockState();
+            case "luna", "europa", "ganymede", "callisto", "mimas", "enceladus",
+                    "rhea", "iapetus", "miranda", "ariel", "umbriel", "titania",
+                    "oberon", "triton", "charon" -> Blocks.PACKED_ICE.defaultBlockState();
             case "titan" -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
-            case "pluto" -> Blocks.BLUE_ICE.defaultBlockState();
+            case "pluto", "eris", "haumea", "makemake" -> Blocks.BLUE_ICE.defaultBlockState();
             default -> Blocks.STONE.defaultBlockState();
         };
     }
 
     private static BlockState interiorBlock(String id) {
         return switch (id) {
-            case "europa", "pluto" -> Blocks.PACKED_ICE.defaultBlockState();
-            case "venus", "titan", "mars" -> Blocks.TERRACOTTA.defaultBlockState();
+            case "europa", "ganymede", "callisto", "mimas", "enceladus", "rhea", "iapetus",
+                    "miranda", "ariel", "umbriel", "titania", "oberon", "triton", "charon", "pluto" ->
+                    Blocks.PACKED_ICE.defaultBlockState();
+            case "venus", "titan", "mars", "io" -> Blocks.TERRACOTTA.defaultBlockState();
             default -> Blocks.STONE.defaultBlockState();
         };
     }
 
     private static BlockState padBlock(String id) {
         return switch (id) {
-            case "luna", "europa", "pluto" -> Blocks.QUARTZ_BLOCK.defaultBlockState();
-            case "mars", "phobos", "deimos" -> Blocks.CUT_COPPER.defaultBlockState();
+            case "luna", "europa", "ganymede", "callisto", "mimas", "enceladus", "rhea",
+                    "iapetus", "miranda", "ariel", "umbriel", "titania", "oberon",
+                    "triton", "charon", "pluto", "eris", "haumea", "makemake" ->
+                    Blocks.QUARTZ_BLOCK.defaultBlockState();
+            case "mars", "phobos", "deimos", "ceres", "vesta" -> Blocks.CUT_COPPER.defaultBlockState();
+            case "io" -> Blocks.MAGMA_BLOCK.defaultBlockState();
             case "titan", "venus" -> Blocks.ORANGE_CONCRETE.defaultBlockState();
             default -> Blocks.IRON_BLOCK.defaultBlockState();
         };

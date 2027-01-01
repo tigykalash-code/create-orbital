@@ -7,10 +7,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class CelestialSystemTest {
     @Test
     void catalogueContainsPlanetsAndTheirMoons() {
-        assertTrue(CelestialSystem.BODIES.size() >= 14);
+        assertTrue(CelestialSystem.BODIES.size() >= 30);
         assertTrue(CelestialSystem.findBody("terra").isPresent());
         assertTrue(CelestialSystem.findBody("luna").orElseThrow().isMoon());
         assertEquals("terra", CelestialSystem.findBody("luna").orElseThrow().parentId());
+    }
+
+
+    @Test
+    void majorMoonSystemsAndDwarfPlanetsArePresent() {
+        assertEquals("jupiter", CelestialSystem.findBody("ganymede").orElseThrow().parentId());
+        assertEquals("saturn", CelestialSystem.findBody("enceladus").orElseThrow().parentId());
+        assertEquals("uranus", CelestialSystem.findBody("titania").orElseThrow().parentId());
+        assertEquals("neptune", CelestialSystem.findBody("triton").orElseThrow().parentId());
+        assertEquals("pluto", CelestialSystem.findBody("charon").orElseThrow().parentId());
+        assertTrue(CelestialSystem.findBody("ceres").orElseThrow().isLandable());
+        assertTrue(CelestialSystem.findBody("eris").orElseThrow().isLandable());
     }
 
     @Test
@@ -37,7 +49,8 @@ class CelestialSystemTest {
         String next = CelestialSystem.nextTargetId("terra");
         assertTrue(CelestialSystem.findBody(next).isPresent());
         assertFalse("sol".equals(next));
-        assertEquals("mercury", CelestialSystem.nextTargetId("pluto"));
+        assertEquals("charon", CelestialSystem.nextTargetId("pluto"));
+        assertEquals("mercury", CelestialSystem.nextTargetId("makemake"));
         assertEquals("mercury", CelestialSystem.nextTargetId("unknown"));
     }
 

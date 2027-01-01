@@ -69,13 +69,32 @@ public final class CelestialSystem {
             new Body("mars", "Марс", "DESERT", "sol", 5100.0D, 200_000L, 0.0934D, 12.0D, 0.032D, 2.7D),
             new Body("phobos", "Фобос", "MOON", "mars", 190.0D, 8_500L, 0.0151D, 2.0D, 0.010D, 0.4D),
             new Body("deimos", "Деймос", "MOON", "mars", 360.0D, 21_000L, 0.0003D, 1.5D, 0.018D, 2.1D),
+            new Body("ceres", "Церера", "DWARF", "sol", 6500.0D, 315_000L, 0.0758D, 4.0D, 0.184D, 1.4D),
+            new Body("vesta", "Веста", "ASTEROID", "sol", 6750.0D, 325_000L, 0.089D, 2.6D, 0.123D, 0.5D),
             new Body("jupiter", "Юпитер", "GAS_GIANT", "sol", 7800.0D, 420_000L, 0.0489D, 82.0D, 0.023D, 0.9D),
+            new Body("io", "Ио", "MOON", "jupiter", 430.0D, 42_000L, 0.0041D, 6.0D, 0.001D, 0.8D),
             new Body("europa", "Европа", "MOON", "jupiter", 620.0D, 55_000L, 0.009D, 6.0D, 0.031D, 1.8D),
+            new Body("ganymede", "Ганимед", "MOON", "jupiter", 900.0D, 85_000L, 0.0013D, 8.0D, 0.003D, 2.3D),
+            new Body("callisto", "Каллисто", "MOON", "jupiter", 1450.0D, 205_000L, 0.0074D, 7.0D, 0.005D, 1.1D),
             new Body("saturn", "Сатурн", "RINGED_GIANT", "sol", 10_800.0D, 700_000L, 0.0565D, 72.0D, 0.043D, 1.6D),
+            new Body("mimas", "Мимас", "MOON", "saturn", 250.0D, 30_000L, 0.0196D, 2.0D, 0.028D, 2.6D),
+            new Body("enceladus", "Энцелад", "MOON", "saturn", 360.0D, 36_000L, 0.0047D, 2.5D, 0.009D, 0.3D),
+            new Body("rhea", "Рея", "MOON", "saturn", 650.0D, 78_000L, 0.001D, 4.5D, 0.002D, 1.2D),
             new Body("titan", "Титан", "MOON", "saturn", 900.0D, 90_000L, 0.0288D, 9.0D, 0.026D, 0.6D),
+            new Body("iapetus", "Япет", "MOON", "saturn", 1550.0D, 300_000L, 0.0283D, 4.5D, 0.015D, 2.4D),
             new Body("uranus", "Уран", "ICE_GIANT", "sol", 14_300.0D, 1_100_000L, 0.046D, 49.0D, 0.013D, 2.3D),
+            new Body("miranda", "Миранда", "MOON", "uranus", 330.0D, 34_000L, 0.0013D, 2.4D, 0.074D, 0.7D),
+            new Body("ariel", "Ариэль", "MOON", "uranus", 520.0D, 55_000L, 0.0012D, 4.0D, 0.001D, 1.8D),
+            new Body("umbriel", "Умбриэль", "MOON", "uranus", 700.0D, 86_000L, 0.0039D, 3.9D, 0.001D, 2.5D),
+            new Body("titania", "Титания", "MOON", "uranus", 900.0D, 160_000L, 0.0011D, 5.0D, 0.001D, 0.4D),
+            new Body("oberon", "Оберон", "MOON", "uranus", 1200.0D, 230_000L, 0.0014D, 4.7D, 0.001D, 1.4D),
             new Body("neptune", "Нептун", "ICE_GIANT", "sol", 18_000.0D, 1_600_000L, 0.009D, 46.0D, 0.030D, 0.3D),
-            new Body("pluto", "Плутон", "DWARF", "sol", 21_000.0D, 2_300_000L, 0.2488D, 5.0D, 0.170D, 2.8D)
+            new Body("triton", "Тритон", "MOON", "neptune", 750.0D, 140_000L, 0.000016D, 4.2D, 0.156D, 0.9D),
+            new Body("pluto", "Плутон", "DWARF", "sol", 21_000.0D, 2_300_000L, 0.2488D, 5.0D, 0.170D, 2.8D),
+            new Body("charon", "Харон", "MOON", "pluto", 65.0D, 12_000L, 0.0002D, 2.5D, 0.0D, 0.2D),
+            new Body("eris", "Эрида", "DWARF", "sol", 23_400.0D, 2_600_000L, 0.44D, 4.0D, 0.440D, 1.0D),
+            new Body("haumea", "Хаумеа", "DWARF", "sol", 20_400.0D, 2_100_000L, 0.19D, 4.5D, 0.280D, 2.0D),
+            new Body("makemake", "Макемаке", "DWARF", "sol", 20_900.0D, 2_200_000L, 0.16D, 3.8D, 0.290D, 0.6D)
     );
 
     private static final Map<String, Body> BY_ID = BODIES.stream()
@@ -201,13 +220,32 @@ public final class CelestialSystem {
             case "mars" -> 'a';
             case "phobos" -> 'f';
             case "deimos" -> 'd';
+            case "ceres" -> 'c';
+            case "vesta" -> 'w';
             case "jupiter" -> 'j';
+            case "io" -> 'o';
             case "europa" -> 'e';
+            case "ganymede" -> 'g';
+            case "callisto" -> 'k';
             case "saturn" -> 's';
-            case "titan" -> 'i';
+            case "mimas" -> 'x';
+            case "enceladus" -> 'q';
+            case "rhea" -> 'r';
+            case "titan" -> 'h';
+            case "iapetus" -> 'b';
             case "uranus" -> 'u';
+            case "miranda" -> 'y';
+            case "ariel" -> 'z';
+            case "umbriel" -> 'U';
+            case "titania" -> 'A';
+            case "oberon" -> 'B';
             case "neptune" -> 'n';
+            case "triton" -> 'D';
             case "pluto" -> 'p';
+            case "charon" -> 'C';
+            case "eris" -> 'E';
+            case "haumea" -> 'H';
+            case "makemake" -> 'K';
             default -> '?';
         };
     }
