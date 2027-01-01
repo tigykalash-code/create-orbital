@@ -13,6 +13,7 @@ import dev.tigykalash.createorbital.space.OrbitalSatelliteSavedData;
 import dev.tigykalash.createorbital.space.SatelliteDeploymentSimulation;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -69,7 +70,7 @@ public final class PlanetarySurveyScannerItem extends Item {
         boolean sampleAwarded = false;
         if (newLandmark) {
             ItemStack sample = new ItemStack(OrbitalBlocks.PLANETARY_SAMPLE.get());
-            sample.setHoverName(Component.literal(
+            sample.set(DataComponents.CUSTOM_NAME, Component.literal(
                     "Образец: " + body.nameRu() + " — " + landmark.landmark().nameRu()));
             if (!player.addItem(sample)) player.drop(sample, false);
             sampleAwarded = true;
