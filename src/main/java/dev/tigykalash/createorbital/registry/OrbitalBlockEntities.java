@@ -24,7 +24,8 @@ public final class OrbitalBlockEntities {
                     AvionicsModuleBlockEntity::new,
                     OrbitalBlocks.FLIGHT_COMPUTER.get(),
                     OrbitalBlocks.MFD_DISPLAY.get(),
-                    OrbitalBlocks.FLIGHT_CONTROL_PANEL.get()).build(null));
+                    OrbitalBlocks.FLIGHT_CONTROL_PANEL.get(),
+                    OrbitalBlocks.LIFE_SUPPORT_UNIT.get()).build(null));
 
     private OrbitalBlockEntities() { }
     public static void register(IEventBus modEventBus) { BLOCK_ENTITY_TYPES.register(modEventBus); }

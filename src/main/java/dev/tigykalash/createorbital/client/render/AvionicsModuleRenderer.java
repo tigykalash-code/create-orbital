@@ -32,6 +32,7 @@ public final class AvionicsModuleRenderer implements BlockEntityRenderer<Avionic
             poseStack.translate(-0.5D, -0.5D, -0.5D);
 
             String[] rows = module.isDisplayModule() ? module.getDisplayRows()
+                    : module.isLifeSupportModule() ? module.getLifeSupportRows()
                     : module.isComputerModule()
                     ? new String[]{"ORBITAL CPU", module.isPowered() ? "CORE ONLINE" : "CORE OFF",
                             module.hasTelemetrySource() ? "TELEMETRY LINK" : "SEARCHING...", "", "", "", "", "R-CLICK: POWER"}
@@ -43,7 +44,10 @@ public final class AvionicsModuleRenderer implements BlockEntityRenderer<Avionic
             int white = 0xFFE4F7F4;
             int amber = 0xFFFFB45C;
             int red = 0xFFFF6868;
-            int body = module.isDisplayModule()
+            int body = module.isLifeSupportModule()
+                    ? (module.getLifeSupportAlertLevel() == 2 ? red
+                            : module.getLifeSupportAlertLevel() == 1 ? amber : green)
+                    : module.isDisplayModule()
                     ? (module.isNetworkPowered() ? white : amber)
                     : (module.isPowered() ? white : amber);
             poseStack.translate(0.12D, 0.79D, 0.002D);

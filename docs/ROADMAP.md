@@ -104,3 +104,16 @@
 - [x] Show game-scale range to the selected body on Solar Nav.
 - [x] Plot the active craft marker on Solar Map.
 - [x] Keep no-telemetry states explicit and test them independently.
+
+
+### Dev.84 — standalone life support
+- [x] Dedicated placeable life-support unit block.
+- [x] Powered regulator, vent valve, crew oxygen drain and pressure recovery/decay.
+- [x] Automatic discovery by the flight computer and MFD LIFE SUPPORT page.
+- [x] Persistent/synchronized module state and alert levels.
+- [x] Unit tests for oxygen usage, venting, recovery, depleted reserve and alert thresholds.
+
+### Next resource-system milestones
+- [ ] Replaceable oxygen cartridge / refill interaction.
+- [ ] Battery power distribution for avionics and life support.
+- [ ] Shared craft-level module registry, independent of legacy capsule.

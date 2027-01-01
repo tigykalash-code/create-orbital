@@ -125,3 +125,16 @@ The modular MFD now has six pages. Page five is the target/orbit data view; page
 The modular flight computer persists the physical sublevel's X/Z coordinates along with altitude. The MFD solar-navigation page computes a game-scale distance from the craft position to the selected celestial body; the solar map draws the craft as `@`. When no valid physics telemetry exists, the display explicitly reports `RANGE NO LINK` / `SHIP NO LINK`. No synthetic position is substituted.
 
 The celestial map is centred on the current system origin (world X/Z origin in this prototype). The coordinate-origin/spawn anchoring and actual transfer/landing transitions remain future work.
+
+
+## Dev.84 — standalone life-support unit
+
+The modular avionics network now discovers a nearby `life_support_unit` and makes it available to the linked MFD. The block owns a persistent `LifeSupportSimulation.State`: oxygen reserve, cabin pressure, nearby crew count, power and vent state. Its deterministic pure-Java simulation is independent from Minecraft APIs and has unit tests.
+
+- Right-click opens/closes the vent. While open, pressure decreases; once closed, a powered regulator restores pressure while reserve remains.
+- Shift+right-click toggles life-support power. Occupied, unpowered cabins gradually lose pressure.
+- Crew in the local craft area consumes oxygen; an empty cabin does not consume crew oxygen.
+- MFD page LIFE SUPPORT reads this unit first and falls back to the legacy Command Capsule only when no standalone unit is linked.
+- The module's state and discovery position are saved/synchronized through BlockEntity NBT. It ticks in the normal world and through Sable's sublevel actor.
+
+This remains a game-scale abstraction. It does not simulate actual atmospheric chemistry or real-world pressure systems.

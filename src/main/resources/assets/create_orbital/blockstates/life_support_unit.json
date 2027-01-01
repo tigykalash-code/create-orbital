@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"create_orbital:block/life_support_unit"},"facing=east":{"model":"create_orbital:block/life_support_unit","y":90},"facing=south":{"model":"create_orbital:block/life_support_unit","y":180},"facing=west":{"model":"create_orbital:block/life_support_unit","y":270}}}
