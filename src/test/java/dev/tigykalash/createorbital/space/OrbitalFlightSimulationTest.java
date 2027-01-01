@@ -20,6 +20,19 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void launchRequiresFuelWhenLiquidFuelTanksAreDetected() {
+        var initial = OrbitalFlightSimulation.State.initial();
+
+        assertFalse(OrbitalFlightSimulation.beginLaunch(
+                initial, true, true, true, 0.75F, 2, 0, 1000, 64.0D).accepted());
+        assertTrue(OrbitalFlightSimulation.beginLaunch(
+                initial, true, true, true, 0.75F, 2, 250, 1000, 64.0D).accepted());
+        // Engines without a detected liquid-fuel tank are not blocked by this check.
+        assertTrue(OrbitalFlightSimulation.beginLaunch(
+                initial, true, true, true, 0.75F, 2, 0, 0, 64.0D).accepted());
+    }
+
+    @Test
     void ascentOnlyCompletesAfterAltitudeAndHorizontalSpeedThresholds() {
         var launched = OrbitalFlightSimulation.beginLaunch(
                 OrbitalFlightSimulation.State.initial(), true, true, true, 0.75F, 1, 70.0D).state();

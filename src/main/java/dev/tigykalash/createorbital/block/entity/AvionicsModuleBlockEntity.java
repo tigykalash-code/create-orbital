@@ -128,9 +128,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 "ENGINES " + activeEngineCount + "/" + engineCount,
                 String.format(Locale.ROOT, "THRUST %.0f/%.0f", currentEngineThrust, maximumEngineThrust),
                 String.format(Locale.ROOT, "FUEL %d/%dmB", engineFuelAmountMb, engineFuelCapacityMb),
-                engineControlWasLinked ? "CONTROL LINK OK" : "CONTROL LINK OFF",
+                engineControlCapacityWarning(),
                 "R: THROTTLE SHIFT: ARM"
         };
+    }
+
+    private String engineControlCapacityWarning() {
+        if (!engineControlWasLinked) return "CONTROL LINK OFF";
+        if (engineFuelCapacityMb > 0 && engineFuelAmountMb <= 0) return "FUEL EMPTY / NO START";
+        return "CONTROL LINK OK";
     }
 
     private void cycleEngineThrottle() {
@@ -793,7 +799,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public String launchFlight() {
         OrbitalFlightSimulation.Action action = OrbitalFlightSimulation.beginLaunch(
                 flightState, telemetryLinked, engineControlWasLinked,
-                engineControlState.armed(), engineControlState.throttle(), engineCount, altitude);
+                engineControlState.armed(), engineControlState.throttle(), engineCount,
+                engineFuelAmountMb, engineFuelCapacityMb, altitude);
         flightState = action.state();
         if (action.accepted()) solarSystemAnchored = false;
         syncClient();

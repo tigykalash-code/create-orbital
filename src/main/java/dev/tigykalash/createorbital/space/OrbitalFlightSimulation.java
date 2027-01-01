@@ -86,6 +86,13 @@ public final class OrbitalFlightSimulation {
 
     public static Action beginLaunch(State state, boolean telemetryLinked, boolean engineControlLinked,
                                      boolean enginesArmed, float throttle, int engineCount, double altitude) {
+        return beginLaunch(state, telemetryLinked, engineControlLinked, enginesArmed,
+                throttle, engineCount, 0, 0, altitude);
+    }
+
+    public static Action beginLaunch(State state, boolean telemetryLinked, boolean engineControlLinked,
+                                     boolean enginesArmed, float throttle, int engineCount,
+                                     int fuelAmountMb, int fuelCapacityMb, double altitude) {
         if (state.phase() != Phase.SURFACE) {
             return reject(state, "Старт разрешён только с поверхности.");
         }
@@ -94,6 +101,9 @@ public final class OrbitalFlightSimulation {
         }
         if (!engineControlLinked || engineCount < 1) {
             return reject(state, "Двигатели или панель управления не обнаружены.");
+        }
+        if (fuelCapacityMb > 0 && fuelAmountMb <= 0) {
+            return reject(state, "Жидкостные баки пусты. Заправь двигатель перед стартом.");
         }
         if (!enginesArmed || !Float.isFinite(throttle) || throttle < 0.25F) {
             return reject(state, "Для старта нужен режим ARM и газ не ниже 25%.");
