@@ -117,31 +117,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 "ENGINES " + engineCount + " / " + activeEngineCount,
                 String.format(Locale.ROOT, "THRUST %.0f/%.0f", currentEngineThrust, maximumEngineThrust),
                 String.format(Locale.ROOT, "FUEL %d/%dmB", engineFuelAmountMb, engineFuelCapacityMb),
-                engineControlPosLabel(),
+                engineControlWasLinked ? "CONTROL LINK OK" : "CONTROL LINK OFF",
                 "R: THROTTLE SHIFT: ARM"
         };
-    }
-
-    private String engineControlPosLabel() {
-        return engineControlWasLinked ? "CONTROL LINK OK" : "CONTROL LINK OFF";
     }
 
     private void cycleEngineThrottle() {
         targetThrottle += 0.25F;
         if (targetThrottle > 1.0001F) targetThrottle = 0.0F;
-        updateEngineControlState();
+        syncClient();
     }
 
     private void toggleEngineMaster() {
         enginesArmed = !enginesArmed;
-        updateEngineControlState();
-    }
-
-    private void updateEngineControlState() {
-        Level level = getLevel();
-        if (level != null && !level.isClientSide && isComputerModule()) {
-            scanAndControlEngines(level, true);
-        }
         syncClient();
     }
 
