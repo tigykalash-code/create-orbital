@@ -709,3 +709,11 @@ Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build
 - In the inertial deep-space dimension, the same MFD solar map now uses current game time and follows moving planetary/moon ephemerides.
 - The ship marker continues to use the live physical craft position relative to the solar-system origin.
 - Added tests for surface-epoch and deep-space-live map-time selection.
+
+
+## Dev.164 — graphical solar map and staging blocks
+
+- A vector Solar Map MFD mode reuses the existing CelestialSystem, map-time selection and transfer planner; it adds orbit traces, planet/moon markers, the tracked vessel and a planned transfer curve.
+- The existing thermal_shield block now looks like obsidian and uses an obsidian-and-iron recipe. Its existing tile ablation and heat protection mechanics remain unchanged.
+- Added a simple redstone-triggered stage separator block and item. The previous Blockbench mesh is not integrated; the simple iron-block model is a placeholder until that model is previewed and approved.
+- Needs live game checks for map clipping, rendering performance and redstone activation on Sable structures.

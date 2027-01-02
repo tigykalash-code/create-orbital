@@ -71,6 +71,13 @@ import org.joml.Vector3d;
  * blocks in their current Level, preventing accidental cross-craft links.
  */
 public final class AvionicsModuleBlockEntity extends BlockEntity implements BlockEntitySubLevelActor {
+    /** Client snapshot used by the vector solar-system navigation display. */
+    public record SolarMapRenderData(String selectedBodyId, String currentBodyId,
+                                     String targetBodyId, long gameTime, int zoomLevel,
+                                     CelestialSystem.Position shipPosition,
+                                     OrbitalFlightSimulation.Phase phase) { }
+
+
     private static final int SCAN_INTERVAL = 20;
     private static final int RANGE = 12;
     private boolean powered = true;
@@ -2497,6 +2504,25 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         syncClient();
         return "Масштаб карты: " + CelestialSystem.solarMapZoomLabel(solarMapZoomLevel)
                 + ". ПКМ — следующая страница.";
+    }
+
+    /** Supplies the same ephemeris and telemetry as the text solar map to the graphical renderer. */
+    public SolarMapRenderData getSolarMapRenderData() {
+        if (!isDisplayModule() || displayPage != 5) return null;
+        AvionicsModuleBlockEntity computer = getLinkedComputer();
+        if (computer == null || !computer.isPowered()) return null;
+        Level level = getLevel();
+        if (level == null) return null;
+        boolean inertialFrame = level.dimension().equals(OrbitalDimensions.DEEP_SPACE);
+        long mapTime = CelestialSystem.mapTime(computer.solarSystemEpochValid,
+                computer.solarSystemEpochGameTime, level.getGameTime(), inertialFrame);
+        String selected = computer.flightState.targetBodyId();
+        if (CelestialSystem.findBody(selected).isEmpty()) selected = computer.flightState.currentBodyId();
+        CelestialSystem.Position ship = computer.telemetryLinked
+                ? computer.getFlightMapPosition(mapTime) : null;
+        return new SolarMapRenderData(selected, computer.flightState.currentBodyId(),
+                computer.flightState.targetBodyId(), mapTime, solarMapZoomLevel,
+                ship, computer.flightState.phase());
     }
 
     public String[] getDisplayRows() {

@@ -31,6 +31,12 @@ public final class AvionicsModuleRenderer implements BlockEntityRenderer<Avionic
             poseStack.mulPose(Axis.YP.rotationDegrees(rotation));
             poseStack.translate(-0.5D, -0.5D, -0.5D);
 
+            AvionicsModuleBlockEntity.SolarMapRenderData mapData = module.getSolarMapRenderData();
+            if (mapData != null) {
+                SolarMapMfdRenderer.render(mapData, poseStack, buffers);
+                return;
+            }
+
             String[] rows = module.isDisplayModule() ? module.getDisplayRows()
                     : module.isLifeSupportModule() ? module.getLifeSupportRows()
                     : module.isPowerModule() ? module.getPowerRows()

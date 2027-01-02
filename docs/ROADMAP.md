@@ -272,3 +272,14 @@
 - [x] Use live ephemeris time for solar navigation/maps in the inertial deep-space dimension.
 - [x] Keep the displayed ship marker tied to current physical telemetry.
 - [x] Add map-time selection regression tests for both coordinate frames.
+
+
+### Dev.164 — graphical solar map and staging blocks
+- [x] Reuse existing ephemeris, coordinate frames and transfer planner for a vector solar map.
+- [x] Render planetary markers, orbit traces, ship marker and a planned transfer arc on the Solar Map MFD page.
+- [x] Restyle the existing thermal shield block as obsidian without duplicating the thermal system.
+- [x] Add a redstone-triggered stage separator block and recipe.
+- [ ] Add planets and stars to the actual deep-space sky.
+- [ ] Add timed ascending/descending-node burn markers and manoeuvre scheduling.
+- [ ] Validate the map, separator activation and physical-stage splitting in game.
+- [ ] Preview the existing Blockbench stage separator model for approval before integrating it.

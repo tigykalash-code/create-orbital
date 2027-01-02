@@ -1,27 +1,10 @@
 {
   "type": "minecraft:crafting_shaped",
   "category": "misc",
-  "pattern": [
-    "IOI",
-    "DND",
-    "IOI"
-  ],
+  "pattern": ["OOO", "OIO", "OOO"],
   "key": {
-    "I": {
-      "item": "minecraft:iron_ingot"
-    },
-    "O": {
-      "item": "minecraft:obsidian"
-    },
-    "D": {
-      "item": "minecraft:deepslate"
-    },
-    "N": {
-      "item": "minecraft:netherite_scrap"
-    }
+    "O": { "item": "minecraft:obsidian" },
+    "I": { "item": "minecraft:iron_ingot" }
   },
-  "result": {
-    "id": "create_orbital:thermal_shield",
-    "count": 4
-  }
+  "result": { "id": "create_orbital:thermal_shield", "count": 4 }
 }
