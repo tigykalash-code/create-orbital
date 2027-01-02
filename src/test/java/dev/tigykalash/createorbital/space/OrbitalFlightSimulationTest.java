@@ -78,6 +78,24 @@ class OrbitalFlightSimulationTest {
     }
 
     @Test
+    void atmosphereEdgeIsSharedWithTheOrbitQualificationModel() {
+        double terraEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("terra");
+        assertTrue(terraEdge > 140.0D && terraEdge < 155.0D);
+        assertEquals(0.01D, CelestialEnvironmentSimulation.pressureKpaAt("terra", terraEdge), 1.0E-8D);
+        assertEquals(0.0D, CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("luna"));
+        assertTrue(CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("venus")
+                > terraEdge + 700.0D);
+    }
+
+    @Test
+    void atmosphereControlsRequiredLaunchHeight() {
+        assertEquals(160.0D, OrbitalFlightSimulation.launchRequirements("terra").altitudeGain(), 1.0E-9D);
+        assertTrue(OrbitalFlightSimulation.launchRequirements("venus").altitudeGain() > 1_000.0D);
+        assertTrue(OrbitalFlightSimulation.launchRequirements("titan").altitudeGain() > 900.0D);
+        assertTrue(OrbitalFlightSimulation.launchRequirements("mars").altitudeGain() < 160.0D);
+    }
+
+    @Test
     void launchRequirementsScaleWithTheSurfaceGravity() {
         var terra = OrbitalFlightSimulation.launchRequirements("terra");
         var luna = OrbitalFlightSimulation.launchRequirements("luna");

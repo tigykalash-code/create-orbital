@@ -30,7 +30,7 @@ public final class SatelliteDeploymentSimulation {
             return 0.0D;
         }
         return PlanetVisualScale.radiusFor(body.id(), body.physicalRadius())
-                + OrbitalFlightSimulation.ORBIT_ALTITUDE + 32.0D;
+                + OrbitalFlightSimulation.launchRequirements(body.id()).altitudeGain() + 32.0D;
     }
 
     public static OrbitSlot slotFor(

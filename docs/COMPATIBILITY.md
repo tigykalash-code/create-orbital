@@ -62,6 +62,8 @@ Create: Orbital logs the detected state of the Create physics and space-transfer
 
 NeoForge now refuses to start Create: Orbital when Dimensional Sable 1.1.0 or another declared required dependency is missing. The Java bridge uses reflection to avoid compile-time linkage to Dimensional Sable internals, but cross-dimension ship transfer is no longer an optional feature.
 
+**Important local-profile check:** the launcher log may say that a file named `dimensional_sable-1.1.0.jar` was found even when NeoForge does not register it as a mod. The mod must appear in the actual `Mod List` as `Dimensional Sable 1.1.0 (dimensionalsable)`. If the log says `Actual version: [MISSING]`, remove that local JAR and install the NeoForge 1.21.1 file from the pinned Modrinth release; do not change the required dependency to optional. CI now inspects the pinned artifact's `META-INF/neoforge.mods.toml` for the exact mod ID.
+
 ## Remaining Stage 2 tests
 
 - Launch a clean NeoForge 1.21.1 client with all five pinned mods installed.

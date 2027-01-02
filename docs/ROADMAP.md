@@ -307,3 +307,14 @@
 - [x] Mark the vessel, ascending node and descending node.
 - [x] Display the next AN/DN countdowns on the graphical Solar Map.
 - [ ] Add selectable reference planes and guided ignition at the chosen node.
+
+## Dev.171 — independent cockpit map and atmosphere-qualified orbits
+
+- Added an independent full-screen KSP-inspired navigation map opened with **M** while the player is seated in the pilot seat. It does not require an MFD display block or a selected Solar Map page.
+- Added clickable planet/moon markers, target cycling, zoom, transfer trajectory preview, vessel marker, local orbital ellipse, AN/DN node selection, and a server-authoritative maneuver editor for prograde, normal and radial impulses.
+- Scheduled node impulses wait for the selected AN/DN crossing, then use the existing Sable rigid-body, engine alignment and measured-thrust pipeline. No teleportation or position snapping is used.
+- The celestial sky state is now refreshed from the occupied cockpit computer on the client tick, independently of block-entity rendering. This removes the requirement to have the MFD in view to keep planetary sky visuals alive.
+- Atmospheric transition altitude is derived from the shared 0.01 kPa pressure threshold. Launch-height requirements and stable-orbit periapsis qualification now account for thick atmospheres; satellite orbit slots use the same body-specific orbital height.
+- Added automated tests for atmosphere boundary pressure and body-specific launch height.
+- Added Gradle validation that the pinned Dimensional Sable artifact contains NeoForge metadata declaring `dimensionalsable`, to catch wrong-loader or malformed files before a development build is published.
+- Live in-game verification of the new screen, sky rendering, planet selection, maneuver burns, and complete startup with the user's local mod profile remains required.

@@ -20,7 +20,9 @@ public final class OrbitalFlightSimulation {
         }
         double gravity = CelestialEnvironmentSimulation.profile(bodyId).surfaceGravityG();
         double gravityScale = Math.sqrt(Math.max(0.0001D, Math.min(4.0D, gravity)));
-        double altitudeGain = clamp(ORBIT_ALTITUDE * gravityScale, 32.0D, ORBIT_ALTITUDE);
+        double atmosphereClearance = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude(bodyId) + 10.0D;
+        double altitudeGain = clamp(Math.max(ORBIT_ALTITUDE * gravityScale, atmosphereClearance),
+                32.0D, 4_000.0D);
         double horizontalSpeed = clamp(ORBITAL_SPEED * gravityScale, 4.0D, 32.0D);
         return new LaunchRequirements(altitudeGain, horizontalSpeed);
     }
@@ -303,9 +305,13 @@ public final class OrbitalFlightSimulation {
             return tick(state, altitude, horizontalSpeed);
         }
         if (orbit == null || !Double.isFinite(surfaceRadius) || surfaceRadius <= 0.0D) return state;
+        double atmosphereEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude(state.currentBodyId());
+        double minimumOrbitAltitude = Math.max(24.0D, atmosphereEdge + 10.0D);
+        double maximumOrbitAltitude = Math.max(ORBIT_ALTITUDE * 3.0D,
+                minimumOrbitAltitude + ORBIT_ALTITUDE * 2.0D);
         boolean stable = OrbitalMechanicsSimulation.isSafeOrbit(
-                orbit, surfaceRadius + 24.0D,
-                surfaceRadius + ORBIT_ALTITUDE * 3.0D, 0.45D);
+                orbit, surfaceRadius + minimumOrbitAltitude,
+                surfaceRadius + maximumOrbitAltitude, 0.45D);
         if (!stable) return state;
         return new State(Phase.LOW_ORBIT, state.currentBodyId(), state.targetBodyId(),
                 state.ascentStartAltitude(), 0, 0, 0, 0,
@@ -323,7 +329,8 @@ public final class OrbitalFlightSimulation {
             case SURFACE -> 0.0D;
             case ASCENT -> Double.isFinite(currentWorldAltitude)
                     ? Math.max(0.0D, currentWorldAltitude - state.ascentStartAltitude()) : 0.0D;
-            case LOW_ORBIT, ARRIVAL_ORBIT -> ORBIT_ALTITUDE;
+            case LOW_ORBIT -> launchRequirements(state.currentBodyId()).altitudeGain();
+            case ARRIVAL_ORBIT -> launchRequirements(state.targetBodyId()).altitudeGain();
             case TRANSFER -> 100_000.0D;
             case DESCENT -> ORBIT_ALTITUDE * (1.0D - state.progress());
         };
@@ -349,7 +356,7 @@ public final class OrbitalFlightSimulation {
             Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
             CelestialSystem.Position targetPosition = CelestialSystem.positionAt(target.id(), gameTime);
             double targetRadius = PlanetVisualScale.radiusFor(target.id(), target.physicalRadius());
-            double height = targetRadius + ORBIT_ALTITUDE;
+            double height = targetRadius + launchRequirements(target.id()).altitudeGain();
             if (state.phase() == Phase.DESCENT) {
                 height = targetRadius + ORBIT_ALTITUDE * (1.0D - state.progress());
             }
@@ -360,7 +367,7 @@ public final class OrbitalFlightSimulation {
         if (state.phase() == Phase.ASCENT) {
             height += Math.max(0.0D, Math.min(ORBIT_ALTITUDE, ascentAltitude - state.ascentStartAltitude()));
         } else if (state.phase() == Phase.LOW_ORBIT) {
-            height += ORBIT_ALTITUDE;
+            height += launchRequirements(current.id()).altitudeGain();
         }
         return currentPosition.add(new CelestialSystem.Position(0.0D, height, 0.0D));
     }

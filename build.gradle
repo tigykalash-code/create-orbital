@@ -136,12 +136,31 @@ abstract class VerifyCompatibilityArtifacts extends DefaultTask {
             throw new GradleException("Expected 5 compatibility artifacts, resolved ${resolvedFiles.size()}.")
         }
 
+        def dimensionalSableJars = []
         resolvedFiles.each { artifact ->
             if (!artifact.isFile() || artifact.length() == 0L) {
                 throw new GradleException("Compatibility artifact is missing or empty: ${artifact}")
             }
             logger.lifecycle("Compatibility artifact resolved: ${artifact.name} (${artifact.length()} bytes)")
+            def jar = new java.util.jar.JarFile(artifact)
+            try {
+                def metadata = jar.getJarEntry("META-INF/neoforge.mods.toml")
+                if (metadata != null) {
+                    def toml = jar.getInputStream(metadata).getText("UTF-8")
+                    if (toml.contains('modId = "dimensionalsable"')) {
+                        dimensionalSableJars << artifact
+                    }
+                }
+            } finally {
+                jar.close()
+            }
         }
+        if (dimensionalSableJars.size() != 1) {
+            throw new GradleException(
+                    "The pinned Dimensional Sable artifact must contain one NeoForge META-INF/neoforge.mods.toml " +
+                    "declaring modId = \"dimensionalsable\"; matching files: ${dimensionalSableJars*.name}")
+        }
+        logger.lifecycle("Verified Dimensional Sable NeoForge metadata: ${dimensionalSableJars.first().name}")
     }
 }
 
@@ -191,6 +210,8 @@ tasks.register('mergeOrbitalTranslations') {
                         'block.create_orbital.mfd_display': 'Multifunction Display',
                         'block.create_orbital.flight_control_panel': 'Flight Control Panel',
                         'block.create_orbital.pilot_seat': 'Pilot Seat',
+                        'key.categories.create_orbital': 'Create: Orbital',
+                        'key.create_orbital.open_cockpit_map': 'Open cockpit navigation map',
                         'block.create_orbital.thermal_shield': 'Obsidian Thermal Shield Tile',
                         'block.create_orbital.stage_separator': 'Stage Separator',
                         'block.create_orbital.parachute': 'Parachute Module',
@@ -213,6 +234,8 @@ tasks.register('mergeOrbitalTranslations') {
                         'block.create_orbital.mfd_display': 'Многофункциональный дисплей',
                         'block.create_orbital.flight_control_panel': 'Панель управления полётом',
                         'block.create_orbital.pilot_seat': 'Кресло пилота',
+                        'key.categories.create_orbital': 'Create: Orbital',
+                        'key.create_orbital.open_cockpit_map': 'Открыть навигационную карту ракеты',
                         'block.create_orbital.thermal_shield': 'Обсидиановая теплозащита',
                         'block.create_orbital.stage_separator': 'Ступенчатый разъединитель',
                         'block.create_orbital.parachute': 'Парашютный модуль',

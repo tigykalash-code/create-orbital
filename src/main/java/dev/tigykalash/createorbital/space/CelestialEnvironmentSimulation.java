@@ -86,6 +86,18 @@ public final class CelestialEnvironmentSimulation {
      * Atmospheric density relative to Terra sea-level density at a given game-scale altitude.
      * This shared value feeds drag and thermal re-entry calculations.
      */
+    /**
+     * Game-scale altitude at which the atmosphere reaches the renderer's 0.01 kPa
+     * vacuum threshold. Flight qualification, map labels, and sky fading share this boundary.
+     */
+    public static double fullSpaceTransitionAltitude(String bodyId) {
+        Profile profile = profile(bodyId);
+        if (profile.surfacePressureKpa() <= 0.01D) return 0.0D;
+        double altitude = profile.scaleHeight()
+                * Math.log(profile.surfacePressureKpa() / 0.01D);
+        return finiteClamp(altitude, 0.0D, 100_000.0D, 0.0D);
+    }
+
     public static double pressureKpaAt(String bodyId, double altitude) {
         Profile profile = profile(bodyId);
         if (profile.surfacePressureKpa() <= 0.0D) return 0.0D;
