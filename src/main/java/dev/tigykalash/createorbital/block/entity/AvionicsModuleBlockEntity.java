@@ -874,8 +874,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tickSonicShockwave(serverLevel, ship, airVelocity, densityRatio, now);
         tickExposedHullDamage(serverLevel, subLevel, airVelocity, orientation, densityRatio, now);
         Vector3d localImpulse = orientation.transformInverse(worldCorrection, new Vector3d());
-        if (finite(localImpulse) && localImpulse.lengthSquared() > 1.0E-12D) {
-            handle.applyLinearImpulse(localImpulse);
+        if (finite(localImpulse) && localImpulse.lengthSquared() > 1.0E-12D
+                && !tryApplyLinearImpulse(handle, localImpulse)) {
+            return;
         }
     }
 
@@ -929,11 +930,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (!impulse.isFinite()) return;
 
         Vector3d linearImpulse = new Vector3d(forward).mul(impulse.linear());
-        if (finite(linearImpulse) && linearImpulse.lengthSquared() > 1.0E-10D) {
-            handle.applyLinearImpulse(linearImpulse);
+        if (finite(linearImpulse) && linearImpulse.lengthSquared() > 1.0E-10D
+                && !tryApplyLinearImpulse(handle, linearImpulse)) {
+            roverThrottle = 0.0D;
+            roverSteering = 0.0D;
+            return;
         }
-        if (Math.abs(impulse.yaw()) > 1.0E-10D) {
-            handle.applyAngularImpulse(new Vector3d(0.0D, impulse.yaw(), 0.0D));
+        if (Math.abs(impulse.yaw()) > 1.0E-10D
+                && !tryApplyAngularImpulse(handle, new Vector3d(0.0D, impulse.yaw(), 0.0D))) {
+            roverThrottle = 0.0D;
+            roverSteering = 0.0D;
         }
     }
 
@@ -1341,9 +1347,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private void stabilizeCraft(ServerSubLevel subLevel) {
         RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
         if (handle == null || !handle.isValid()) return;
-        Vector3d linear = handle.getLinearVelocity(new Vector3d());
-        Vector3d angular = handle.getAngularVelocity(new Vector3d());
-        handle.addLinearAndAngularVelocity(linear.negate(), angular.negate());
+        try {
+            Vector3d linear = handle.getLinearVelocity(new Vector3d());
+            Vector3d angular = handle.getAngularVelocity(new Vector3d());
+            handle.addLinearAndAngularVelocity(linear.negate(), angular.negate());
+        } catch (RuntimeException exception) {
+            if (!isRemovedPhysicsBody(exception)) throw exception;
+        }
     }
 
     private void prepareDescentMotion(ServerSubLevel subLevel, String bodyId, long gameTime) {
@@ -1541,6 +1551,43 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         altitude = worldX = worldZ = horizontalSpeed = verticalSpeed = totalSpeed = 0.0D;
         pitch = yaw = roll = angularSpeed = groundTrack = 0.0D;
         syncClient();
+    }
+
+    /**
+     * Sable can invalidate a Rapier body while an actor is finishing its physics callback
+     * (for example, during a dimension/plot transition). isValid() is necessarily only a
+     * snapshot, so the actual impulse call also has to tolerate that one stale-handle race.
+     */
+    private static boolean tryApplyLinearImpulse(RigidBodyHandle handle, Vector3d impulse) {
+        if (handle == null || impulse == null || !finite(impulse) || !handle.isValid()) return false;
+        try {
+            handle.applyLinearImpulse(impulse);
+            return true;
+        } catch (RuntimeException exception) {
+            if (isRemovedPhysicsBody(exception)) return false;
+            throw exception;
+        }
+    }
+
+    private static boolean tryApplyAngularImpulse(RigidBodyHandle handle, Vector3d impulse) {
+        if (handle == null || impulse == null || !finite(impulse) || !handle.isValid()) return false;
+        try {
+            handle.applyAngularImpulse(impulse);
+            return true;
+        } catch (RuntimeException exception) {
+            if (isRemovedPhysicsBody(exception)) return false;
+            throw exception;
+        }
+    }
+
+    private static boolean isRemovedPhysicsBody(Throwable throwable) {
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
+            String message = current.getMessage();
+            if (message != null && message.toLowerCase(Locale.ROOT).contains("body has been removed")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean finite(Vector3d value) {

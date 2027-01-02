@@ -191,21 +191,42 @@ public final class SolarSystemSkyRenderer {
             double distance = relative.length();
             if (distance < 1.0D) continue;
             Vector3f direction = new Vector3f(relative).div((float) distance);
-            if (direction.dot(forward) < -0.08F) continue;
             boolean currentBody = body.id().equals(snapshot.currentBodyId());
             double visualRadius = OrbitalPhysicsSimulation.visualSurfaceRadius(body.id());
             if (currentBody && distance < visualRadius * 1.12D) continue;
+
+            // Local vessel altitude is already measured in metres (1 block = 1 m).
+            // Use the body's real radius for the body under the rocket, so the planet
+            // fills the lower sky at liftoff and shrinks naturally as altitude grows.
             double altitude = Math.max(0.0D, distance - visualRadius);
             double physicalDistance = body.isStar() ? distance
                     : OrbitalPhysicsSimulation.referenceRadius(body.id()) + altitude;
-            double angularRadius = body.isStar() ? visualRadius / Math.max(1.0D, distance)
+            double angularFraction = body.isStar() ? visualRadius / Math.max(1.0D, distance)
                     : OrbitalPhysicsSimulation.referenceRadius(body.id()) / Math.max(1.0D, physicalDistance);
-            float apparent = currentBody && !body.isStar()
-                    ? (float) (Math.asin(Math.min(0.999D, angularRadius)) * SKY_RADIUS * 1.2D)
-                    : (float) (visualRadius / distance * SKY_RADIUS * 2.15D);
+
+            // The current planet's disc can intersect the view even when its centre
+            // is below the horizon. Distant bodies are kept in the forward hemisphere.
+            double visibleDiscExtent = currentBody && !body.isStar()
+                    ? Math.min(0.9995D, Math.max(0.0D, angularFraction)) : 0.08D;
+            if (direction.dot(forward) < -visibleDiscExtent) continue;
+
             boolean giant = body.type().contains("GIANT");
             float min = body.isStar() ? 2.2F : body.isMoon() ? 1.7F : giant ? 3.8F : 2.7F;
-            float max = body.isStar() ? 18.0F : body.isMoon() ? 22.0F : 42.0F;
+            float apparent;
+            float max;
+            if (body.isStar()) {
+                apparent = (float) (visualRadius / Math.max(1.0D, distance) * SKY_RADIUS * 2.15D);
+                max = 18.0F;
+            } else if (currentBody) {
+                // A perspective body disc: near the surface it is almost a hemisphere,
+                // then its apparent radius falls with the real planet radius / distance.
+                apparent = (float) (SKY_RADIUS * Math.min(0.98D, Math.max(0.0D, angularFraction)));
+                max = SKY_RADIUS * 0.98F;
+            } else {
+                // Remote planets remain compact, recognisable markers in the sky.
+                apparent = (float) (visualRadius / Math.max(1.0D, distance) * SKY_RADIUS * 2.15D);
+                max = body.isMoon() ? 22.0F : 42.0F;
+            }
             bodies.add(new BodyView(body, world, direction, distance,
                     Math.max(min, Math.min(max, apparent))));
         }
@@ -219,21 +240,31 @@ public final class SolarSystemSkyRenderer {
             Vector3f cameraDirection = new Vector3f(body.direction()).negate();
             Vector3f light = new Vector3f(sunWorld).sub(body.world()).normalize();
             if (body.body().isStar()) light.set(cameraDirection);
-            if (body.body().id().equals("saturn"))
-                drawSaturnRing(matrix, centre, right, up, body.radius(), visibility);
+
+            boolean currentBody = body.body().id().equals(snapshot.currentBodyId());
+            // Atmosphere hides stars and distant worlds, but must never hide the
+            // surface directly beneath the spacecraft during ascent.
+            float bodyVisibility = currentBody ? 1.0F : visibility;
+            if (body.body().id().equals("saturn")) {
+                drawSaturnRing(matrix, centre, right, up, body.radius(), bodyVisibility);
+            }
             if (!body.body().isStar()
                     && CelestialEnvironmentSimulation.profile(body.body().id()).surfacePressureKpa() > 0.01D) {
-                float atmosphereRadius = body.radius() + Math.max(1.2F, body.radius() * 0.18F);
+                float atmosphereRadius = body.radius() + Math.max(1.2F, body.radius() * 0.055F);
+                float atmosphereAlpha = currentBody
+                        ? 0.20F + 0.16F * (1.0F - visibility)
+                        : visibility * 0.20F;
                 drawSphereDisc(matrix, centre, right, up, cameraDirection, light, atmosphereRadius,
-                        atmosphereColor(body.body()), visibility * 0.20F, false);
+                        atmosphereColor(body.body()), atmosphereAlpha, false);
             }
             drawSphereDisc(matrix, centre, right, up, cameraDirection, light, body.radius(),
-                    bodyColor(body.body()), visibility, body.body().type().contains("GIANT"));
+                    bodyColor(body.body()), bodyVisibility, body.body().type().contains("GIANT"));
             drawPlanetSurfaceFeatures(matrix, centre, right, up, cameraDirection, light,
-                    body.radius(), body.body(), visibility);
-            if (body.body().isStar())
+                    body.radius(), body.body(), bodyVisibility);
+            if (body.body().isStar()) {
                 drawSphereDisc(matrix, centre, right, up, cameraDirection, cameraDirection,
                         body.radius() * 1.55F, 0xFFFFD56A, visibility * 0.20F, false);
+            }
         }
     }
 

@@ -2,11 +2,14 @@ package dev.tigykalash.createorbital.space;
 
 import dev.tigykalash.createorbital.block.entity.AvionicsModuleBlockEntity;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import org.joml.Vector3d;
 
 /** Finds the cockpit computer belonging to the pilot seat currently occupied by a player. */
 public final class CockpitSeatAccess {
@@ -100,6 +103,14 @@ public final class CockpitSeatAccess {
 
     public static AvionicsModuleBlockEntity findComputer(Level level, BlockPos seat) {
         if (level == null || seat == null) return null;
+
+        // Sable stores moving craft blocks in a plot at a virtual local position.
+        // Resolve the player's world position back into that plot so the map works
+        // while walking on the rocket or sitting in a Create passenger seat.
+        AvionicsModuleBlockEntity subLevelComputer = findComputerInSubLevels(
+                level, new Vector3d(seat.getX() + 0.5D, seat.getY() + 0.5D, seat.getZ() + 0.5D));
+        if (subLevelComputer != null) return subLevelComputer;
+
         AvionicsModuleBlockEntity best = null;
         double bestDistance = Double.MAX_VALUE;
         // A cockpit is deliberately searched locally: this cannot attach the map to a
@@ -117,6 +128,56 @@ public final class CockpitSeatAccess {
                         best = module;
                         bestDistance = distance;
                     }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static AvionicsModuleBlockEntity findComputerInSubLevels(Level level, Vector3d worldPosition) {
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null || worldPosition == null) return null;
+
+        AvionicsModuleBlockEntity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (SubLevel subLevel : container.getAllSubLevels()) {
+            if (subLevel == null || subLevel.isRemoved()) continue;
+            var worldBounds = subLevel.boundingBox();
+            if (worldBounds == null
+                    || worldPosition.x < worldBounds.minX() - 8.0D
+                    || worldPosition.x > worldBounds.maxX() + 8.0D
+                    || worldPosition.y < worldBounds.minY() - 8.0D
+                    || worldPosition.y > worldBounds.maxY() + 8.0D
+                    || worldPosition.z < worldBounds.minZ() - 8.0D
+                    || worldPosition.z > worldBounds.maxZ() + 8.0D) {
+                continue;
+            }
+
+            Vector3d localPosition = subLevel.logicalPose()
+                    .transformPositionInverse(new Vector3d(worldPosition));
+            var localBounds = subLevel.getPlot().getBoundingBox();
+            if (localBounds == null
+                    || localPosition.x < localBounds.minX() - 8.0D
+                    || localPosition.x > localBounds.maxX() + 8.0D
+                    || localPosition.y < localBounds.minY() - 8.0D
+                    || localPosition.y > localBounds.maxY() + 8.0D
+                    || localPosition.z < localBounds.minZ() - 8.0D
+                    || localPosition.z > localBounds.maxZ() + 8.0D) {
+                continue;
+            }
+
+            for (var actor : subLevel.getPlot().getBlockEntityActors()) {
+                if (!(actor instanceof AvionicsModuleBlockEntity module) || !module.isComputerModule()) {
+                    continue;
+                }
+                BlockPos pos = module.getBlockPos();
+                double dx = pos.getX() + 0.5D - localPosition.x;
+                double dy = pos.getY() + 0.5D - localPosition.y;
+                double dz = pos.getZ() + 0.5D - localPosition.z;
+                double distance = dx * dx + dy * dy + dz * dz;
+                if (distance < bestDistance) {
+                    best = module;
+                    bestDistance = distance;
                 }
             }
         }
