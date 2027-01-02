@@ -47,6 +47,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -58,6 +60,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -75,6 +79,18 @@ import org.joml.Vector3d;
 public final class AvionicsModuleBlockEntity extends BlockEntity implements BlockEntitySubLevelActor {
     /** Client snapshot used by the vector solar-system navigation display. */
     /** Shared client snapshot for the Solar Map and celestial sky renderer. */
+    public record ManeuverNodeSnapshot(
+            int id, int node, double progradeDeltaV, double normalDeltaV, double radialDeltaV,
+            boolean queued, long burnTick
+    ) {
+        public ManeuverNodeSnapshot {
+            node = Math.floorMod(node, 2);
+            if (!Double.isFinite(progradeDeltaV)) progradeDeltaV = 0.0D;
+            if (!Double.isFinite(normalDeltaV)) normalDeltaV = 0.0D;
+            if (!Double.isFinite(radialDeltaV)) radialDeltaV = 0.0D;
+        }
+    }
+
     public record SolarMapRenderData(
             String selectedBodyId, String currentBodyId, String targetBodyId,
             long gameTime, int zoomLevel, CelestialSystem.Position shipPosition,
@@ -85,8 +101,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             boolean anchorValid, boolean inertialFrame, boolean showMapPage,
             double maneuverProgradeDeltaV, double maneuverNormalDeltaV, double maneuverRadialDeltaV,
             int maneuverNode, boolean maneuverPlanned, boolean maneuverBurnActive, long maneuverBurnTick,
-            double maneuverBurnAlignment
-    ) { }
+            double maneuverBurnAlignment,
+            List<ManeuverNodeSnapshot> maneuverPlans, int selectedManeuverId, int activeManeuverId
+    ) {
+        public SolarMapRenderData {
+            maneuverPlans = maneuverPlans == null ? List.of() : List.copyOf(maneuverPlans);
+        }
+    }
 
 
     private static final int SCAN_INTERVAL = 20;
@@ -98,6 +119,14 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double maneuverNormalDeltaV;
     private double maneuverRadialDeltaV;
     private int maneuverNode;
+    private static final int MAX_MANEUVER_PLANS = 8;
+    private final List<ManeuverNodeSnapshot> maneuverPlans = new ArrayList<>();
+    private int selectedManeuverId = -1;
+    private int activeManeuverId = -1;
+    private int nextManeuverId = 1;
+    private double activeManeuverProgradeDeltaV;
+    private double activeManeuverNormalDeltaV;
+    private double activeManeuverRadialDeltaV;
     private boolean manualManeuverPlanned;
     private boolean manualManeuverBurnActive;
     private long manualManeuverBurnTick = Long.MIN_VALUE;
@@ -1128,6 +1157,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (nodeBurn) {
             manualManeuverBurnActive = false;
             manualManeuverPlanned = false;
+            if (activeManeuverId >= 0) {
+                int completedId = activeManeuverId;
+                maneuverPlans.removeIf(plan -> plan.id() == completedId);
+            }
+            activeManeuverId = -1;
+            activeManeuverProgradeDeltaV = 0.0D;
+            activeManeuverNormalDeltaV = 0.0D;
+            activeManeuverRadialDeltaV = 0.0D;
+            manualManeuverBurnTick = Long.MIN_VALUE;
             flightState = flightState.withTarget(flightState.targetBodyId(),
                     "Орбитальный манёвр выполнен. Двигатели переведены в SAFE.");
         } else {
@@ -2674,7 +2712,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 computer.maneuverProgradeDeltaV, computer.maneuverNormalDeltaV,
                 computer.maneuverRadialDeltaV, computer.maneuverNode,
                 computer.manualManeuverPlanned, computer.manualManeuverBurnActive,
-                computer.manualManeuverBurnTick, computer.transferBurnAlignment);
+                computer.manualManeuverBurnTick, computer.transferBurnAlignment,
+                computer.getManeuverPlansSnapshot(), computer.selectedManeuverId, computer.activeManeuverId);
     }
 
     /**
@@ -2697,7 +2736,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 solarSystemAnchored, inertialFrame, false,
                 maneuverProgradeDeltaV, maneuverNormalDeltaV, maneuverRadialDeltaV,
                 maneuverNode, manualManeuverPlanned, manualManeuverBurnActive,
-                manualManeuverBurnTick, transferBurnAlignment);
+                manualManeuverBurnTick, transferBurnAlignment,
+                getManeuverPlansSnapshot(), selectedManeuverId, activeManeuverId);
     }
 
     /** Applies map/editor commands on the server; the client never edits flight state directly. */
@@ -2729,22 +2769,39 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             }
             case 2, 3 -> solarMapZoomLevel = CelestialSystem.clampSolarMapZoom(
                     solarMapZoomLevel + (action == 2 ? -1 : 1));
-            case 4 -> maneuverNode = 1 - maneuverNode;
-            case 5, 6 -> maneuverProgradeDeltaV = clampManeuverDeltaV(
-                    maneuverProgradeDeltaV + (action == 5 ? -0.5D : 0.5D));
-            case 7, 8 -> maneuverNormalDeltaV = clampManeuverDeltaV(
-                    maneuverNormalDeltaV + (action == 7 ? -0.5D : 0.5D));
-            case 9, 10 -> maneuverRadialDeltaV = clampManeuverDeltaV(
-                    maneuverRadialDeltaV + (action == 9 ? -0.5D : 0.5D));
-            case 11 -> scheduleManualManeuver(level);
-            case 12 -> {
-                if (!manualManeuverBurnActive) {
-                    manualManeuverPlanned = false;
-                    manualManeuverBurnTick = Long.MIN_VALUE;
-                    flightState = flightState.withTarget(flightState.targetBodyId(),
-                            "Запланированный орбитальный узел удалён.");
+            case 4 -> {
+                if (canEditSelectedManeuver()) {
+                    maneuverNode = 1 - maneuverNode;
+                    saveSelectedManeuverEditor();
                 }
             }
+            case 5, 6 -> {
+                if (canEditSelectedManeuver()) {
+                    maneuverProgradeDeltaV = clampManeuverDeltaV(
+                            maneuverProgradeDeltaV + (action == 5 ? -0.5D : 0.5D));
+                    saveSelectedManeuverEditor();
+                }
+            }
+            case 7, 8 -> {
+                if (canEditSelectedManeuver()) {
+                    maneuverNormalDeltaV = clampManeuverDeltaV(
+                            maneuverNormalDeltaV + (action == 7 ? -0.5D : 0.5D));
+                    saveSelectedManeuverEditor();
+                }
+            }
+            case 9, 10 -> {
+                if (canEditSelectedManeuver()) {
+                    maneuverRadialDeltaV = clampManeuverDeltaV(
+                            maneuverRadialDeltaV + (action == 9 ? -0.5D : 0.5D));
+                    saveSelectedManeuverEditor();
+                }
+            }
+            case 11, 18 -> queueSelectedManeuver(level);
+            case 12 -> cancelActiveManeuver(level);
+            case 14 -> createManeuverDraft();
+            case 15 -> selectManeuverRelative(-1);
+            case 16 -> selectManeuverRelative(1);
+            case 17 -> removeSelectedManeuver(level);
             case 13 -> {
                 int bodyIndex = amount;
                 if (bodyIndex >= 0 && bodyIndex < CelestialSystem.BODIES.size()) {
@@ -2758,6 +2815,185 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             default -> { return; }
         }
         syncClient();
+    }
+
+    private List<ManeuverNodeSnapshot> getManeuverPlansSnapshot() {
+        return List.copyOf(maneuverPlans);
+    }
+
+    private ManeuverNodeSnapshot findManeuverPlan(int id) {
+        for (ManeuverNodeSnapshot plan : maneuverPlans) if (plan.id() == id) return plan;
+        return null;
+    }
+
+    private int indexOfManeuverPlan(int id) {
+        for (int i = 0; i < maneuverPlans.size(); i++) {
+            if (maneuverPlans.get(i).id() == id) return i;
+        }
+        return -1;
+    }
+
+    private boolean canEditSelectedManeuver() {
+        ManeuverNodeSnapshot selected = findManeuverPlan(selectedManeuverId);
+        return selected == null || (!selected.queued() && selected.id() != activeManeuverId);
+    }
+
+    private void saveSelectedManeuverEditor() {
+        int index = indexOfManeuverPlan(selectedManeuverId);
+        if (index < 0) return;
+        ManeuverNodeSnapshot old = maneuverPlans.get(index);
+        if (old.queued() || old.id() == activeManeuverId) return;
+        maneuverPlans.set(index, new ManeuverNodeSnapshot(old.id(), maneuverNode,
+                maneuverProgradeDeltaV, maneuverNormalDeltaV, maneuverRadialDeltaV,
+                false, Long.MIN_VALUE));
+    }
+
+    private void createManeuverDraft() {
+        if (maneuverPlans.size() >= MAX_MANEUVER_PLANS) {
+            flightState = flightState.withTarget(flightState.targetBodyId(),
+                    "Достигнут лимит: не более " + MAX_MANEUVER_PLANS + " узлов манёвра.");
+            return;
+        }
+        int id = nextManeuverId++;
+        ManeuverNodeSnapshot draft = new ManeuverNodeSnapshot(
+                id, maneuverNode, 0.0D, 0.0D, 0.0D, false, Long.MIN_VALUE);
+        maneuverPlans.add(draft);
+        selectedManeuverId = id;
+        maneuverProgradeDeltaV = 0.0D;
+        maneuverNormalDeltaV = 0.0D;
+        maneuverRadialDeltaV = 0.0D;
+    }
+
+    private void selectManeuverRelative(int delta) {
+        if (maneuverPlans.isEmpty()) {
+            selectedManeuverId = -1;
+            return;
+        }
+        int current = indexOfManeuverPlan(selectedManeuverId);
+        int wanted = Math.floorMod((current < 0 ? 0 : current) + delta, maneuverPlans.size());
+        ManeuverNodeSnapshot selected = maneuverPlans.get(wanted);
+        selectedManeuverId = selected.id();
+        maneuverNode = selected.node();
+        maneuverProgradeDeltaV = selected.progradeDeltaV();
+        maneuverNormalDeltaV = selected.normalDeltaV();
+        maneuverRadialDeltaV = selected.radialDeltaV();
+    }
+
+    private void removeSelectedManeuver(Level level) {
+        ManeuverNodeSnapshot selected = findManeuverPlan(selectedManeuverId);
+        if (selected == null) return;
+        if (selected.id() == activeManeuverId && manualManeuverBurnActive) {
+            flightState = flightState.withTarget(flightState.targetBodyId(),
+                    "Нельзя удалить узел во время работы двигателя.");
+            return;
+        }
+        maneuverPlans.removeIf(plan -> plan.id() == selected.id());
+        if (selected.id() == activeManeuverId) {
+            activeManeuverId = -1;
+            manualManeuverPlanned = false;
+            manualManeuverBurnTick = Long.MIN_VALUE;
+        }
+        if (maneuverPlans.isEmpty()) {
+            selectedManeuverId = -1;
+            maneuverProgradeDeltaV = maneuverNormalDeltaV = maneuverRadialDeltaV = 0.0D;
+        } else {
+            int nextIndex = Math.min(maneuverPlans.size() - 1, Math.max(0, indexOfManeuverPlan(selected.id())));
+            ManeuverNodeSnapshot next = maneuverPlans.get(nextIndex);
+            selectedManeuverId = next.id();
+            maneuverNode = next.node();
+            maneuverProgradeDeltaV = next.progradeDeltaV();
+            maneuverNormalDeltaV = next.normalDeltaV();
+            maneuverRadialDeltaV = next.radialDeltaV();
+        }
+        if (!manualManeuverPlanned && !manualManeuverBurnActive) activateNextQueuedManeuver(level);
+    }
+
+    private void queueSelectedManeuver(Level level) {
+        if (flightState.phase() != OrbitalFlightSimulation.Phase.LOW_ORBIT
+                && flightState.phase() != OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT) {
+            flightState = flightState.withTarget(flightState.targetBodyId(),
+                    "Узлы можно ставить в очередь только на устойчивой орбите.");
+            return;
+        }
+        if (selectedManeuverId < 0) createManeuverDraft();
+        int index = indexOfManeuverPlan(selectedManeuverId);
+        if (index < 0) return;
+        ManeuverNodeSnapshot selected = maneuverPlans.get(index);
+        if (selected.queued()) {
+            flightState = flightState.withTarget(flightState.targetBodyId(),
+                    "Этот узел уже находится в очереди.");
+            return;
+        }
+        if (!canEditSelectedManeuver()) return;
+        saveSelectedManeuverEditor();
+        selected = maneuverPlans.get(index);
+        double magnitude = Math.sqrt(selected.progradeDeltaV() * selected.progradeDeltaV()
+                + selected.normalDeltaV() * selected.normalDeltaV()
+                + selected.radialDeltaV() * selected.radialDeltaV());
+        if (!Double.isFinite(magnitude) || magnitude < 0.05D) {
+            flightState = flightState.withTarget(flightState.targetBodyId(),
+                    "Задай ненулевой Δv для выбранного узла.");
+            return;
+        }
+        maneuverPlans.set(index, new ManeuverNodeSnapshot(selected.id(), selected.node(),
+                selected.progradeDeltaV(), selected.normalDeltaV(), selected.radialDeltaV(),
+                true, Long.MIN_VALUE));
+        if (activeManeuverId < 0 && !manualManeuverPlanned && !manualManeuverBurnActive) {
+            activateNextQueuedManeuver(level);
+        } else {
+            flightState = flightState.withTarget(flightState.targetBodyId(),
+                    "Узел добавлен в очередь манёвров.");
+        }
+    }
+
+    private void activateNextQueuedManeuver(Level level) {
+        if (activeManeuverId >= 0 || manualManeuverPlanned || manualManeuverBurnActive) return;
+        ManeuverNodeSnapshot next = maneuverPlans.stream()
+                .filter(ManeuverNodeSnapshot::queued)
+                .findFirst().orElse(null);
+        if (next == null) return;
+        activeManeuverId = next.id();
+        selectedManeuverId = next.id();
+        maneuverNode = next.node();
+        maneuverProgradeDeltaV = next.progradeDeltaV();
+        maneuverNormalDeltaV = next.normalDeltaV();
+        maneuverRadialDeltaV = next.radialDeltaV();
+        activeManeuverProgradeDeltaV = next.progradeDeltaV();
+        activeManeuverNormalDeltaV = next.normalDeltaV();
+        activeManeuverRadialDeltaV = next.radialDeltaV();
+        scheduleManualManeuver(level);
+        if (!manualManeuverPlanned) {
+            int failedIndex = indexOfManeuverPlan(next.id());
+            if (failedIndex >= 0) {
+                ManeuverNodeSnapshot failed = maneuverPlans.get(failedIndex);
+                maneuverPlans.set(failedIndex, new ManeuverNodeSnapshot(failed.id(), failed.node(),
+                        failed.progradeDeltaV(), failed.normalDeltaV(), failed.radialDeltaV(),
+                        false, Long.MIN_VALUE));
+            }
+            activeManeuverId = -1;
+            activeManeuverProgradeDeltaV = 0.0D;
+            activeManeuverNormalDeltaV = 0.0D;
+            activeManeuverRadialDeltaV = 0.0D;
+        }
+    }
+
+    private void cancelActiveManeuver(Level level) {
+        if (manualManeuverBurnActive) {
+            flightState = flightState.withTarget(flightState.targetBodyId(),
+                    "Узел уже выполняется; сначала переведи двигатель в SAFE.");
+            return;
+        }
+        if (activeManeuverId >= 0) {
+            final int cancelledId = activeManeuverId;
+            maneuverPlans.removeIf(plan -> plan.id() == cancelledId);
+            activeManeuverId = -1;
+            activeManeuverProgradeDeltaV = 0.0D;
+            activeManeuverNormalDeltaV = 0.0D;
+            activeManeuverRadialDeltaV = 0.0D;
+        }
+        manualManeuverPlanned = false;
+        manualManeuverBurnTick = Long.MIN_VALUE;
+        activateNextQueuedManeuver(level);
     }
 
     private void scheduleManualManeuver(Level level) {
@@ -2784,6 +3020,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         OrbitalNavigationSimulation.NodePass selected = maneuverNode == 0
                 ? nodes.ascending() : nodes.descending();
         manualManeuverBurnTick = level.getGameTime() + selected.timeToNodeTicks();
+        int activeIndex = indexOfManeuverPlan(activeManeuverId);
+        if (activeIndex >= 0) {
+            ManeuverNodeSnapshot activePlan = maneuverPlans.get(activeIndex);
+            maneuverPlans.set(activeIndex, new ManeuverNodeSnapshot(activePlan.id(), activePlan.node(),
+                    activePlan.progradeDeltaV(), activePlan.normalDeltaV(), activePlan.radialDeltaV(),
+                    true, manualManeuverBurnTick));
+        }
         manualManeuverPlanned = true;
         flightState = flightState.withTarget(flightState.targetBodyId(),
                 "Орбитальный узел " + selected.label() + " запланирован. Включи ARM и направь тягу по маркеру.");
@@ -2793,13 +3036,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             ServerLevel level, ServerSubLevel subLevel, RigidBodyHandle handle,
             Quaterniond orientation, Vector3d shipPosition, Vector3d shipVelocity,
             double mass, long now, boolean inertialFrame, SolarSystemSavedData system) {
+        if (!manualManeuverPlanned && !manualManeuverBurnActive && activeManeuverId < 0) {
+            activateNextQueuedManeuver(level);
+        }
         if (!manualManeuverPlanned || manualManeuverBurnActive
                 || now < manualManeuverBurnTick) return;
         if ((flightState.phase() != OrbitalFlightSimulation.Phase.LOW_ORBIT
                 && flightState.phase() != OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT)
                 || !handle.isValid() || mass <= 0.0D) {
-            manualManeuverPlanned = false;
-            manualManeuverBurnTick = Long.MIN_VALUE;
+            cancelCurrentQueuedManeuver();
             flightState = flightState.withTarget(flightState.targetBodyId(),
                     "Орбитальный узел отменён: корабль покинул расчётную орбиту.");
             syncClient();
@@ -2821,8 +3066,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         Vector3d relativeVelocity = new Vector3d(shipVelocity).sub(
                 bodyVelocity.x(), bodyVelocity.y(), bodyVelocity.z());
         if (radial.lengthSquared() < 1.0E-8D || relativeVelocity.lengthSquared() < 1.0E-8D) {
-            manualManeuverPlanned = false;
-            manualManeuverBurnTick = Long.MIN_VALUE;
+            cancelCurrentQueuedManeuver();
             flightState = flightState.withTarget(flightState.targetBodyId(),
                     "Орбитальный манёвр отменён: невозможно определить локальную систему координат.");
             syncClient();
@@ -2831,21 +3075,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         radial.normalize();
         Vector3d normal = new Vector3d(radial).cross(relativeVelocity).normalize();
         if (normal.lengthSquared() < 1.0E-8D) {
-            manualManeuverPlanned = false;
-            manualManeuverBurnTick = Long.MIN_VALUE;
+            cancelCurrentQueuedManeuver();
             flightState = flightState.withTarget(flightState.targetBodyId(),
                     "Орбитальный манёвр отменён: неопределена нормаль орбиты.");
             syncClient();
             return;
         }
         Vector3d prograde = new Vector3d(normal).cross(radial).normalize();
-        Vector3d desired = new Vector3d(prograde).mul(maneuverProgradeDeltaV)
-                .fma(maneuverNormalDeltaV, normal)
-                .fma(maneuverRadialDeltaV, radial);
+        Vector3d desired = new Vector3d(prograde).mul(activeManeuverProgradeDeltaV)
+                .fma(activeManeuverNormalDeltaV, normal)
+                .fma(activeManeuverRadialDeltaV, radial);
         double deltaV = desired.length();
         if (!Double.isFinite(deltaV) || deltaV < 0.05D) {
-            manualManeuverPlanned = false;
-            manualManeuverBurnTick = Long.MIN_VALUE;
+            cancelCurrentQueuedManeuver();
             flightState = flightState.withTarget(flightState.targetBodyId(),
                     "Орбитальный манёвр отменён: импульс равен нулю.");
             syncClient();
@@ -2867,6 +3109,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         flightState = flightState.withTarget(flightState.targetBodyId(),
                 "Узел манёвра достигнут. Совмести вектор тяги с маркером и удерживай ARM.");
         syncClient();
+    }
+
+    private void cancelCurrentQueuedManeuver() {
+        if (activeManeuverId >= 0) {
+            int cancelledId = activeManeuverId;
+            maneuverPlans.removeIf(plan -> plan.id() == cancelledId);
+        }
+        activeManeuverId = -1;
+        activeManeuverProgradeDeltaV = 0.0D;
+        activeManeuverNormalDeltaV = 0.0D;
+        activeManeuverRadialDeltaV = 0.0D;
+        manualManeuverPlanned = false;
+        manualManeuverBurnTick = Long.MIN_VALUE;
     }
 
     private static double clampManeuverDeltaV(double value) {
@@ -3120,6 +3375,25 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putBoolean("ManualManeuverPlanned", manualManeuverPlanned);
         tag.putBoolean("ManualManeuverBurnActive", manualManeuverBurnActive);
         tag.putLong("ManualManeuverBurnTick", manualManeuverBurnTick);
+        tag.putInt("SelectedManeuverId", selectedManeuverId);
+        tag.putInt("ActiveManeuverId", activeManeuverId);
+        tag.putInt("NextManeuverId", nextManeuverId);
+        tag.putDouble("ActiveManeuverProgradeDeltaV", activeManeuverProgradeDeltaV);
+        tag.putDouble("ActiveManeuverNormalDeltaV", activeManeuverNormalDeltaV);
+        tag.putDouble("ActiveManeuverRadialDeltaV", activeManeuverRadialDeltaV);
+        ListTag maneuverPlanTags = new ListTag();
+        for (ManeuverNodeSnapshot plan : maneuverPlans) {
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("Id", plan.id());
+            entry.putInt("Node", plan.node());
+            entry.putDouble("Prograde", plan.progradeDeltaV());
+            entry.putDouble("Normal", plan.normalDeltaV());
+            entry.putDouble("Radial", plan.radialDeltaV());
+            entry.putBoolean("Queued", plan.queued());
+            entry.putLong("BurnTick", plan.burnTick());
+            maneuverPlanTags.add(entry);
+        }
+        tag.put("ManeuverPlans", maneuverPlanTags);
         tag.putBoolean("SolarSystemAnchored", solarSystemAnchored);
         tag.putBoolean("SolarVisualReady", solarVisualReady);
         tag.putBoolean("SolarSystemEpochValid", solarSystemEpochValid);
@@ -3269,6 +3543,42 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         manualManeuverBurnActive = tag.getBoolean("ManualManeuverBurnActive");
         manualManeuverBurnTick = tag.contains("ManualManeuverBurnTick")
                 ? tag.getLong("ManualManeuverBurnTick") : Long.MIN_VALUE;
+        maneuverPlans.clear();
+        ListTag maneuverPlanTags = tag.getList("ManeuverPlans", Tag.TAG_COMPOUND);
+        int maximumId = 0;
+        for (int i = 0; i < Math.min(MAX_MANEUVER_PLANS, maneuverPlanTags.size()); i++) {
+            CompoundTag entry = maneuverPlanTags.getCompound(i);
+            int id = Math.max(1, entry.getInt("Id"));
+            ManeuverNodeSnapshot plan = new ManeuverNodeSnapshot(id,
+                    entry.getInt("Node"),
+                    clampManeuverDeltaV(entry.getDouble("Prograde")),
+                    clampManeuverDeltaV(entry.getDouble("Normal")),
+                    clampManeuverDeltaV(entry.getDouble("Radial")),
+                    entry.getBoolean("Queued"),
+                    entry.contains("BurnTick") ? entry.getLong("BurnTick") : Long.MIN_VALUE);
+            maneuverPlans.add(plan);
+            maximumId = Math.max(maximumId, id);
+        }
+        selectedManeuverId = tag.contains("SelectedManeuverId")
+                ? tag.getInt("SelectedManeuverId") : (maneuverPlans.isEmpty() ? -1 : maneuverPlans.get(0).id());
+        activeManeuverId = tag.contains("ActiveManeuverId") ? tag.getInt("ActiveManeuverId") : -1;
+        nextManeuverId = Math.max(Math.max(1, tag.getInt("NextManeuverId")), maximumId + 1);
+        activeManeuverProgradeDeltaV = clampManeuverDeltaV(tag.getDouble("ActiveManeuverProgradeDeltaV"));
+        activeManeuverNormalDeltaV = clampManeuverDeltaV(tag.getDouble("ActiveManeuverNormalDeltaV"));
+        activeManeuverRadialDeltaV = clampManeuverDeltaV(tag.getDouble("ActiveManeuverRadialDeltaV"));
+        if (maneuverPlans.isEmpty() && manualManeuverPlanned) {
+            int legacyId = nextManeuverId++;
+            maneuverPlans.add(new ManeuverNodeSnapshot(legacyId, maneuverNode,
+                    maneuverProgradeDeltaV, maneuverNormalDeltaV, maneuverRadialDeltaV,
+                    true, manualManeuverBurnTick));
+            selectedManeuverId = legacyId;
+            activeManeuverId = legacyId;
+            activeManeuverProgradeDeltaV = maneuverProgradeDeltaV;
+            activeManeuverNormalDeltaV = maneuverNormalDeltaV;
+            activeManeuverRadialDeltaV = maneuverRadialDeltaV;
+        }
+        if (indexOfManeuverPlan(activeManeuverId) < 0) activeManeuverId = -1;
+        if (indexOfManeuverPlan(selectedManeuverId) < 0) selectedManeuverId = -1;
         descentTargetReady = tag.getBoolean("DescentTargetReady");
         descentTargetBodyId = tag.getString("DescentTargetBodyId");
         descentStartX = tag.getDouble("DescentStartX");

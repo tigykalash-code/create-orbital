@@ -8,63 +8,200 @@ import dev.tigykalash.createorbital.space.CockpitSeatAccess;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
 import dev.tigykalash.createorbital.space.OrbitalMechanicsSimulation;
 import dev.tigykalash.createorbital.space.OrbitalNavigationSimulation;
+import dev.tigykalash.createorbital.space.OrbitalPhysicsSimulation;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
-
-import java.util.Locale;
 import org.lwjgl.glfw.GLFW;
 
-/** Full-screen KSP-style map and maneuver editor opened with M from the pilot seat. */
+import java.util.Locale;
+
+/**
+ * Interactive orbital map inspired by the free-flight planning workflow of
+ * spaceflight simulators. All map camera movement is local; flight plans and
+ * maneuver edits remain server-authoritative.
+ */
 public final class CockpitMapScreen extends Screen {
+    private static final double BASE_VIEW_RADIUS = 24_000.0D;
+    private static final double MIN_ZOOM = 0.18D;
+    private static final double MAX_ZOOM = 650.0D;
+    private static final int SIDE_PANEL_WIDTH = 250;
+
     private AvionicsModuleBlockEntity.SolarMapRenderData data;
     private int refreshTicks;
+    private double viewCenterX = Double.NaN;
+    private double viewCenterZ = Double.NaN;
+    private double viewZoom = 1.0D;
+    private boolean dragging;
+    private double lastMouseX;
+    private double lastMouseY;
+
+    private record MapViewport(int left, int top, int right, int bottom) {
+        int width() { return Math.max(1, right - left); }
+        int height() { return Math.max(1, bottom - top); }
+        float centerX() { return (left + right) * 0.5F; }
+        float centerY() { return (top + bottom) * 0.5F; }
+        boolean contains(double x, double y) {
+            return x >= left && x <= right && y >= top && y <= bottom;
+        }
+    }
 
     public CockpitMapScreen() {
-        super(Component.literal("Create: Orbital — Навигационная карта"));
+        super(Component.literal("Create: Orbital — Карта полёта"));
     }
 
     @Override
     protected void init() {
-        int frameLeft = Math.max(18, width / 8);
-        int frameRight = width - frameLeft;
-        int frameBottom = height - Math.max(18, height / 8);
+        int frameLeft = 14;
+        int frameRight = width - 14;
+        int frameBottom = height - 14;
+        int columns = 7;
         int gap = 3;
-        int buttonWidth = Math.min(72, Math.max(42, (frameRight - frameLeft - 24 - 6 * gap) / 7));
-        int total = 7 * buttonWidth + 6 * gap;
-        int left = (width - total) / 2;
-        int y = frameBottom - 57;
-        addActionButton(left, y, buttonWidth, "Цель −", 0, -1);
-        addActionButton(left, y, buttonWidth, "Цель +", 1, 1);
-        addActionButton(left, y, buttonWidth, "Масштаб −", 2, -1);
-        addActionButton(left, y, buttonWidth, "Масштаб +", 3, 1);
-        addActionButton(left, y, buttonWidth, "AN / DN", 4, 1);
-        addActionButton(left, y, buttonWidth, "ПРОГ −", 5, -1);
-        addActionButton(left, y, buttonWidth, "ПРОГ +", 6, 1);
-        addActionButton(left, y, buttonWidth, "НОРМ −", 7, -1);
-        addActionButton(left, y, buttonWidth, "НОРМ +", 8, 1);
-        addActionButton(left, y, buttonWidth, "РАД −", 9, -1);
-        addActionButton(left, y, buttonWidth, "РАД +", 10, 1);
-        addActionButton(left, y, buttonWidth, "УЗЕЛ", 11, 1);
-        addActionButton(left, y, buttonWidth, "СБРОС", 12, 1);
+        int buttonWidth = Math.max(52, Math.min(105,
+                (frameRight - frameLeft - 24 - (columns - 1) * gap) / columns));
+        int totalWidth = columns * buttonWidth + (columns - 1) * gap;
+        int buttonLeft = frameLeft + Math.max(5, (frameRight - frameLeft - totalWidth) / 2);
+        int rowOneY = frameBottom - 52;
+        int rowTwoY = rowOneY + 23;
+
+        addActionButton(buttonLeft, rowOneY, buttonWidth, "＋ УЗЕЛ", 14, 1);
+        addActionButton(buttonLeft, rowOneY, buttonWidth, "◀ УЗЕЛ", 15, -1);
+        addActionButton(buttonLeft, rowOneY, buttonWidth, "УЗЕЛ ▶", 16, 1);
+        addActionButton(buttonLeft, rowOneY, buttonWidth, "УДАЛИТЬ", 17, 1);
+        addActionButton(buttonLeft, rowOneY, buttonWidth, "В ОЧЕРЕДЬ", 18, 1);
+        addActionButton(buttonLeft, rowOneY, buttonWidth, "AN / DN", 4, 1);
+        addActionButton(buttonLeft, rowOneY, buttonWidth, "СБРОС", 12, 1);
+
+        addActionButton(buttonLeft, rowTwoY, buttonWidth, "P −", 5, -1);
+        addActionButton(buttonLeft, rowTwoY, buttonWidth, "P ＋", 6, 1);
+        addActionButton(buttonLeft, rowTwoY, buttonWidth, "N −", 7, -1);
+        addActionButton(buttonLeft, rowTwoY, buttonWidth, "N ＋", 8, 1);
+        addActionButton(buttonLeft, rowTwoY, buttonWidth, "R −", 9, -1);
+        addActionButton(buttonLeft, rowTwoY, buttonWidth, "R ＋", 10, 1);
+        addActionButton(buttonLeft, rowTwoY, buttonWidth, "ЦЕЛЬ ▶", 1, 1);
+
+        addRenderableWidget(Button.builder(Component.literal("СИСТЕМА"),
+                button -> fitSolarSystem())
+                .bounds(frameLeft + 8, 18, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("КОРАБЛЬ"),
+                button -> focusShip())
+                .bounds(frameLeft + 91, 18, 78, 20).build());
         refreshData();
+        initializeCamera();
     }
 
-    private void addActionButton(int startX, int y, int buttonWidth, String label, int action, int amount) {
+    private void addActionButton(int startX, int y, int buttonWidth,
+                                 String label, int action, int amount) {
         int index = children().size();
-        int x = startX + (index % 7) * (buttonWidth + 3);
-        int row = index / 7;
+        // The first 2 x 7 action rows are laid out independently of the two
+        // camera buttons added afterwards.
+        int actionIndex = actionIndexForLabel(label);
+        int row = actionIndex / 7;
+        int column = actionIndex % 7;
+        int x = startX + column * (buttonWidth + 3);
         addRenderableWidget(Button.builder(Component.literal(label),
                 button -> CockpitMapPayload.sendAction(action, amount))
-                .bounds(x, y + row * 22, buttonWidth, 20).build());
+                .bounds(x, y + row * 0, buttonWidth, 20).build());
     }
 
-    public void refreshData() {
+    private int actionIndexForLabel(String label) {
+        return switch (label) {
+            case "＋ УЗЕЛ" -> 0;
+            case "◀ УЗЕЛ" -> 1;
+            case "УЗЕЛ ▶" -> 2;
+            case "УДАЛИТЬ" -> 3;
+            case "В ОЧЕРЕДЬ" -> 4;
+            case "AN / DN" -> 5;
+            case "СБРОС" -> 6;
+            case "P −" -> 7;
+            case "P ＋" -> 8;
+            case "N −" -> 9;
+            case "N ＋" -> 10;
+            case "R −" -> 11;
+            case "R ＋" -> 12;
+            default -> 13;
+        };
+    }
+
+    private void refreshData() {
         Player player = minecraft == null ? null : minecraft.player;
         AvionicsModuleBlockEntity computer = CockpitSeatAccess.findComputer(player);
         data = computer == null ? null : computer.getCockpitMapRenderData();
+    }
+
+    private void initializeCamera() {
+        if (Double.isFinite(viewCenterX) && Double.isFinite(viewCenterZ)) return;
+        if (data != null && data.shipPosition() != null && data.shipPosition().isFinite()) {
+            viewCenterX = data.shipPosition().x();
+            viewCenterZ = data.shipPosition().z();
+            viewZoom = 4.0D;
+        } else if (data != null) {
+            CelestialSystem.Position body = CelestialSystem.positionAt(data.currentBodyId(), data.gameTime());
+            viewCenterX = body.x();
+            viewCenterZ = body.z();
+            viewZoom = 2.4D;
+        } else {
+            viewCenterX = 0.0D;
+            viewCenterZ = 0.0D;
+            viewZoom = 1.0D;
+        }
+    }
+
+    private MapViewport viewport() {
+        int frameLeft = 14;
+        int frameTop = 14;
+        int frameRight = width - 14;
+        int frameBottom = height - 14;
+        int sideLeft = frameRight - SIDE_PANEL_WIDTH;
+        return new MapViewport(frameLeft + 12, frameTop + 48,
+                sideLeft - 10, frameBottom - 78);
+    }
+
+    private void fitSolarSystem() {
+        viewCenterX = 0.0D;
+        viewCenterZ = 0.0D;
+        viewZoom = 1.0D;
+    }
+
+    private void focusShip() {
+        if (data == null || data.shipPosition() == null || !data.shipPosition().isFinite()) return;
+        viewCenterX = data.shipPosition().x();
+        viewCenterZ = data.shipPosition().z();
+        viewZoom = 28.0D;
+    }
+
+    private double worldPerPixel(MapViewport map) {
+        return (BASE_VIEW_RADIUS / Math.max(MIN_ZOOM, viewZoom) * 2.0D) / map.width();
+    }
+
+    private float[] project(CelestialSystem.Position point, MapViewport map) {
+        double scale = 1.0D / worldPerPixel(map);
+        return new float[]{
+                map.centerX() + (float) ((point.x() - viewCenterX) * scale),
+                map.centerY() - (float) ((point.z() - viewCenterZ) * scale)
+        };
+    }
+
+    private CelestialSystem.Position unproject(double x, double y, MapViewport map) {
+        double scale = worldPerPixel(map);
+        return new CelestialSystem.Position(
+                viewCenterX + (x - map.centerX()) * scale,
+                0.0D,
+                viewCenterZ - (y - map.centerY()) * scale);
+    }
+
+    private void zoomAt(double mouseX, double mouseY, double scrollY) {
+        MapViewport map = viewport();
+        CelestialSystem.Position anchor = unproject(mouseX, mouseY, map);
+        double multiplier = Math.pow(1.20D, scrollY);
+        double next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewZoom * multiplier));
+        if (Math.abs(next - viewZoom) < 1.0E-8D) return;
+        viewZoom = next;
+        double scale = worldPerPixel(map);
+        viewCenterX = anchor.x() - (mouseX - map.centerX()) * scale;
+        viewCenterZ = anchor.z() + (mouseY - map.centerY()) * scale;
     }
 
     @Override
@@ -72,158 +209,237 @@ public final class CockpitMapScreen extends Screen {
         if (++refreshTicks >= 5) {
             refreshTicks = 0;
             refreshData();
+            initializeCamera();
         }
-        int frameLeft = Math.max(18, width / 8);
-        int frameTop = Math.max(18, height / 8);
-        int frameRight = width - frameLeft;
-        int frameBottom = height - frameTop;
-        graphics.fill(0, 0, width, height, 0x28040B12);
-        graphics.fill(frameLeft - 3, frameTop - 3, frameRight + 3, frameBottom + 3, 0xD8203543);
-        graphics.fill(frameLeft, frameTop, frameRight, frameBottom, 0xC90B1620);
-        graphics.drawString(font, "CREATE: ORBITAL  //  НАВИГАЦИЯ И ПЛАНИРОВАНИЕ ПОЛЁТА",
-                frameLeft + 10, frameTop + 10, 0xFF71E4DE, false);
-        int mapLeft = frameLeft + 8;
-        int mapTop = frameTop + 34;
-        int sideLeft = frameRight - 238;
-        int mapRight = sideLeft - 10;
-        int mapBottom = frameBottom - 65;
-        graphics.fill(mapLeft, mapTop, mapRight, mapBottom, 0xA90B1620);
-        graphics.fill(sideLeft, mapTop, frameRight - 8, mapBottom, 0xB2162935);
-        graphics.drawString(font, "СОЛНЕЧНАЯ СИСТЕМА // ОРБИТАЛЬНАЯ СХЕМА",
-                mapLeft + 8, mapTop + 7, 0xFF9ED0D6, false);
-        graphics.drawString(font, "МАНЁВРЫ И ТЕЛЕМЕТРИЯ",
-                sideLeft + 9, mapTop + 7, 0xFF9ED0D6, false);
+        int frameLeft = 14;
+        int frameTop = 14;
+        int frameRight = width - 14;
+        int frameBottom = height - 14;
+        int sideLeft = frameRight - SIDE_PANEL_WIDTH;
+        MapViewport map = viewport();
 
-        graphics.enableScissor(mapLeft + 4, mapTop + 22, mapRight - 4, mapBottom - 4);
-        drawSolarMap(graphics, mapLeft + 4, mapTop + 22,
-                mapRight - mapLeft - 8, mapBottom - mapTop - 26);
+        graphics.fill(0, 0, width, height, 0x7002070C);
+        graphics.fill(frameLeft - 2, frameTop - 2, frameRight + 2, frameBottom + 2, 0xF01A3340);
+        graphics.fill(frameLeft, frameTop, frameRight, frameBottom, 0xE90A141D);
+        graphics.drawString(font, "CREATE: ORBITAL  /  НАВИГАЦИЯ", frameLeft + 182,
+                frameTop + 25, 0xFF80E4D8, false);
+        graphics.drawString(font, "ПАНОРАМА: ЗАЖМИ ЛКМ И ДВИГАЙ • МАСШТАБ: КОЛЕСО МЫШИ",
+                frameLeft + 12, frameTop + 30, 0xFF7F9DAA, false);
+
+        graphics.fill(map.left() - 2, map.top() - 2, map.right() + 2, map.bottom() + 2, 0xC6294654);
+        graphics.fill(map.left(), map.top(), map.right(), map.bottom(), 0xB906111A);
+        graphics.fill(sideLeft, map.top(), frameRight - 8, map.bottom(), 0xD4152833);
+        graphics.drawString(font, "ОРБИТАЛЬНАЯ КАРТА", map.left() + 8, map.top() + 7, 0xFF9ED0D6, false);
+        graphics.drawString(font, "МАНЁВРЫ / ДАННЫЕ", sideLeft + 9, map.top() + 7, 0xFF9ED0D6, false);
+
+        graphics.enableScissor(map.left() + 2, map.top() + 22, map.right() - 2, map.bottom() - 2);
+        drawSolarMap(graphics, map, mouseX, mouseY);
         graphics.disableScissor();
-        drawSidePanel(graphics, sideLeft + 9, mapTop + 24,
-                frameRight - sideLeft - 25, mapBottom - mapTop - 30);
+        drawSidePanel(graphics, sideLeft + 9, map.top() + 24,
+                frameRight - sideLeft - 26, map.bottom() - map.top() - 30);
 
-        graphics.drawString(font, "M / ESC — закрыть • Колесо — масштаб • Клик — цель • Манёвры применяются на сервере",
-                frameLeft + 7, frameBottom - 14, 0xFF7795A5, false);
+        graphics.drawString(font, String.format(Locale.ROOT, "ZOOM %.2f×", viewZoom),
+                map.left() + 8, map.bottom() - 13, 0xFF86A9B7, false);
+        graphics.drawString(font, "M / ESC — закрыть", sideLeft + 9, map.bottom() - 13, 0xFF86A9B7, false);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
-    private void drawSolarMap(GuiGraphics graphics, int left, int top, int mapWidth, int mapHeight) {
+    private void drawSolarMap(GuiGraphics graphics, MapViewport map, int mouseX, int mouseY) {
         long gameTime = data != null ? data.gameTime()
                 : minecraft.level == null ? 0L : minecraft.level.getGameTime();
-        String currentId = data == null ? "terra" : data.currentBodyId();
-        String selectedId = data == null ? currentId : data.selectedBodyId();
-        int zoom = data == null ? 0 : CelestialSystem.clampSolarMapZoom(data.zoomLevel());
-        CelestialSystem.Body selected = CelestialSystem.findBody(selectedId)
-                .orElse(CelestialSystem.findBody("terra").orElseThrow());
-        CelestialSystem.Position focus = zoom == 0
-                ? CelestialSystem.positionAt("sol", gameTime)
-                : CelestialSystem.positionAt(selected.id(), gameTime);
-        double viewRadius = 23_000.0D / (1 << zoom);
-        float centreX = left + mapWidth * 0.5F;
-        float centreY = top + mapHeight * 0.5F;
-        for (int i = 1; i <= 4; i++) {
-            float radius = Math.min(mapWidth, mapHeight) * i / 10.0F;
-            drawCircle(graphics, centreX, centreY, radius, 0x345A8795, 48, 1);
-        }
-        drawLine(graphics, left, centreY, left + mapWidth, centreY, 0x385A8795, 1);
-        drawLine(graphics, centreX, top, centreX, top + mapHeight, 0x385A8795, 1);
+        drawGrid(graphics, map);
 
+        // Planetary and lunar orbit tracks.
         for (CelestialSystem.Body body : CelestialSystem.BODIES) {
             if (body.isStar() || body.orbitalPeriodTicks() <= 0L) continue;
-            boolean visibleOrbit = zoom == 0 ? "sol".equals(body.parentId())
-                    : selected.id().equals(body.parentId());
-            if (!visibleOrbit) continue;
+            boolean showOrbit = viewZoom < 4.0D
+                    ? "sol".equals(body.parentId())
+                    : isLocalNeighbour(body, data == null ? "terra" : data.selectedBodyId());
+            if (!showOrbit) continue;
             CelestialSystem.Position previous = null;
-            for (int i = 0; i <= 80; i++) {
-                long sampleTime = gameTime + Math.round(body.orbitalPeriodTicks() * i / 80.0D);
+            for (int i = 0; i <= 96; i++) {
+                long sampleTime = gameTime + Math.round(body.orbitalPeriodTicks() * i / 96.0D);
                 CelestialSystem.Position point = CelestialSystem.positionAt(body.id(), sampleTime);
+                float[] next = project(point, map);
                 if (previous != null) {
-                    float[] a = project(previous, focus, viewRadius, centreX, centreY,
-                            mapWidth, mapHeight);
-                    float[] b = project(point, focus, viewRadius, centreX, centreY,
-                            mapWidth, mapHeight);
-                    drawClippedLine(graphics, a, b, left, top, left + mapWidth, top + mapHeight, 0x80627D8B, 1);
+                    float[] before = project(previous, map);
+                    drawClippedLine(graphics, before, next,
+                            map.left(), map.top(), map.right(), map.bottom(), 0x76607F91, 1);
                 }
                 previous = point;
             }
         }
 
-        drawTransferPath(graphics, focus, viewRadius, centreX, centreY, mapWidth, mapHeight,
-                left, top, left + mapWidth, top + mapHeight, currentId, selectedId, gameTime,
+        String currentId = data == null ? "terra" : data.currentBodyId();
+        String selectedId = data == null ? currentId : data.selectedBodyId();
+        drawTransferPath(graphics, map, currentId, selectedId, gameTime,
                 data == null ? null : data.shipPosition());
 
+        // Local current orbit and the predicted orbit after the edited maneuver.
+        drawCraftOrbitPreview(graphics, map, gameTime);
+
         for (CelestialSystem.Body body : CelestialSystem.BODIES) {
-            boolean show;
-            if (zoom == 0) {
-                show = body.isStar() || "sol".equals(body.parentId());
-            } else {
-                show = body.id().equals(selected.id()) || body.isStar()
-                        || selected.id().equals(body.parentId())
-                        || body.parentId() != null && body.parentId().equals(selected.parentId());
-            }
-            if (!show) continue;
             CelestialSystem.Position position = CelestialSystem.positionAt(body.id(), gameTime);
-            float[] p = project(position, focus, viewRadius, centreX, centreY, mapWidth, mapHeight);
-            int radius = body.isStar() ? 5 : body.type().equals("MOON") ? 2 : 4;
+            float[] p = project(position, map);
+            if (p[0] < map.left() - 24 || p[0] > map.right() + 24
+                    || p[1] < map.top() - 24 || p[1] > map.bottom() + 24) continue;
+            int radius = body.isStar() ? 5 : body.isMoon()
+                    ? (viewZoom > 3.5D ? 3 : 2) : 4;
             int color = body.isStar() ? 0xFFFFD66B : bodyColor(body.type());
             graphics.fill((int) p[0] - radius, (int) p[1] - radius,
                     (int) p[0] + radius + 1, (int) p[1] + radius + 1, color);
             if (body.id().equals(currentId)) {
-                drawCircle(graphics, p[0], p[1], radius + 4, 0xFF65E3D6, 24, 1);
+                drawCircle(graphics, p[0], p[1], radius + 5, 0xFF65E3D6, 24, 1);
             }
             if (body.id().equals(selectedId)) {
-                drawCircle(graphics, p[0], p[1], radius + 7, 0xFFFFC36B, 32, 2);
+                drawCircle(graphics, p[0], p[1], radius + 8, 0xFFFFC36B, 32, 2);
             }
-            if (radius >= 4 || body.id().equals(selectedId)) {
+            if (radius >= 3 || body.id().equals(selectedId)) {
                 graphics.drawString(font, body.nameRu(), (int) p[0] + radius + 4,
                         (int) p[1] - 4, color, true);
             }
         }
 
         if (data != null && data.shipPosition() != null && data.shipPosition().isFinite()) {
-            float[] ship = project(data.shipPosition(), focus, viewRadius, centreX, centreY,
-                    mapWidth, mapHeight);
-            drawCircle(graphics, ship[0], ship[1], 6, 0xFF64FFF0, 16, 2);
-            drawLine(graphics, ship[0] - 8, ship[1], ship[0] + 8, ship[1], 0xFF64FFF0, 1);
-            drawLine(graphics, ship[0], ship[1] - 8, ship[0], ship[1] + 8, 0xFF64FFF0, 1);
+            float[] ship = project(data.shipPosition(), map);
+            drawCircle(graphics, ship[0], ship[1], 7, 0xFF64FFF0, 20, 2);
+            drawLine(graphics, ship[0] - 10, ship[1], ship[0] + 10, ship[1], 0xFF64FFF0, 1);
+            drawLine(graphics, ship[0], ship[1] - 10, ship[0], ship[1] + 10, 0xFF64FFF0, 1);
+            graphics.drawString(font, "КОРАБЛЬ", (int) ship[0] + 9, (int) ship[1] + 7, 0xFF64FFF0, true);
         }
-        graphics.drawString(font, zoom == 0 ? "ВИД: СИСТЕМА" : "ВИД: " + selected.nameRu().toUpperCase(Locale.ROOT),
-                left + 6, top + mapHeight - 13, 0xFF8DAAB8, false);
-        graphics.drawString(font, "МАСШТАБ x" + (1 << zoom), left + mapWidth - 78,
-                top + mapHeight - 13, 0xFF8DAAB8, false);
+
+        drawManeuverNodeMarkers(graphics, map, gameTime);
+
+        if (map.contains(mouseX, mouseY)) {
+            CelestialSystem.Position cursor = unproject(mouseX, mouseY, map);
+            graphics.drawString(font, String.format(Locale.ROOT, "X %.0f  Z %.0f", cursor.x(), cursor.z()),
+                    map.left() + 8, map.top() + 23, 0xFF8CA8B5, false);
+        }
     }
 
-    private void drawTransferPath(GuiGraphics graphics, CelestialSystem.Position focus, double viewRadius,
-                                  float cx, float cy, int mapWidth, int mapHeight,
-                                  int clipLeft, int clipTop, int clipRight, int clipBottom,
+    private void drawGrid(GuiGraphics graphics, MapViewport map) {
+        double worldPerPixel = worldPerPixel(map);
+        double roughStep = worldPerPixel * 72.0D;
+        double power = Math.pow(10.0D, Math.floor(Math.log10(Math.max(1.0D, roughStep))));
+        double normalized = roughStep / power;
+        double step = (normalized < 2.0D ? 2.0D : normalized < 5.0D ? 5.0D : 10.0D) * power;
+        CelestialSystem.Position topLeft = unproject(map.left(), map.top(), map);
+        CelestialSystem.Position bottomRight = unproject(map.right(), map.bottom(), map);
+        double firstX = Math.floor(topLeft.x() / step) * step;
+        double firstZ = Math.floor(bottomRight.z() / step) * step;
+        for (double x = firstX; x <= bottomRight.x(); x += step) {
+            float[] a = project(new CelestialSystem.Position(x, 0.0D, topLeft.z()), map);
+            float[] b = project(new CelestialSystem.Position(x, 0.0D, bottomRight.z()), map);
+            drawLine(graphics, a[0], a[1], b[0], b[1], 0x245B8192, 1);
+        }
+        for (double z = firstZ; z <= topLeft.z(); z += step) {
+            float[] a = project(new CelestialSystem.Position(topLeft.x(), 0.0D, z), map);
+            float[] b = project(new CelestialSystem.Position(bottomRight.x(), 0.0D, z), map);
+            drawLine(graphics, a[0], a[1], b[0], b[1], 0x245B8192, 1);
+        }
+        float[] origin = project(new CelestialSystem.Position(0.0D, 0.0D, 0.0D), map);
+        if (origin[0] >= map.left() && origin[0] <= map.right()
+                && origin[1] >= map.top() && origin[1] <= map.bottom()) {
+            drawCircle(graphics, origin[0], origin[1], 9, 0xFFFFD56A, 24, 1);
+        }
+    }
+
+    private boolean isLocalNeighbour(CelestialSystem.Body body, String selectedId) {
+        CelestialSystem.Body selected = CelestialSystem.findBody(selectedId).orElse(null);
+        if (selected == null) return "sol".equals(body.parentId());
+        return body.id().equals(selected.id())
+                || java.util.Objects.equals(body.parentId(), selected.id())
+                || java.util.Objects.equals(body.parentId(), selected.parentId());
+    }
+
+    private void drawTransferPath(GuiGraphics graphics, MapViewport map,
                                   String currentId, String targetId, long gameTime,
                                   CelestialSystem.Position shipPosition) {
         if (currentId.equals(targetId)) return;
         OrbitalNavigationSimulation.TransferPath path =
-                OrbitalNavigationSimulation.transferPath(currentId, targetId, gameTime, shipPosition, 72);
+                OrbitalNavigationSimulation.transferPath(currentId, targetId, gameTime, shipPosition, 96);
         if (!path.isFinite()) return;
-        float[] previous = null, first = null, last = null;
+        float[] previous = null;
         int index = 0;
         for (CelestialSystem.Position point : path.points()) {
-            float[] next = project(point, focus, viewRadius, cx, cy, mapWidth, mapHeight);
-            if (first == null) first = next;
+            float[] next = project(point, map);
             if (previous != null) {
-                int color = index % 6 < 4 ? 0xFFFFB45C : 0xCCF4D29A;
+                int color = index % 7 < 4 ? 0xFFFFB45C : 0xBEEAC78A;
                 drawClippedLine(graphics, previous, next,
-                        clipLeft, clipTop, clipRight, clipBottom, color, 2);
+                        map.left(), map.top(), map.right(), map.bottom(), color, 2);
             }
             previous = next;
-            last = next;
             index++;
         }
-        if (first != null) drawCircle(graphics, first[0], first[1], 4.0F, 0xFF64E6D8, 16, 2);
-        if (last != null) drawCircle(graphics, last[0], last[1], 4.0F, 0xFFFFC36B, 16, 2);
+    }
+
+    private void drawCraftOrbitPreview(GuiGraphics graphics, MapViewport map, long gameTime) {
+        if (data == null || data.orbitElements() == null || !data.orbitElements().isFinite()) return;
+        String orbitBodyId = data.phase() == OrbitalFlightSimulation.Phase.TRANSFER
+                ? "sol" : data.currentBodyId();
+        double mu = OrbitalPhysicsSimulation.gravitationalParameter(orbitBodyId);
+        OrbitalNavigationSimulation.OrbitPreview preview =
+                OrbitalNavigationSimulation.previewOrbitAfterImpulse(data.orbitElements(), mu,
+                        data.maneuverProgradeDeltaV(), data.maneuverNormalDeltaV(),
+                        data.maneuverRadialDeltaV(), 120);
+        if (!preview.isFinite()) return;
+        CelestialSystem.Position center = CelestialSystem.positionAt(orbitBodyId, gameTime);
+        drawOrbitTrace(graphics, map, preview.currentOrbit(), center, 0xB879C9E6, 1, 3);
+        drawOrbitTrace(graphics, map, preview.predictedOrbit(), center, 0xFFFFB45C, 2, 5);
+        graphics.drawString(font, "ОРБИТА ПОСЛЕ Δv", map.left() + 8, map.top() + 36,
+                0xFFFFC078, false);
+    }
+
+    private void drawOrbitTrace(GuiGraphics graphics, MapViewport map,
+                                java.util.List<CelestialSystem.Position> points,
+                                CelestialSystem.Position center, int color, int thickness, int dash) {
+        float[] previous = null;
+        int index = 0;
+        for (CelestialSystem.Position point : points) {
+            float[] next = project(center.add(point), map);
+            if (previous != null && index % dash < dash - 1) {
+                drawClippedLine(graphics, previous, next,
+                        map.left(), map.top(), map.right(), map.bottom(), color, thickness);
+            }
+            previous = next;
+            index++;
+        }
+    }
+
+    private void drawManeuverNodeMarkers(GuiGraphics graphics, MapViewport map, long gameTime) {
+        if (data == null || data.orbitElements() == null || !data.orbitElements().isFinite()) return;
+        String orbitBodyId = data.phase() == OrbitalFlightSimulation.Phase.TRANSFER
+                ? "sol" : data.currentBodyId();
+        CelestialSystem.Position center = CelestialSystem.positionAt(orbitBodyId, gameTime);
+        OrbitalNavigationSimulation.ManeuverNodes nodes = data.maneuverNodes();
+        if (nodes == null || !nodes.valid()) return;
+        OrbitalNavigationSimulation.NodePass an = nodes.ascending();
+        OrbitalNavigationSimulation.NodePass dn = nodes.descending();
+        drawNodeMarker(graphics, map, center, an, "AN", 0xFFFFBD66,
+                data.maneuverNode() == 0);
+        drawNodeMarker(graphics, map, center, dn, "DN", 0xFF8DCBFF,
+                data.maneuverNode() == 1);
+    }
+
+    private void drawNodeMarker(GuiGraphics graphics, MapViewport map, CelestialSystem.Position center,
+                                OrbitalNavigationSimulation.NodePass node, String label, int color,
+                                boolean selected) {
+        if (node == null || !node.valid()) return;
+        CelestialSystem.Position local = OrbitalNavigationSimulation.orbitPositionAtTrueAnomaly(
+                data.orbitElements(), node.trueAnomalyDegrees());
+        if (!local.isFinite()) return;
+        float[] p = project(center.add(local), map);
+        if (p[0] < map.left() - 12 || p[0] > map.right() + 12
+                || p[1] < map.top() - 12 || p[1] > map.bottom() + 12) return;
+        drawDiamond(graphics, p[0], p[1], selected ? 7 : 5, color);
+        graphics.drawString(font, label + " " + formatTicks(node.timeToNodeTicks()),
+                (int) p[0] + 7, (int) p[1] + 4, color, true);
     }
 
     private void drawSidePanel(GuiGraphics graphics, int x, int y, int panelWidth, int panelHeight) {
         if (data == null) {
             graphics.drawString(font, "НЕТ ДАННЫХ КОМПЬЮТЕРА", x, y, 0xFFFFB45C, false);
-            graphics.drawString(font, "Проверь связь с пилотским", x, y + 16, 0xFFB5C7D0, false);
-            graphics.drawString(font, "компьютером ракеты.", x, y + 29, 0xFFB5C7D0, false);
+            graphics.drawString(font, "Проверь пилотский модуль", x, y + 16, 0xFFB5C7D0, false);
             return;
         }
         String current = CelestialSystem.findBody(data.currentBodyId())
@@ -231,128 +447,92 @@ public final class CockpitMapScreen extends Screen {
         String target = CelestialSystem.findBody(data.targetBodyId())
                 .map(CelestialSystem.Body::nameRu).orElse(data.targetBodyId());
         int lineY = y;
-        lineY = panelLine(graphics, x, lineY, "ТЕКУЩЕЕ ТЕЛО: " + current, 0xFFB7D2DC);
+        lineY = panelLine(graphics, x, lineY, "КОРАБЛЬ: " + current, 0xFFB7D2DC);
         lineY = panelLine(graphics, x, lineY, "ЦЕЛЬ: " + target, 0xFFFFC36B);
-        lineY = panelLine(graphics, x, lineY, "ПЛОСКОСТЬ AN/DN: " + target, 0xFFB79BFF);
         lineY = panelLine(graphics, x, lineY, "ФАЗА: " + OrbitalFlightSimulation.phaseLabel(data.phase()), 0xFF8CE9D4);
         lineY = panelLine(graphics, x, lineY,
-                data.shipPosition() == null ? "КОРАБЛЬ: НЕТ ТЕЛЕМЕТРИИ" : "КОРАБЛЬ: ОТСЛЕЖИВАЕТСЯ",
+                data.shipPosition() == null ? "ТЕЛЕМЕТРИЯ: НЕТ" : "ТЕЛЕМЕТРИЯ: ONLINE",
                 data.shipPosition() == null ? 0xFFFFB45C : 0xFF8CE9D4);
 
         OrbitalNavigationSimulation.TransferPlan transfer =
                 OrbitalNavigationSimulation.planTransfer(data.currentBodyId(), data.targetBodyId(), data.gameTime());
         if (transfer.valid() && !data.currentBodyId().equals(data.targetBodyId())) {
             lineY = panelLine(graphics, x, lineY,
-                    "ОКНО: " + (transfer.windowOpen() ? "ОТКРЫТО" : "ЧЕРЕЗ " + formatTicks(transfer.waitTicks())),
+                    "ОКНО: " + (transfer.windowOpen() ? "ОТКРЫТО" : formatTicks(transfer.waitTicks())),
                     transfer.windowOpen() ? 0xFF8CE9D4 : 0xFFFFC36B);
             lineY = panelLine(graphics, x, lineY,
-                    String.format(Locale.ROOT, "ТРАНСФЕР ΔV %.1f", transfer.totalDeltaV()), 0xFFB7D2DC);
+                    String.format(Locale.ROOT, "ПЕРЕЛЁТ Δv %.1f", transfer.totalDeltaV()), 0xFFB7D2DC);
         }
 
         OrbitalMechanicsSimulation.OrbitElements orbit = data.orbitElements();
-        if (orbit != null && orbit.isFinite() && orbit.bound()) {
-            lineY = panelLine(graphics, x, lineY, String.format(Locale.ROOT, "ПЕРИЦЕНТР %.1f", orbit.periapsis()), 0xFFB7D2DC);
-            lineY = panelLine(graphics, x, lineY, String.format(Locale.ROOT, "АПОЦЕНТР %.1f", orbit.apoapsis()), 0xFFB7D2DC);
-            lineY = panelLine(graphics, x, lineY, String.format(Locale.ROOT, "НАКЛОН %.1f°", orbit.inclinationDegrees()), 0xFFB7D2DC);
+        if (orbit != null && orbit.isFinite()) {
+            lineY = panelLine(graphics, x, lineY,
+                    String.format(Locale.ROOT, "ПЕРИЦЕНТР %.1f", orbit.periapsis()), 0xFFB7D2DC);
+            lineY = panelLine(graphics, x, lineY,
+                    String.format(Locale.ROOT, "АПОЦЕНТР %.1f", orbit.apoapsis()), 0xFFB7D2DC);
+            lineY = panelLine(graphics, x, lineY,
+                    String.format(Locale.ROOT, "ЭКСЦЕНТРИСИТЕТ %.3f", orbit.eccentricity()), 0xFFB7D2DC);
+            lineY = panelLine(graphics, x, lineY,
+                    String.format(Locale.ROOT, "НАКЛОН %.1f°", orbit.inclinationDegrees()), 0xFFB7D2DC);
         } else {
             lineY = panelLine(graphics, x, lineY, "ОРБИТА: НЕТ РЕШЕНИЯ", 0xFFFFB45C);
         }
 
-        lineY += 7;
-        lineY = panelLine(graphics, x, lineY, "РЕДАКТОР МАНЁВРОВ", 0xFFFFC36B);
-        String nodeName = data.maneuverNode() == 0 ? "ВОСХОДЯЩИЙ AN" : "НИСХОДЯЩИЙ DN";
-        lineY = panelLine(graphics, x, lineY, "УЗЕЛ: " + nodeName, 0xFFB7D2DC);
-        lineY = panelLine(graphics, x, lineY, String.format(Locale.ROOT, "PROGRADE %+.1f", data.maneuverProgradeDeltaV()), 0xFF8CE9D4);
-        lineY = panelLine(graphics, x, lineY, String.format(Locale.ROOT, "NORMAL %+.1f", data.maneuverNormalDeltaV()), 0xFF8CE9D4);
-        lineY = panelLine(graphics, x, lineY, String.format(Locale.ROOT, "RADIAL %+.1f", data.maneuverRadialDeltaV()), 0xFF8CE9D4);
-        double plannedDeltaV = Math.sqrt(data.maneuverProgradeDeltaV() * data.maneuverProgradeDeltaV()
-                + data.maneuverNormalDeltaV() * data.maneuverNormalDeltaV()
-                + data.maneuverRadialDeltaV() * data.maneuverRadialDeltaV());
+        lineY += 5;
         lineY = panelLine(graphics, x, lineY,
-                String.format(Locale.ROOT, "ИМПУЛЬС ΔV %.2f", plannedDeltaV), 0xFF8CE9D4);
-        OrbitalNavigationSimulation.ManeuverNodes nodes = data.maneuverNodes();
-        if (nodes != null && nodes.valid()) {
-            OrbitalNavigationSimulation.NodePass node = data.maneuverNode() == 0
-                    ? nodes.ascending() : nodes.descending();
-            lineY = panelLine(graphics, x, lineY, "УЗЕЛ ЧЕРЕЗ " + formatTicks(node.timeToNodeTicks()), 0xFFB7D2DC);
+                "УЗЛЫ МАНЁВРОВ " + data.maneuverPlans().size() + "/8", 0xFFFFC36B);
+        if (data.maneuverPlans().isEmpty()) {
+            lineY = panelLine(graphics, x, lineY, "Нажми + УЗЕЛ", 0xFF9BB2BC);
         } else {
-            lineY = panelLine(graphics, x, lineY, "УЗЛЫ: НУЖНА ЗАМКНУТАЯ ОРБИТА", 0xFFFFB45C);
+            for (AvionicsModuleBlockEntity.ManeuverNodeSnapshot plan : data.maneuverPlans()) {
+                if (lineY > y + panelHeight - 46) break;
+                String status = plan.id() == data.activeManeuverId() ? "АКТИВЕН"
+                        : plan.queued() ? "ОЧЕРЕДЬ" : "ЧЕРНОВИК";
+                String node = plan.node() == 0 ? "AN" : "DN";
+                double magnitude = Math.sqrt(plan.progradeDeltaV() * plan.progradeDeltaV()
+                        + plan.normalDeltaV() * plan.normalDeltaV()
+                        + plan.radialDeltaV() * plan.radialDeltaV());
+                int color = plan.id() == data.selectedManeuverId() ? 0xFFFFC36B
+                        : plan.queued() ? 0xFF8CE9D4 : 0xFFB7D2DC;
+                lineY = panelLine(graphics, x, lineY,
+                        String.format(Locale.ROOT, "%s %s  Δv %.1f", node, status, magnitude), color);
+            }
         }
-        lineY = panelLine(graphics, x, lineY, data.maneuverPlanned()
-                ? "СТАТУС: УЗЕЛ ЗАПЛАНИРОВАН" : "СТАТУС: ЧЕРНОВИК", data.maneuverPlanned()
-                ? 0xFF8CE9D4 : 0xFFB7D2DC);
-        if (data.maneuverPlanned()) {
+        AvionicsModuleBlockEntity.ManeuverNodeSnapshot selected = data.maneuverPlans().stream()
+                .filter(plan -> plan.id() == data.selectedManeuverId()).findFirst().orElse(null);
+        if (selected != null && lineY < y + panelHeight - 34) {
+            lineY += 4;
+            lineY = panelLine(graphics, x, lineY, "ВЫБРАННЫЙ УЗЕЛ #" + selected.id(), 0xFFFFC36B);
             lineY = panelLine(graphics, x, lineY,
-                    "УЗЕЛ ЧЕРЕЗ " + formatTicks(Math.max(0L, data.maneuverBurnTick() - data.gameTime())),
-                    0xFFFFC36B);
+                    String.format(Locale.ROOT, "PROGRADE %+.1f", selected.progradeDeltaV()), 0xFF8CE9D4);
+            lineY = panelLine(graphics, x, lineY,
+                    String.format(Locale.ROOT, "NORMAL %+.1f", selected.normalDeltaV()), 0xFFB79BFF);
+            lineY = panelLine(graphics, x, lineY,
+                    String.format(Locale.ROOT, "RADIAL %+.1f", selected.radialDeltaV()), 0xFF8BC8FF);
+            if (selected.queued()) lineY = panelLine(graphics, x, lineY, "УЗЕЛ В ОЧЕРЕДИ", 0xFF8CE9D4);
         }
         if (data.maneuverBurnActive()) {
             lineY = panelLine(graphics, x, lineY,
                     String.format(Locale.ROOT, "СОВМЕЩЕНИЕ %.0f%%", data.maneuverBurnAlignment() * 100.0D),
                     data.maneuverBurnAlignment() >= 0.75D ? 0xFF8CE9D4 : 0xFFFFB45C);
             lineY = panelLine(graphics, x, lineY, "ИМПУЛЬС: ВЫПОЛНЯЕТСЯ", 0xFFFFC36B);
-        }
-        if (lineY < y + panelHeight - 34) {
-            drawOrbitInset(graphics, x, lineY + 7, Math.max(80, panelWidth - 10), y + panelHeight - lineY - 16);
-        }
-    }
-
-    private void drawOrbitInset(GuiGraphics graphics, int x, int y, int w, int h) {
-        OrbitalMechanicsSimulation.OrbitElements orbit = data.orbitElements();
-        if (orbit == null || !orbit.bound() || !orbit.isFinite()) return;
-        int cx = x + w / 2;
-        int cy = y + Math.max(24, h / 2);
-        int rx = Math.max(12, Math.min(w / 2 - 12, 75));
-        int ry = Math.max(9, Math.min(h / 2 - 16, 36));
-        graphics.drawString(font, "ЛОКАЛЬНАЯ ОРБИТА", x + 2, y, 0xFF9EC7D3, false);
-        drawEllipse(graphics, cx, cy, rx, ry, 0xFF6D9FB5);
-        float craftX = cx + (float) Math.cos(Math.toRadians(orbit.trueAnomalyDegrees())) * rx;
-        float craftY = cy - (float) Math.sin(Math.toRadians(orbit.trueAnomalyDegrees())) * ry;
-        drawCircle(graphics, craftX, craftY, 4, 0xFF62E6E0, 16, 2);
-        OrbitalNavigationSimulation.ManeuverNodes nodes = data.maneuverNodes();
-        if (nodes != null && nodes.valid()) {
-            float anX = cx + (float) Math.cos(Math.toRadians(nodes.ascending().trueAnomalyDegrees())) * rx;
-            float anY = cy - (float) Math.sin(Math.toRadians(nodes.ascending().trueAnomalyDegrees())) * ry;
-            float dnX = cx + (float) Math.cos(Math.toRadians(nodes.descending().trueAnomalyDegrees())) * rx;
-            float dnY = cy - (float) Math.sin(Math.toRadians(nodes.descending().trueAnomalyDegrees())) * ry;
-            drawCircle(graphics, anX, anY, data.maneuverNode() == 0 ? 5 : 3,
-                    0xFFFFB45C, 16, data.maneuverNode() == 0 ? 2 : 1);
-            drawCircle(graphics, dnX, dnY, data.maneuverNode() == 1 ? 5 : 3,
-                    0xFF8BC8FF, 16, data.maneuverNode() == 1 ? 2 : 1);
-        }
-        double plannedMagnitude = Math.sqrt(data.maneuverProgradeDeltaV() * data.maneuverProgradeDeltaV()
-                + data.maneuverRadialDeltaV() * data.maneuverRadialDeltaV());
-        double radialX = (craftX - cx) / Math.max(1.0D, rx);
-        double radialY = (craftY - cy) / Math.max(1.0D, ry);
-        double progradeX = -radialY;
-        double progradeY = radialX;
-        double vectorX = progradeX * data.maneuverProgradeDeltaV()
-                + radialX * data.maneuverRadialDeltaV();
-        double vectorY = progradeY * data.maneuverProgradeDeltaV()
-                + radialY * data.maneuverRadialDeltaV();
-        if (plannedMagnitude >= 0.01D) {
-            float endX = craftX + (float) (vectorX * 0.18D);
-            float endY = craftY - (float) (vectorY * 0.18D);
-            drawLine(graphics, craftX, craftY, endX, endY, 0xFFFFC36B, 2);
-            drawCircle(graphics, endX, endY, 2.5F, 0xFFFFC36B, 12, 2);
-        }
-        if (Math.abs(data.maneuverNormalDeltaV()) > 0.01D) {
-            graphics.drawString(font, String.format(Locale.ROOT, "N %+.1f", data.maneuverNormalDeltaV()),
-                    x + 4, y + h - 12, 0xFFB79BFF, false);
+        } else if (data.maneuverPlanned()) {
+            lineY = panelLine(graphics, x, lineY,
+                    "ЗАПУСК ЧЕРЕЗ " + formatTicks(Math.max(0L, data.maneuverBurnTick() - data.gameTime())),
+                    0xFFFFC36B);
         }
     }
 
     private int panelLine(GuiGraphics graphics, int x, int y, String value, int color) {
         graphics.drawString(font, value, x, y, color, false);
-        return y + 13;
+        return y + 12;
     }
 
-    private static float[] project(CelestialSystem.Position p, CelestialSystem.Position focus,
-                                   double radius, float cx, float cy, int w, int h) {
-        return new float[]{
-                cx + (float) ((p.x() - focus.x()) / radius) * (w * 0.48F),
-                cy - (float) ((p.z() - focus.z()) / radius) * (h * 0.48F)
-        };
+    private void drawDiamond(GuiGraphics graphics, float x, float y, int radius, int color) {
+        drawLine(graphics, x, y - radius, x + radius, y, color, 2);
+        drawLine(graphics, x + radius, y, x, y + radius, color, 2);
+        drawLine(graphics, x, y + radius, x - radius, y, color, 2);
+        drawLine(graphics, x - radius, y, x, y - radius, color, 2);
     }
 
     private static int bodyColor(String type) {
@@ -366,38 +546,29 @@ public final class CockpitMapScreen extends Screen {
         };
     }
 
-    private static void drawEllipse(GuiGraphics graphics, float cx, float cy, float rx, float ry, int color) {
-        float[] previous = null;
-        for (int i = 0; i <= 96; i++) {
-            double angle = Math.PI * 2.0D * i / 96.0D;
-            float[] point = {cx + (float) Math.cos(angle) * rx, cy + (float) Math.sin(angle) * ry};
-            if (previous != null) drawLine(graphics, previous[0], previous[1], point[0], point[1], color, 1);
-            previous = point;
-        }
-    }
-
     private static void drawCircle(GuiGraphics graphics, float cx, float cy, float r,
                                    int color, int segments, int thickness) {
         float[] previous = null;
         for (int i = 0; i <= segments; i++) {
             double angle = Math.PI * 2.0D * i / segments;
             float[] point = {cx + (float) Math.cos(angle) * r, cy + (float) Math.sin(angle) * r};
-            if (previous != null) drawLine(graphics, previous[0], previous[1], point[0], point[1], color, thickness);
+            if (previous != null) drawLine(graphics, previous[0], previous[1],
+                    point[0], point[1], color, thickness);
             previous = point;
         }
     }
 
     private static void drawClippedLine(GuiGraphics graphics, float[] a, float[] b,
-                                        int l, int t, int r, int bottom, int color, int thickness) {
-        if (a[0] < l - 300 || a[0] > r + 300 || a[1] < t - 300 || a[1] > bottom + 300
-                || b[0] < l - 300 || b[0] > r + 300 || b[1] < t - 300 || b[1] > bottom + 300) return;
+                                        int left, int top, int right, int bottom,
+                                        int color, int thickness) {
+        if (a[0] < left - 400 || a[0] > right + 400 || a[1] < top - 400 || a[1] > bottom + 400
+                || b[0] < left - 400 || b[0] > right + 400 || b[1] < top - 400 || b[1] > bottom + 400) return;
         drawLine(graphics, a[0], a[1], b[0], b[1], color, thickness);
     }
 
     private static void drawLine(GuiGraphics graphics, float x0, float y0, float x1, float y1,
                                  int color, int thickness) {
-        double dx = x1 - x0;
-        double dy = y1 - y0;
+        double dx = x1 - x0, dy = y1 - y0;
         double length = Math.hypot(dx, dy);
         if (!Double.isFinite(length) || length < 0.5D) return;
         graphics.pose().pushPose();
@@ -420,89 +591,85 @@ public final class CockpitMapScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (button != 0 || data == null || minecraft.level == null) return false;
-
-        int frameLeft = Math.max(18, width / 8);
-        int frameTop = Math.max(18, height / 8);
-        int frameRight = width - frameLeft;
-        int frameBottom = height - frameTop;
-        int mapLeft = frameLeft + 8;
-        int mapTop = frameTop + 34;
-        int sideLeft = frameRight - 238;
-        int mapRight = sideLeft - 10;
-        int mapBottom = frameBottom - 65;
-        int left = mapLeft + 4;
-        int top = mapTop + 22;
-        int mapWidth = mapRight - mapLeft - 8;
-        int mapHeight = mapBottom - mapTop - 26;
-        if (mouseX < left || mouseX > left + mapWidth || mouseY < top || mouseY > top + mapHeight) {
-            return false;
-        }
-
-        int zoom = CelestialSystem.clampSolarMapZoom(data.zoomLevel());
-        CelestialSystem.Body selected = CelestialSystem.findBody(data.selectedBodyId())
-                .orElse(CelestialSystem.findBody("terra").orElseThrow());
-        CelestialSystem.Position focus = zoom == 0
-                ? CelestialSystem.positionAt("sol", data.gameTime())
-                : CelestialSystem.positionAt(selected.id(), data.gameTime());
-        double viewRadius = 23_000.0D / (1 << zoom);
-        float cx = left + mapWidth * 0.5F;
-        float cy = top + mapHeight * 0.5F;
-        CelestialSystem.Body nearest = null;
-        double bestDistance = 14.0D * 14.0D;
-        for (CelestialSystem.Body body : CelestialSystem.BODIES) {
-            boolean visible;
-            if (zoom == 0) visible = body.isStar() || "sol".equals(body.parentId());
-            else {
-                visible = body.id().equals(selected.id()) || body.isStar()
-                        || selected.id().equals(body.parentId())
-                        || body.parentId() != null && body.parentId().equals(selected.parentId());
-            }
-            if (!visible || body.isStar()) continue;
-            CelestialSystem.Position position = CelestialSystem.positionAt(body.id(), data.gameTime());
-            float[] point = project(position, focus, viewRadius, cx, cy, mapWidth, mapHeight);
-            double dx = point[0] - mouseX;
-            double dy = point[1] - mouseY;
-            double distance = dx * dx + dy * dy;
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                nearest = body;
-            }
-        }
-        if (nearest != null) {
-            CockpitMapPayload.sendAction(13, CelestialSystem.BODIES.indexOf(nearest));
+        MapViewport map = viewport();
+        if (!map.contains(mouseX, mouseY)) return false;
+        if (button == 1) {
+            beginDrag(mouseX, mouseY);
             return true;
         }
-        return false;
+        if (button != 0) return false;
+        if (data != null) {
+            CelestialSystem.Body nearest = null;
+            double bestDistance = 15.0D * 15.0D;
+            for (CelestialSystem.Body body : CelestialSystem.BODIES) {
+                CelestialSystem.Position position = CelestialSystem.positionAt(body.id(), data.gameTime());
+                float[] point = project(position, map);
+                double dx = point[0] - mouseX, dy = point[1] - mouseY;
+                double distance = dx * dx + dy * dy;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    nearest = body;
+                }
+            }
+            if (nearest != null) {
+                CockpitMapPayload.sendAction(13, CelestialSystem.BODIES.indexOf(nearest));
+                return true;
+            }
+        }
+        beginDrag(mouseX, mouseY);
+        return true;
+    }
+
+    private void beginDrag(double mouseX, double mouseY) {
+        dragging = true;
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button,
+                                double dragX, double dragY) {
+        if (!dragging || (button != 0 && button != 1)) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        MapViewport map = viewport();
+        double worldPerPixel = worldPerPixel(map);
+        viewCenterX -= (mouseX - lastMouseX) * worldPerPixel;
+        viewCenterZ += (mouseY - lastMouseY) * worldPerPixel;
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0 || button == 1) dragging = false;
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (data == null || scrollY == 0.0D) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-        int frameLeft = Math.max(18, width / 8);
-        int frameTop = Math.max(18, height / 8);
-        int frameRight = width - frameLeft;
-        int frameBottom = height - frameTop;
-        int mapLeft = frameLeft + 8;
-        int mapTop = frameTop + 34;
-        int sideLeft = frameRight - 238;
-        int mapRight = sideLeft - 10;
-        int mapBottom = frameBottom - 65;
-        int left = mapLeft + 4, top = mapTop + 22;
-        int mapWidth = mapRight - mapLeft - 8, mapHeight = mapBottom - mapTop - 26;
-        if (mouseX < left || mouseX > left + mapWidth || mouseY < top || mouseY > top + mapHeight) {
+        if (scrollY == 0.0D || !viewport().contains(mouseX, mouseY)) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
-        CockpitMapPayload.sendAction(scrollY > 0.0D ? 3 : 2, scrollY > 0.0D ? 1 : -1);
+        zoomAt(mouseX, mouseY, scrollY);
         return true;
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_M) {
+        if (keyCode == GLFW.GLFW_KEY_M || keyCode == GLFW.GLFW_KEY_ESCAPE) {
             onClose();
             return true;
         }
+        if (keyCode == GLFW.GLFW_KEY_HOME) { fitSolarSystem(); return true; }
+        if (keyCode == GLFW.GLFW_KEY_F) { focusShip(); return true; }
+        if (keyCode == GLFW.GLFW_KEY_N) { CockpitMapPayload.sendAction(14, 1); return true; }
+        if (keyCode == GLFW.GLFW_KEY_Q) { CockpitMapPayload.sendAction(18, 1); return true; }
+        if (keyCode == GLFW.GLFW_KEY_DELETE || keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+            CockpitMapPayload.sendAction(17, 1);
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_LEFT) { CockpitMapPayload.sendAction(15, -1); return true; }
+        if (keyCode == GLFW.GLFW_KEY_RIGHT) { CockpitMapPayload.sendAction(16, 1); return true; }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 

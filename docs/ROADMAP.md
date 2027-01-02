@@ -388,3 +388,15 @@
 - The server-side maneuver scheduler uses the exact same selected reference plane as the cockpit display, so predicted node times, displayed Δv and burn scheduling stay consistent.
 - Added regression coverage for node geometry and plane-change estimates against a strongly inclined planetary plane.
 - The node solver still uses ideal instantaneous impulses; engine thrust duration and guidance remain controlled by the existing rigid-body burn pipeline.
+
+
+## Dev.179 — KSP-inspired interactive map and maneuver planner
+
+- Replaced the coarse five-step map zoom with a continuous map camera. Scroll-wheel zoom is anchored under the cursor; left- or right-drag pans the map freely, and camera focus can be reset to the whole system or the current vessel.
+- Expanded the navigational canvas with planetary and lunar ephemerides, orbit tracks, vessel position, target transfer preview, ascending/descending node markers, and an orbital camera grid.
+- Added measured-orbit and post-impulse orbit traces. The preview builds a state vector from the current osculating elements, applies the draft prograde/normal/radial impulse, and uses the shared orbital mechanics solver to render the resulting bound ellipse or open hyperbolic path.
+- Added a persistent list of up to eight maneuver nodes per rocket. Each node stores AN/DN selection and its three Δv components; nodes can be created, selected, edited, removed, queued and executed sequentially.
+- Maneuver nodes are saved in the flight-computer block entity and synchronized to clients. Each queued node is re-evaluated against the latest measured orbit when promoted; physical engine alignment and measured thrust remain required for execution.
+- Added tests for prograde orbit raising, normal/radial impulses, and open hyperbolic escape previews.
+- The map's layout and visual language are original to Create: Orbital; it adopts the free-camera, zoom, orbit plotting and maneuver-planning workflow familiar from orbital sandbox simulators rather than reproducing their protected artwork or exact interface assets.
+- Live visual/gameplay checks with the user's full mod profile are still required.

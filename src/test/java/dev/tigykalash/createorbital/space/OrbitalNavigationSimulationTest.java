@@ -209,4 +209,74 @@ class OrbitalNavigationSimulationTest {
                 erisPlane.ascending().planeChangeDeltaV(), 1.0E-4D);
     }
 
+
+    @Test
+    void maneuverPreviewShowsTheOrbitAfterAProgradeImpulse() {
+        double mu = 10_000.0D;
+        double radius = 200.0D;
+        double speed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
+        double period = 2.0D * Math.PI * radius / speed;
+        var circular = new OrbitalMechanicsSimulation.OrbitElements(true, radius, 0.0D,
+                radius, radius, period, -mu / (2.0D * radius), 0.0D,
+                0.0D, 0.0D, 0.0D, 35.0D);
+
+        var preview = OrbitalNavigationSimulation.previewOrbitAfterImpulse(
+                circular, mu, 0.75D, 0.0D, 0.0D, 96);
+
+        assertTrue(preview.isFinite());
+        assertEquals(97, preview.currentOrbit().size());
+        assertEquals(97, preview.predictedOrbit().size());
+        assertTrue(preview.predictedElements().bound());
+        assertTrue(preview.predictedElements().eccentricity() > 0.0D);
+        assertTrue(preview.predictedElements().apoapsis() > circular.apoapsis());
+        assertEquals(radius, preview.predictedElements().periapsis(), 1.0E-5D);
+    }
+
+    @Test
+    void maneuverPreviewSupportsRadialAndNormalImpulses() {
+        double mu = 10_000.0D;
+        double radius = 200.0D;
+        double speed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
+        double period = 2.0D * Math.PI * radius / speed;
+        var circular = new OrbitalMechanicsSimulation.OrbitElements(true, radius, 0.0D,
+                radius, radius, period, -mu / (2.0D * radius), 0.0D,
+                0.0D, 0.0D, 0.0D, 35.0D);
+
+        var normal = OrbitalNavigationSimulation.previewOrbitAfterImpulse(
+                circular, mu, 0.0D, 0.7D, 0.0D, 64);
+        var radial = OrbitalNavigationSimulation.previewOrbitAfterImpulse(
+                circular, mu, 0.0D, 0.0D, 0.7D, 64);
+
+        assertTrue(normal.isFinite());
+        assertTrue(radial.isFinite());
+        assertTrue(normal.predictedElements().inclinationDegrees() > 0.0D);
+        assertTrue(radial.predictedElements().eccentricity() > 0.0D);
+    }
+
+    @Test
+    void maneuverPreviewCanDrawAnOpenHyperbolicEscapePath() {
+        double mu = 10_000.0D;
+        double radius = 200.0D;
+        double speed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
+        double period = 2.0D * Math.PI * radius / speed;
+        var circular = new OrbitalMechanicsSimulation.OrbitElements(true, radius, 0.0D,
+                radius, radius, period, -mu / (2.0D * radius), 0.0D,
+                0.0D, 0.0D, 0.0D, 0.0D);
+
+        var preview = OrbitalNavigationSimulation.previewOrbitAfterImpulse(
+                circular, mu, 4.0D, 0.0D, 0.0D, 64);
+
+        assertTrue(preview.isFinite());
+        assertFalse(preview.predictedElements().bound());
+        assertTrue(preview.predictedElements().eccentricity() > 1.0D);
+    }
+
+    @Test
+    void maneuverPreviewRejectsInvalidOrbitOrImpulseInputs() {
+        var invalid = OrbitalNavigationSimulation.previewOrbitAfterImpulse(
+                null, 10_000.0D, 1.0D, 0.0D, 0.0D, 64);
+        assertFalse(invalid.valid());
+        assertTrue(OrbitalNavigationSimulation.previewOrbitAfterImpulse(
+                null, 10_000.0D, Double.NaN, 0.0D, 0.0D, 64).predictedOrbit().isEmpty());
+    }
 }

@@ -50,6 +50,30 @@ public final class OrbitalNavigationSimulation {
         }
     }
 
+    /** Local orbital traces before and after the currently edited impulsive maneuver. */
+    public record OrbitPreview(
+            boolean valid,
+            OrbitalMechanicsSimulation.OrbitElements currentElements,
+            OrbitalMechanicsSimulation.OrbitElements predictedElements,
+            List<CelestialSystem.Position> currentOrbit,
+            List<CelestialSystem.Position> predictedOrbit,
+            String message
+    ) {
+        public OrbitPreview {
+            currentOrbit = currentOrbit == null ? List.of() : List.copyOf(currentOrbit);
+            predictedOrbit = predictedOrbit == null ? List.of() : List.copyOf(predictedOrbit);
+            message = message == null ? "" : message;
+        }
+        public boolean isFinite() {
+            return valid && isRenderableOrbit(currentElements)
+                    && isRenderableOrbit(predictedElements)
+                    && currentOrbit.size() >= 16
+                    && currentOrbit.stream().allMatch(CelestialSystem.Position::isFinite)
+                    && predictedOrbit.size() >= 16
+                    && predictedOrbit.stream().allMatch(CelestialSystem.Position::isFinite);
+        }
+    }
+
     private OrbitalNavigationSimulation() {
     }
 
@@ -132,6 +156,165 @@ public final class OrbitalNavigationSimulation {
                 flightTicksRounded, Math.toDegrees(currentPhase), Math.toDegrees(requiredPhase),
                 maneuver.departureDeltaV(), maneuver.arrivalDeltaV(), maneuver.totalDeltaV(),
                 synodic, windowOpen ? "Окно перелёта открыто." : "Ожидание следующего окна Хомана.");
+    }
+
+    /**
+     * Builds a two-dimensional map-ready trace of the measured orbit and the
+     * orbit predicted after the currently edited instantaneous Δv vector.
+     *
+     * The vectors are built in the same radial/prograde/normal basis used by
+     * the server-side burn guidance, then passed through the shared orbital
+     * element solver. Returned points are relative to the parent body's centre.
+     */
+    public static OrbitPreview previewOrbitAfterImpulse(
+            OrbitalMechanicsSimulation.OrbitElements orbit,
+            double gravitationalParameter,
+            double progradeDeltaV,
+            double normalDeltaV,
+            double radialDeltaV,
+            int requestedSegments) {
+        if (!isRenderableOrbit(orbit) || !Double.isFinite(gravitationalParameter)
+                || gravitationalParameter <= 0.0D || !Double.isFinite(progradeDeltaV)
+                || !Double.isFinite(normalDeltaV) || !Double.isFinite(radialDeltaV)) {
+            return invalidOrbitPreview("Нет корректной телеметрии орбиты.");
+        }
+        int segments = Math.max(32, Math.min(256, requestedSegments));
+        List<CelestialSystem.Position> currentTrace = sampleOrbit(orbit, segments);
+        if (currentTrace.size() < 16) return invalidOrbitPreview("Не удалось построить текущую орбиту.");
+
+        double inclination = Math.toRadians(orbit.inclinationDegrees());
+        double node = Math.toRadians(orbit.ascendingNodeLongitudeDegrees());
+        double argument = Math.toRadians(orbit.argumentOfPeriapsisDegrees());
+        double anomaly = Math.toRadians(orbit.trueAnomalyDegrees());
+        double semiLatusRectum = orbit.semiMajorAxis()
+                * (1.0D - orbit.eccentricity() * orbit.eccentricity());
+        double denominator = 1.0D + orbit.eccentricity() * Math.cos(anomaly);
+        if (!Double.isFinite(semiLatusRectum) || semiLatusRectum <= 1.0E-9D
+                || !Double.isFinite(denominator) || denominator <= 1.0E-9D) {
+            return invalidOrbitPreview("Орбитальные элементы не задают конечное положение.");
+        }
+
+        double cosNode = Math.cos(node), sinNode = Math.sin(node);
+        double cosI = Math.cos(inclination), sinI = Math.sin(inclination);
+        double cosArgument = Math.cos(argument), sinArgument = Math.sin(argument);
+        double px = cosNode * cosArgument - sinNode * cosI * sinArgument;
+        double py = sinI * sinArgument;
+        double pz = sinNode * cosArgument + cosNode * cosI * sinArgument;
+        double qx = -cosNode * sinArgument - sinNode * cosI * cosArgument;
+        double qy = sinI * cosArgument;
+        double qz = -sinNode * sinArgument + cosNode * cosI * cosArgument;
+
+        double cosNu = Math.cos(anomaly), sinNu = Math.sin(anomaly);
+        double radius = semiLatusRectum / denominator;
+        OrbitalMechanicsSimulation.Vector3 radial = new OrbitalMechanicsSimulation.Vector3(
+                px * cosNu + qx * sinNu,
+                py * cosNu + qy * sinNu,
+                pz * cosNu + qz * sinNu).normalized();
+        OrbitalMechanicsSimulation.Vector3 tangent = new OrbitalMechanicsSimulation.Vector3(
+                -px * sinNu + qx * cosNu,
+                -py * sinNu + qy * cosNu,
+                -pz * sinNu + qz * cosNu).normalized();
+        OrbitalMechanicsSimulation.Vector3 normal = radial.cross(tangent).normalized();
+        double speedScale = Math.sqrt(gravitationalParameter / semiLatusRectum);
+        OrbitalMechanicsSimulation.Vector3 position = radial.multiply(radius);
+        OrbitalMechanicsSimulation.Vector3 velocity = radial.multiply(speedScale
+                        * orbit.eccentricity() * sinNu)
+                .add(tangent.multiply(speedScale * (1.0D + orbit.eccentricity() * cosNu)));
+        OrbitalMechanicsSimulation.Vector3 postVelocity = velocity
+                .add(tangent.multiply(progradeDeltaV))
+                .add(normal.multiply(normalDeltaV))
+                .add(radial.multiply(radialDeltaV));
+        OrbitalMechanicsSimulation.OrbitElements predicted =
+                OrbitalMechanicsSimulation.calculateOrbit(position, postVelocity, gravitationalParameter);
+        if (!predicted.isFinite()) return invalidOrbitPreview("Импульс не дал конечной прогнозной орбиты.");
+        List<CelestialSystem.Position> predictedTrace = sampleOrbit(predicted, segments);
+        if (predictedTrace.size() < 16) {
+            return invalidOrbitPreview("Прогнозная орбита не может быть отображена.");
+        }
+        return new OrbitPreview(true, orbit, predicted, currentTrace, predictedTrace,
+                predicted.bound() ? "Пунктир — текущая орбита, янтарная линия — после импульса."
+                        : "Прогнозная траектория открытая: корабль покинет замкнутую орбиту.");
+    }
+
+    /** Returns a point on an orbit relative to its central body. */
+    public static CelestialSystem.Position orbitPositionAtTrueAnomaly(
+            OrbitalMechanicsSimulation.OrbitElements orbit, double trueAnomalyDegrees) {
+        if (!isRenderableOrbit(orbit) || !Double.isFinite(trueAnomalyDegrees)) {
+            return new CelestialSystem.Position(Double.NaN, Double.NaN, Double.NaN);
+        }
+        double e = orbit.eccentricity();
+        double p = orbit.semiMajorAxis() * (1.0D - e * e);
+        double nu = Math.toRadians(trueAnomalyDegrees);
+        double denominator = 1.0D + e * Math.cos(nu);
+        if (p <= 1.0E-9D || denominator <= 1.0E-9D) {
+            return new CelestialSystem.Position(Double.NaN, Double.NaN, Double.NaN);
+        }
+        double i = Math.toRadians(orbit.inclinationDegrees());
+        double omega = Math.toRadians(orbit.ascendingNodeLongitudeDegrees());
+        double argument = Math.toRadians(orbit.argumentOfPeriapsisDegrees());
+        double co = Math.cos(omega), so = Math.sin(omega);
+        double ci = Math.cos(i), si = Math.sin(i);
+        double ca = Math.cos(argument), sa = Math.sin(argument);
+        double px = co * ca - so * ci * sa;
+        double py = si * sa;
+        double pz = so * ca + co * ci * sa;
+        double qx = -co * sa - so * ci * ca;
+        double qy = si * ca;
+        double qz = -so * sa + co * ci * ca;
+        double radius = p / denominator;
+        double c = Math.cos(nu), sn = Math.sin(nu);
+        return new CelestialSystem.Position(
+                radius * (px * c + qx * sn),
+                radius * (py * c + qy * sn),
+                radius * (pz * c + qz * sn));
+    }
+
+    private static List<CelestialSystem.Position> sampleOrbit(
+            OrbitalMechanicsSimulation.OrbitElements orbit, int segments) {
+        if (!isRenderableOrbit(orbit) || orbit.eccentricity() < 0.0D) return List.of();
+        double e = orbit.eccentricity();
+        double start, end;
+        if (orbit.bound() && e < 1.0D) {
+            start = 0.0D;
+            end = Math.PI * 2.0D;
+        } else if (e > 1.0D) {
+            double limit = Math.acos(-1.0D / e) * 0.985D;
+            start = -limit;
+            end = limit;
+        } else {
+            return List.of();
+        }
+        List<CelestialSystem.Position> points = new ArrayList<>(segments + 1);
+        for (int i = 0; i <= segments; i++) {
+            double anomaly = start + (end - start) * i / segments;
+            CelestialSystem.Position point = orbitPositionAtTrueAnomaly(
+                    orbit, Math.toDegrees(anomaly));
+            if (!point.isFinite()) return List.of();
+            points.add(point);
+        }
+        return points;
+    }
+
+    private static boolean isRenderableOrbit(OrbitalMechanicsSimulation.OrbitElements orbit) {
+        if (orbit == null) return false;
+        boolean finiteCore = Double.isFinite(orbit.semiMajorAxis())
+                && Double.isFinite(orbit.eccentricity())
+                && Double.isFinite(orbit.specificEnergy())
+                && Double.isFinite(orbit.radialVelocity())
+                && Double.isFinite(orbit.inclinationDegrees())
+                && Double.isFinite(orbit.ascendingNodeLongitudeDegrees())
+                && Double.isFinite(orbit.argumentOfPeriapsisDegrees())
+                && Double.isFinite(orbit.trueAnomalyDegrees());
+        if (!finiteCore) return false;
+        double p = orbit.semiMajorAxis() * (1.0D - orbit.eccentricity() * orbit.eccentricity());
+        return Double.isFinite(p) && p > 1.0E-9D
+                && (orbit.bound()
+                    ? orbit.eccentricity() < 1.0D
+                    : orbit.eccentricity() > 1.0D);
+    }
+
+    private static OrbitPreview invalidOrbitPreview(String message) {
+        return new OrbitPreview(false, null, null, List.of(), List.of(), message);
     }
 
     /**

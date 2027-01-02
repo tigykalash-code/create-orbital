@@ -56,7 +56,7 @@ public final class CockpitMapPayload {
                                 ByteBufCodecs.VAR_INT.decode(buffer)));
 
         public ActionRequest {
-            if (action < 0 || action > 13 || amount < -1 || amount > 63) {
+            if (action < 0 || action > 18 || amount < -1 || amount > 63) {
                 throw new IllegalArgumentException("Invalid cockpit map action.");
             }
         }
