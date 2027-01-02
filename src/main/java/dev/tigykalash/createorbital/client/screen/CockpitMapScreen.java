@@ -32,13 +32,18 @@ public final class CockpitMapScreen extends Screen {
     private AvionicsModuleBlockEntity.SolarMapRenderData data;
     private int refreshTicks;
     private double viewCenterX = Double.NaN;
+    private double viewCenterY = 0.0D;
     private double viewCenterZ = Double.NaN;
     private double viewZoom = 1.0D;
+    private double viewYawDegrees;
+    private double viewPitchDegrees = 28.0D;
     private boolean dragging;
     private boolean dragMoved;
     private int dragButton = -1;
     private double lastMouseX;
     private double lastMouseY;
+    private double pressMouseX;
+    private double pressMouseY;
 
     private record MapViewport(int left, int top, int right, int bottom) {
         int width() { return Math.max(1, right - left); }
@@ -137,15 +142,18 @@ public final class CockpitMapScreen extends Screen {
         if (Double.isFinite(viewCenterX) && Double.isFinite(viewCenterZ)) return;
         if (data != null && data.shipPosition() != null && data.shipPosition().isFinite()) {
             viewCenterX = data.shipPosition().x();
+            viewCenterY = data.shipPosition().y();
             viewCenterZ = data.shipPosition().z();
             viewZoom = 4.0D;
         } else if (data != null) {
             CelestialSystem.Position body = CelestialSystem.positionAt(data.currentBodyId(), data.gameTime());
             viewCenterX = body.x();
+            viewCenterY = body.y();
             viewCenterZ = body.z();
             viewZoom = 2.4D;
         } else {
             viewCenterX = 0.0D;
+            viewCenterY = 0.0D;
             viewCenterZ = 0.0D;
             viewZoom = 1.0D;
         }
@@ -163,13 +171,17 @@ public final class CockpitMapScreen extends Screen {
 
     private void fitSolarSystem() {
         viewCenterX = 0.0D;
+        viewCenterY = 0.0D;
         viewCenterZ = 0.0D;
         viewZoom = 1.0D;
+        viewYawDegrees = 0.0D;
+        viewPitchDegrees = 28.0D;
     }
 
     private void focusShip() {
         if (data == null || data.shipPosition() == null || !data.shipPosition().isFinite()) return;
         viewCenterX = data.shipPosition().x();
+        viewCenterY = data.shipPosition().y();
         viewCenterZ = data.shipPosition().z();
         viewZoom = 28.0D;
     }
@@ -179,19 +191,32 @@ public final class CockpitMapScreen extends Screen {
     }
 
     private float[] project(CelestialSystem.Position point, MapViewport map) {
+        double yaw = Math.toRadians(viewYawDegrees);
+        double pitch = Math.toRadians(viewPitchDegrees);
+        double dx = point.x() - viewCenterX;
+        double dy = point.y() - viewCenterY;
+        double dz = point.z() - viewCenterZ;
+        double rotatedX = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+        double rotatedZ = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
+        double vertical = rotatedZ * Math.cos(pitch) + dy * Math.sin(pitch);
         double scale = 1.0D / worldPerPixel(map);
         return new float[]{
-                map.centerX() + (float) ((point.x() - viewCenterX) * scale),
-                map.centerY() - (float) ((point.z() - viewCenterZ) * scale)
+                map.centerX() + (float) (rotatedX * scale),
+                map.centerY() - (float) (vertical * scale)
         };
     }
 
+    /** Unprojects onto the camera's central-height plane for stable zoom anchoring. */
     private CelestialSystem.Position unproject(double x, double y, MapViewport map) {
+        double yaw = Math.toRadians(viewYawDegrees);
+        double pitch = Math.toRadians(viewPitchDegrees);
         double scale = worldPerPixel(map);
-        return new CelestialSystem.Position(
-                viewCenterX + (x - map.centerX()) * scale,
-                0.0D,
-                viewCenterZ - (y - map.centerY()) * scale);
+        double rotatedX = (x - map.centerX()) * scale;
+        double cosinePitch = Math.max(0.25D, Math.cos(pitch));
+        double rotatedZ = (map.centerY() - y) * scale / cosinePitch;
+        double dx = rotatedX * Math.cos(yaw) - rotatedZ * Math.sin(yaw);
+        double dz = rotatedX * Math.sin(yaw) + rotatedZ * Math.cos(yaw);
+        return new CelestialSystem.Position(viewCenterX + dx, viewCenterY, viewCenterZ + dz);
     }
 
     private void zoomAt(double mouseX, double mouseY, double scrollY) {
@@ -201,9 +226,14 @@ public final class CockpitMapScreen extends Screen {
         double next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewZoom * multiplier));
         if (Math.abs(next - viewZoom) < 1.0E-8D) return;
         viewZoom = next;
+        double yaw = Math.toRadians(viewYawDegrees);
+        double pitch = Math.toRadians(viewPitchDegrees);
         double scale = worldPerPixel(map);
-        viewCenterX = anchor.x() - (mouseX - map.centerX()) * scale;
-        viewCenterZ = anchor.z() + (mouseY - map.centerY()) * scale;
+        double rotatedX = (mouseX - map.centerX()) * scale;
+        double rotatedZ = (map.centerY() - mouseY) * scale
+                / Math.max(0.25D, Math.cos(pitch));
+        viewCenterX = anchor.x() - (rotatedX * Math.cos(yaw) - rotatedZ * Math.sin(yaw));
+        viewCenterZ = anchor.z() - (rotatedX * Math.sin(yaw) + rotatedZ * Math.cos(yaw));
     }
 
     @Override
@@ -225,7 +255,7 @@ public final class CockpitMapScreen extends Screen {
         graphics.fill(frameLeft, frameTop, frameRight, frameBottom, 0xE90A141D);
         graphics.drawString(font, "CREATE: ORBITAL  /  НАВИГАЦИЯ", frameLeft + 182,
                 frameTop + 25, 0xFF80E4D8, false);
-        graphics.drawString(font, "ПАНОРАМА: ЗАЖМИ ЛКМ / ПКМ И ДВИГАЙ • ВЫБОР: КОРОТКИЙ ЛКМ • МАСШТАБ: КОЛЕСО",
+        graphics.drawString(font, "ЛКМ: ПАНОРАМА • ПКМ: ВРАЩЕНИЕ • КОЛЕСО: МАСШТАБ • HOME: СБРОС ВИДА",
                 frameLeft + 12, frameTop + 30, 0xFF7F9DAA, false);
 
         graphics.fill(map.left() - 2, map.top() - 2, map.right() + 2, map.bottom() + 2, 0xC6294654);
@@ -601,6 +631,8 @@ public final class CockpitMapScreen extends Screen {
         dragButton = button;
         lastMouseX = mouseX;
         lastMouseY = mouseY;
+        pressMouseX = mouseX;
+        pressMouseY = mouseY;
         return true;
     }
 
@@ -632,11 +664,26 @@ public final class CockpitMapScreen extends Screen {
         }
         double dx = mouseX - lastMouseX;
         double dy = mouseY - lastMouseY;
-        if (Math.abs(dx) + Math.abs(dy) > 0.0D) dragMoved = true;
-        MapViewport map = viewport();
-        double worldPerPixel = worldPerPixel(map);
-        viewCenterX -= dx * worldPerPixel;
-        viewCenterZ += dy * worldPerPixel;
+        if (Math.abs(mouseX - pressMouseX) + Math.abs(mouseY - pressMouseY) > 4.0D) {
+            dragMoved = true;
+        }
+        if (dragButton == 1) {
+            viewYawDegrees = (viewYawDegrees + dx * 0.35D) % 360.0D;
+            viewPitchDegrees = Math.max(0.0D, Math.min(70.0D, viewPitchDegrees + dy * 0.25D));
+        } else {
+            MapViewport map = viewport();
+            double worldPerPixel = worldPerPixel(map);
+            double yaw = Math.toRadians(viewYawDegrees);
+            double pitch = Math.toRadians(viewPitchDegrees);
+            double rightX = Math.cos(yaw);
+            double rightZ = Math.sin(yaw);
+            double downX = -Math.sin(yaw) * Math.cos(pitch);
+            double downY = Math.sin(pitch);
+            double downZ = Math.cos(yaw) * Math.cos(pitch);
+            viewCenterX -= (rightX * dx + downX * dy) * worldPerPixel;
+            viewCenterY -= downY * dy * worldPerPixel;
+            viewCenterZ -= (rightZ * dx + downZ * dy) * worldPerPixel;
+        }
         lastMouseX = mouseX;
         lastMouseY = mouseY;
         return true;
@@ -671,6 +718,10 @@ public final class CockpitMapScreen extends Screen {
         }
         if (keyCode == GLFW.GLFW_KEY_HOME) { fitSolarSystem(); return true; }
         if (keyCode == GLFW.GLFW_KEY_F) { focusShip(); return true; }
+        if (keyCode == GLFW.GLFW_KEY_A) { viewYawDegrees = (viewYawDegrees - 5.0D) % 360.0D; return true; }
+        if (keyCode == GLFW.GLFW_KEY_D) { viewYawDegrees = (viewYawDegrees + 5.0D) % 360.0D; return true; }
+        if (keyCode == GLFW.GLFW_KEY_W) { viewPitchDegrees = Math.min(70.0D, viewPitchDegrees + 3.0D); return true; }
+        if (keyCode == GLFW.GLFW_KEY_S) { viewPitchDegrees = Math.max(0.0D, viewPitchDegrees - 3.0D); return true; }
         if (keyCode == GLFW.GLFW_KEY_N) { CockpitMapPayload.sendAction(14, 1); return true; }
         if (keyCode == GLFW.GLFW_KEY_Q) { CockpitMapPayload.sendAction(18, 1); return true; }
         if (keyCode == GLFW.GLFW_KEY_DELETE || keyCode == GLFW.GLFW_KEY_BACKSPACE) {

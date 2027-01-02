@@ -414,3 +414,11 @@
 - Planet selection is deferred until mouse release. A short left click selects a planet; dragging with either mouse button pans the map, including when the drag begins on a planet marker.
 - The current ship track now accepts finite elliptic and hyperbolic conics. Escaping ships therefore retain a plotted open trajectory instead of losing the trace because apoapsis and period are infinite.
 - Added a regression test that verifies elliptic and hyperbolic conics are both accepted by the map renderer.
+
+
+## Dev.182 — three-dimensional orbital-map camera
+
+- Added yaw and pitch to map projection so inclined and vertically separated trajectories are visible in a tilted three-dimensional orbital view.
+- Left-button drag pans in the camera plane; right-button drag rotates the view; mouse-wheel zoom remains anchored beneath the cursor.
+- Added A/D and W/S fine camera controls. HOME resets the solar-system view and F focuses the vessel.
+- Improved click/drag discrimination so small hand jitter does not prevent planet selection.
