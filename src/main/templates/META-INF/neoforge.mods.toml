@@ -48,7 +48,7 @@ ordering="AFTER"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
-modId="dimensionalsable"
+modId="dimensional_sable"
 type="required"
 versionRange="[1.1.0,)"
 ordering="AFTER"

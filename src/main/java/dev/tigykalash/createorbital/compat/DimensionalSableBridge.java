@@ -20,7 +20,7 @@ import java.util.UUID;
 /** Required reflection-only bridge to the Dimensional Sable 1.1.x ship warper. */
 public final class DimensionalSableBridge {
     private static final Logger LOGGER = LoggerFactory.getLogger("Create: Orbital / Dimensional Sable");
-    private static final String MOD_ID = "dimensionalsable";
+    private static final String MOD_ID = "dimensional_sable";
     private static final String WARPER_CLASS = "dev.egg.dimensionalsable.SubLevelWarper";
     private static volatile Method warpMethod;
     private static volatile Method groupMethod;

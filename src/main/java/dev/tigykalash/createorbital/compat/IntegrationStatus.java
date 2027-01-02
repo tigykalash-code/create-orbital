@@ -18,7 +18,7 @@ public final class IntegrationStatus {
         final boolean propulsion = isLoaded(mods, logger, "createpropulsion",
                 "Create Propulsion: Simulated");
         final boolean copycats = isLoaded(mods, logger, "copycats", "Copycats+");
-        final boolean dimensionalSable = isLoaded(mods, logger, "dimensionalsable", "Dimensional Sable");
+        final boolean dimensionalSable = isLoaded(mods, logger, "dimensional_sable", "Dimensional Sable");
 
         final boolean physicsStackAvailable = create && sable && simulated && aeronautics
                 && propulsion && dimensionalSable;

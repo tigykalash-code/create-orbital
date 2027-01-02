@@ -316,5 +316,15 @@
 - The celestial sky state is now refreshed from the occupied cockpit computer on the client tick, independently of block-entity rendering. This removes the requirement to have the MFD in view to keep planetary sky visuals alive.
 - Atmospheric transition altitude is derived from the shared 0.01 kPa pressure threshold. Launch-height requirements and stable-orbit periapsis qualification now account for thick atmospheres; satellite orbit slots use the same body-specific orbital height.
 - Added automated tests for atmosphere boundary pressure and body-specific launch height.
-- Added Gradle validation that the pinned Dimensional Sable artifact contains NeoForge metadata declaring `dimensionalsable`, to catch wrong-loader or malformed files before a development build is published.
+- Added Gradle validation that the pinned Dimensional Sable artifact contains NeoForge metadata declaring `dimensional_sable`, to catch wrong-loader or malformed files before a development build is published.
 - Live in-game verification of the new screen, sky rendering, planet selection, maneuver burns, and complete startup with the user's local mod profile remains required.
+
+
+## Dev.172 — correct Dimensional Sable runtime identifier
+
+- Corrected the required NeoForge dependency ID from the mistaken `dimensionalsable` to the actual published mod ID `dimensional_sable`.
+- Updated the reflection bridge's runtime detection and startup integration status to use the same ID; the Java package name `dev.egg.dimensionalsable` remains unchanged because it is the published API package.
+- Corrected the Gradle compatibility-artifact check to verify the exact ID in the published NeoForge metadata.
+- Improved pilot-seat lookup: the server validates the persistent seat marker and exact block position, while the client resolves the nearby seat block from the synchronized passenger anchor.
+- The user's uploaded startup log showed the mod file was present but rejected because Create: Orbital requested the wrong mod ID. With this correction, the existing NeoForge Dimensional Sable 1.1.0 jar should satisfy the required dependency.
+- Live client launch, M-key map operation, planet selection, and actual maneuver burns still need testing in the full profile.

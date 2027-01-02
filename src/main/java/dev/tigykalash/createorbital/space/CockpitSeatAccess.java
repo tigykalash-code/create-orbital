@@ -13,13 +13,36 @@ public final class CockpitSeatAccess {
 
     public static BlockPos findPilotSeat(Player player) {
         if (player == null || !(player.getVehicle() instanceof ArmorStand seat)) return null;
-        if (!seat.getPersistentData().getBoolean("create_orbital_modular_pilot_seat")) return null;
-        long savedPosition = seat.getPersistentData().getLong("create_orbital_modular_pilot_seat_pos");
-        BlockPos position = BlockPos.of(savedPosition);
         Level level = player.level();
-        return level.hasChunkAt(position)
-                && level.getBlockState(position).is(OrbitalBlocks.PILOT_SEAT.get())
-                ? position.immutable() : null;
+        // The server can validate the exact persisted seat position. The client resolves
+        // the same seat from the synchronized passenger anchor because persistent entity
+        // data is not guaranteed to be mirrored to it.
+        if (!level.isClientSide
+                && seat.getPersistentData().getBoolean("create_orbital_modular_pilot_seat")) {
+            BlockPos saved = BlockPos.of(
+                    seat.getPersistentData().getLong("create_orbital_modular_pilot_seat_pos"));
+            return level.hasChunkAt(saved)
+                    && level.getBlockState(saved).is(OrbitalBlocks.PILOT_SEAT.get())
+                    ? saved.immutable() : null;
+        }
+        BlockPos origin = BlockPos.containing(seat.position());
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dy = -3; dy <= 3; dy++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    BlockPos candidate = origin.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(candidate)
+                            || !level.getBlockState(candidate).is(OrbitalBlocks.PILOT_SEAT.get())) continue;
+                    double distance = dx * dx + dy * dy + dz * dz;
+                    if (distance < bestDistance) {
+                        best = candidate.immutable();
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     public static boolean isSeatedInPilotSeat(Player player) {
