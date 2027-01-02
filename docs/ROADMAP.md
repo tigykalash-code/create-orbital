@@ -345,3 +345,15 @@
 ## Dev.174 — weather-cycle compile correction
 
 - Corrected the polar-snow branch in the Terra weather switch expression so the new planetary weather system compiles cleanly.
+
+
+## Dev.175 — station docking port and physical rover control
+
+- Added a dedicated docking-port avionics module. It is a separate docking node, not a duplicate flight computer, and participates in the existing Sable rendezvous search and fixed-constraint docking/undocking workflow.
+- A station can be assembled as a normal Sable physical sublevel, fitted with a docking port, power/life-support modules and a flight computer as needed. A rocket with its own flight computer can dock to the station's port.
+- Added a rover drive controller module for player-built Sable vehicles. The pilot seat sends bounded W/S throttle and A/D steering inputs to the server; the Sable physics tick applies linear and angular impulses to the assembled rigid body.
+- Rover input is authenticated by the server against a nearby pilot seat and rover controller, clamped to [-1, 1], and automatically cleared when input keep-alives stop. It does not run the rocket ascent/flight simulation.
+- Added a compact translucent cockpit-map overlay with two rows of controls so the map behaves like an in-flight navigation window rather than an opaque full-screen replacement.
+- Added block models using vanilla metal/observer textures, recipes, translations and unit tests for rover impulse limits.
+- The rover controller drives the complete Sable assembly; dedicated wheel suspension, terrain-following and rover-specific wheels are still not implemented. Satellites are persistent deployed structures, but their continuous visual orbital motion and live in-world tracking are still a separate remaining task.
+- Live in-game verification of station docking, rover steering, map overlay behavior and multiplayer input still remains necessary.

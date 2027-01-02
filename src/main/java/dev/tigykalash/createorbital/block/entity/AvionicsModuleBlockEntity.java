@@ -9,6 +9,7 @@ import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.server.level.ServerLevel;
 import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
+import dev.tigykalash.createorbital.block.AvionicsModuleBlock;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
 import dev.tigykalash.createorbital.space.CelestialEnvironmentSimulation;
@@ -33,6 +34,7 @@ import dev.tigykalash.createorbital.space.SatelliteDeploymentSimulation;
 import dev.tigykalash.createorbital.space.SatelliteStructureGenerator;
 import dev.tigykalash.createorbital.space.PlanetaryResearchSavedData;
 import dev.tigykalash.createorbital.space.PlanetaryResearchSimulation;
+import dev.tigykalash.createorbital.space.RoverDriveSimulation;
 import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
 import dev.propulsionteam.propulsionsimulated.content.thruster.thruster.ThrusterBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -136,6 +138,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double dockingTimeToClosestApproach = Double.POSITIVE_INFINITY;
     private double dockingAlignmentDegrees = 180.0D;
     private long lastDockingTelemetryTick = Long.MIN_VALUE;
+    private double roverThrottle;
+    private double roverSteering;
+    private long lastRoverInputTick = Long.MIN_VALUE;
     private double transferBurnRequiredDeltaV;
     private double transferBurnDirectionX;
     private double transferBurnDirectionY;
@@ -242,6 +247,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean isLifeSupportModule() { return getBlockState().is(OrbitalBlocks.LIFE_SUPPORT_UNIT.get()); }
     public boolean isPowerModule() { return getBlockState().is(OrbitalBlocks.POWER_CELL.get()); }
     public boolean isEngineControlModule() { return getBlockState().is(OrbitalBlocks.ENGINE_CONTROL.get()); }
+    public boolean isDockingPortModule() { return getBlockState().is(OrbitalBlocks.DOCKING_PORT.get()); }
+    public boolean isRoverControllerModule() { return getBlockState().is(OrbitalBlocks.ROVER_CONTROLLER.get()); }
+    private boolean isDockingNode() { return isComputerModule() || isDockingPortModule(); }
     public boolean isPowered() {
         return isPowerModule() ? powered && !powerState.isDepleted()
                 : powered && (linkedPowerUnitPos == null || externalPowerAvailable);
@@ -384,6 +392,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             syncClient();
             player.displayClientMessage(Component.literal(
                     powered ? "Выход аккумулятора включён." : "Выход аккумулятора отключён."), true);
+            return;
+        }
+        if (isDockingPortModule()) {
+            player.displayClientMessage(Component.literal(
+                    isPowered() ? activateDockingAction() : "Стыковочный порт обесточен."), false);
+            return;
+        }
+        if (isRoverControllerModule()) {
+            player.displayClientMessage(Component.literal(
+                    "РОВЕР: займи кресло пилота. W/S — движение, A/D — поворот."), true);
             return;
         }
         if (isComputerModule()) {
@@ -711,16 +729,25 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     @Override
     public void sable$tick(ServerSubLevel subLevel) {
         serverTick();
-        tickPhysicsTelemetry(subLevel);
-        captureSolarSystemAnchor(subLevel);
-        tickFlightSimulation(subLevel);
-        tickDockingTelemetry(subLevel);
-        OrbitalSpaceTransitionHandler.checkIfNeeded(this, subLevel);
+        if (isComputerModule()) {
+            tickPhysicsTelemetry(subLevel);
+            captureSolarSystemAnchor(subLevel);
+            tickFlightSimulation(subLevel);
+            OrbitalSpaceTransitionHandler.checkIfNeeded(this, subLevel);
+        }
+        if (isDockingNode()) {
+            tickDockingTelemetry(subLevel);
+        }
     }
 
     @Override
     public void sable$physicsTick(ServerSubLevel subLevel, RigidBodyHandle handle, double timeStep) {
-        if (!isComputerModule() || handle == null || !handle.isValid()) return;
+        if ((!isComputerModule() && !isRoverControllerModule())
+                || handle == null || !handle.isValid()) return;
+        if (isRoverControllerModule()) {
+            tickRoverDrive(subLevel, handle, timeStep);
+            return;
+        }
         Level level = getLevel();
         if (!(level instanceof ServerLevel serverLevel) || level.isClientSide) return;
         if (!Double.isFinite(timeStep) || timeStep <= 0.0D || timeStep > 0.25D) return;
@@ -802,6 +829,64 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         Vector3d localImpulse = orientation.transformInverse(worldCorrection, new Vector3d());
         if (finite(localImpulse) && localImpulse.lengthSquared() > 1.0E-12D) {
             handle.applyLinearImpulse(localImpulse);
+        }
+    }
+
+    /** Receives bounded pilot input. A missing keep-alive automatically releases the drive. */
+    public void setRoverInput(int throttle, int steering) {
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel) || !isRoverControllerModule()) return;
+        if (!isPowered()) {
+            roverThrottle = 0.0D;
+            roverSteering = 0.0D;
+            return;
+        }
+        roverThrottle = Math.max(-1.0D, Math.min(1.0D, throttle));
+        roverSteering = Math.max(-1.0D, Math.min(1.0D, steering));
+        lastRoverInputTick = level.getGameTime();
+    }
+
+    private void tickRoverDrive(ServerSubLevel subLevel, RigidBodyHandle handle, double timeStep) {
+        Level level = getLevel();
+        if (!(level instanceof ServerLevel) || !isPowered()
+                || !Double.isFinite(timeStep) || timeStep <= 0.0D || timeStep > 0.25D) return;
+        long now = level.getGameTime();
+        if (lastRoverInputTick == Long.MIN_VALUE || now - lastRoverInputTick > 9L) {
+            roverThrottle = 0.0D;
+            roverSteering = 0.0D;
+            return;
+        }
+        double mass = subLevel.getMassTracker().getMass();
+        if (!Double.isFinite(mass) || mass <= 0.0D) return;
+
+        Quaterniond orientation = new Quaterniond(subLevel.logicalPose().orientation());
+        if (!Double.isFinite(orientation.x) || !Double.isFinite(orientation.y)
+                || !Double.isFinite(orientation.z) || !Double.isFinite(orientation.w)
+                || orientation.lengthSquared() < 1.0E-8D) return;
+        orientation.normalize();
+
+        Direction facing = getBlockState().getValue(AvionicsModuleBlock.FACING);
+        Vector3d forward = new Vector3d(facing.getStepX(), 0.0D, facing.getStepZ());
+        if (forward.lengthSquared() < 1.0E-8D) return;
+        forward.normalize();
+
+        Vector3d worldVelocity = handle.getLinearVelocity(new Vector3d());
+        Vector3d localVelocity = orientation.transformInverse(worldVelocity, new Vector3d());
+        Vector3d localAngularVelocity = orientation.transformInverse(
+                handle.getAngularVelocity(new Vector3d()), new Vector3d());
+        if (!finite(localVelocity) || !finite(localAngularVelocity)) return;
+
+        double forwardSpeed = localVelocity.dot(forward);
+        RoverDriveSimulation.Impulse impulse = RoverDriveSimulation.calculate(
+                roverThrottle, roverSteering, forwardSpeed, localAngularVelocity.y, mass, timeStep);
+        if (!impulse.isFinite()) return;
+
+        Vector3d linearImpulse = new Vector3d(forward).mul(impulse.linear());
+        if (finite(linearImpulse) && linearImpulse.lengthSquared() > 1.0E-10D) {
+            handle.applyLinearImpulse(linearImpulse);
+        }
+        if (Math.abs(impulse.yaw()) > 1.0E-10D) {
+            handle.applyAngularImpulse(new Vector3d(0.0D, impulse.yaw(), 0.0D));
         }
     }
 
@@ -1714,7 +1799,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     private void tickDockingTelemetry(ServerSubLevel ownSubLevel) {
         Level level = getLevel();
-        if (!(level instanceof ServerLevel serverLevel) || !isComputerModule()) return;
+        if (!(level instanceof ServerLevel serverLevel) || !isDockingNode()) return;
         long now = level.getGameTime();
         if (now - lastDockingTelemetryTick < 10L) return;
         lastDockingTelemetryTick = now;
@@ -1816,7 +1901,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
             for (BlockEntitySubLevelActor actor : otherSubLevel.getPlot().getBlockEntityActors()) {
                 if (!(actor instanceof AvionicsModuleBlockEntity otherComputer)
-                        || !otherComputer.isComputerModule() || !otherComputer.isPowered()) continue;
+                        || !otherComputer.isDockingNode() || !otherComputer.isPowered()) continue;
                 BlockPos otherPos = otherComputer.getBlockPos();
                 Vector3d otherAnchorLocal = new Vector3d(
                         otherPos.getX() + 0.5D, otherPos.getY() + 0.5D, otherPos.getZ() + 0.5D);
@@ -1875,7 +1960,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             if (!subLevel.getUniqueId().equals(dockingPartnerSubLevelId)) continue;
             for (BlockEntitySubLevelActor actor : subLevel.getPlot().getBlockEntityActors()) {
                 if (actor instanceof AvionicsModuleBlockEntity partner
-                        && partner.isComputerModule()
+                        && partner.isDockingNode()
                         && partner.getBlockPos().equals(dockingPartnerComputerPos)) {
                     return partner;
                 }
@@ -1943,7 +2028,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     public String activateDockingAction() {
-        if (!isComputerModule()) return "Стыковочный компьютер не найден.";
+        if (!isDockingNode()) return "Стыковочный порт не найден.";
         if (!(getLevel() instanceof ServerLevel serverLevel)) return "Стыковка доступна только на сервере.";
         ServerSubLevelContainer container = SubLevelContainer.getContainer(serverLevel);
         if (container == null) return "Физический контейнер Sable недоступен.";
@@ -1973,10 +2058,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             }
             if (ownSubLevel != null) break;
         }
-        if (ownSubLevel == null) return "Бортовой компьютер не связан с физическим кораблём.";
+        if (ownSubLevel == null) return "Стыковочный порт не связан с физической конструкцией Sable.";
 
         DockingSnapshot target = findNearestDockingTarget(ownSubLevel, container);
-        if (target == null) return "Другой корабль с бортовым компьютером не обнаружен в радиусе 128 блоков.";
+        if (target == null) return "Другой корабль или станция с активным стыковочным узлом не обнаружены в радиусе 128 блоков.";
         if (target.status() != OrbitalMechanicsSimulation.RendezvousStatus.DOCKED
                 || target.distance() > 1.5D || target.relativeSpeed() > 0.2D
                 || target.alignmentDegrees() > 8.0D) {

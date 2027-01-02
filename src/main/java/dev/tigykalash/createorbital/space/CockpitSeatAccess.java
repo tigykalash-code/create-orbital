@@ -49,6 +49,34 @@ public final class CockpitSeatAccess {
         return findPilotSeat(player) != null;
     }
 
+    public static AvionicsModuleBlockEntity findRoverController(Player player) {
+        BlockPos seat = findPilotSeat(player);
+        return seat == null ? null : findRoverController(player.level(), seat);
+    }
+
+    public static AvionicsModuleBlockEntity findRoverController(Level level, BlockPos seat) {
+        if (level == null || seat == null) return null;
+        AvionicsModuleBlockEntity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dy = -5; dy <= 5; dy++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 12) continue;
+                    BlockPos candidate = seat.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(candidate)) continue;
+                    if (!(level.getBlockEntity(candidate) instanceof AvionicsModuleBlockEntity module)
+                            || !module.isRoverControllerModule()) continue;
+                    double distance = dx * dx + dy * dy + dz * dz;
+                    if (distance < bestDistance) {
+                        best = module;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
     public static AvionicsModuleBlockEntity findComputer(Player player) {
         BlockPos seat = findPilotSeat(player);
         return seat == null ? null : findComputer(player.level(), seat);

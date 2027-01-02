@@ -1,0 +1,10 @@
+{
+  "type":"minecraft:crafting_shaped",
+  "pattern":["IRI","IOI","III"],
+  "key":{
+    "I":{"item":"minecraft:iron_ingot"},
+    "R":{"item":"minecraft:redstone"},
+    "O":{"item":"minecraft:observer"}
+  },
+  "result":{"id":"create_orbital:rover_controller","count":1}
+}

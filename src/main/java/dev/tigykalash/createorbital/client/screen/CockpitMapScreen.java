@@ -28,12 +28,14 @@ public final class CockpitMapScreen extends Screen {
 
     @Override
     protected void init() {
-        int count = 13;
+        int frameLeft = width / 10;
+        int frameRight = width - width / 10;
+        int frameBottom = height - height / 12;
         int gap = 3;
-        int buttonWidth = Math.min(72, Math.max(48, (width - 20 - gap * (count - 1)) / count));
-        int total = count * buttonWidth + (count - 1) * gap;
+        int buttonWidth = Math.min(72, Math.max(42, (frameRight - frameLeft - 24 - 6 * gap) / 7));
+        int total = 7 * buttonWidth + 6 * gap;
         int left = (width - total) / 2;
-        int y = height - 27;
+        int y = frameBottom - 57;
         addActionButton(left, y, buttonWidth, "Цель −", 0, -1);
         addActionButton(left, y, buttonWidth, "Цель +", 1, 1);
         addActionButton(left, y, buttonWidth, "Масштаб −", 2, -1);
@@ -52,11 +54,11 @@ public final class CockpitMapScreen extends Screen {
 
     private void addActionButton(int startX, int y, int buttonWidth, String label, int action, int amount) {
         int index = children().size();
-        // Thirteen map controls are always inserted in the declared order.
-        int x = startX + index * (buttonWidth + 3);
+        int x = startX + (index % 7) * (buttonWidth + 3);
+        int row = index / 7;
         addRenderableWidget(Button.builder(Component.literal(label),
                 button -> CockpitMapPayload.sendAction(action, amount))
-                .bounds(x, y, buttonWidth, 20).build());
+                .bounds(x, y + row * 22, buttonWidth, 20).build());
     }
 
     public void refreshData() {
@@ -71,17 +73,22 @@ public final class CockpitMapScreen extends Screen {
             refreshTicks = 0;
             refreshData();
         }
-        graphics.fill(0, 0, width, height, 0xE9081019);
-        graphics.fill(8, 8, width - 8, 31, 0xF0203543);
+        int frameLeft = width / 10;
+        int frameTop = height / 12;
+        int frameRight = width - width / 10;
+        int frameBottom = height - height / 12;
+        graphics.fill(0, 0, width, height, 0x65040B12);
+        graphics.fill(frameLeft - 3, frameTop - 3, frameRight + 3, frameBottom + 3, 0xF0203543);
+        graphics.fill(frameLeft, frameTop, frameRight, frameBottom, 0xE90B1620);
         graphics.drawString(font, "CREATE: ORBITAL  //  НАВИГАЦИЯ И ПЛАНИРОВАНИЕ ПОЛЁТА",
-                16, 16, 0xFF71E4DE, false);
-        int mapLeft = 14;
-        int mapTop = 39;
-        int sideLeft = Math.max(width - 242, width * 2 / 3);
+                frameLeft + 10, frameTop + 10, 0xFF71E4DE, false);
+        int mapLeft = frameLeft + 8;
+        int mapTop = frameTop + 34;
+        int sideLeft = frameRight - 238;
         int mapRight = sideLeft - 10;
-        int mapBottom = height - 38;
+        int mapBottom = frameBottom - 65;
         graphics.fill(mapLeft, mapTop, mapRight, mapBottom, 0xC90B1620);
-        graphics.fill(sideLeft, mapTop, width - 14, mapBottom, 0xD2162935);
+        graphics.fill(sideLeft, mapTop, frameRight - 8, mapBottom, 0xD2162935);
         graphics.drawString(font, "СОЛНЕЧНАЯ СИСТЕМА // ОРБИТАЛЬНАЯ СХЕМА",
                 mapLeft + 8, mapTop + 7, 0xFF9ED0D6, false);
         graphics.drawString(font, "МАНЁВРЫ И ТЕЛЕМЕТРИЯ",
@@ -91,10 +98,11 @@ public final class CockpitMapScreen extends Screen {
         drawSolarMap(graphics, mapLeft + 4, mapTop + 22,
                 mapRight - mapLeft - 8, mapBottom - mapTop - 26);
         graphics.disableScissor();
-        drawSidePanel(graphics, sideLeft + 9, mapTop + 24, width - sideLeft - 32, mapBottom - mapTop - 30);
+        drawSidePanel(graphics, sideLeft + 9, mapTop + 24,
+                frameRight - sideLeft - 25, mapBottom - mapTop - 30);
 
-        graphics.drawString(font, "M — закрыть / ESC — назад     •     Все изменения узлов сохраняются на сервере",
-                14, height - 36, 0xFF7795A5, false);
+        graphics.drawString(font, "M / ESC — закрыть карту • Клик по планете — выбрать цель • Изменения узла отправляются серверу",
+                frameLeft + 7, frameBottom - 14, 0xFF7795A5, false);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -409,11 +417,15 @@ public final class CockpitMapScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
         if (button != 0 || data == null || minecraft.level == null) return false;
 
-        int mapLeft = 14;
-        int mapTop = 39;
-        int sideLeft = Math.max(width - 242, width * 2 / 3);
+        int frameLeft = width / 10;
+        int frameTop = height / 12;
+        int frameRight = width - width / 10;
+        int frameBottom = height - height / 12;
+        int mapLeft = frameLeft + 8;
+        int mapTop = frameTop + 34;
+        int sideLeft = frameRight - 238;
         int mapRight = sideLeft - 10;
-        int mapBottom = height - 38;
+        int mapBottom = frameBottom - 65;
         int left = mapLeft + 4;
         int top = mapTop + 22;
         int mapWidth = mapRight - mapLeft - 8;

@@ -19,6 +19,29 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 public final class CockpitMapPayload {
     private CockpitMapPayload() { }
 
+    public record RoverDriveRequest(int throttle, int steering) implements CustomPacketPayload {
+        public static final Type<RoverDriveRequest> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "rover_drive"));
+        public static final StreamCodec<io.netty.buffer.ByteBuf, RoverDriveRequest> STREAM_CODEC =
+                StreamCodec.of(
+                        (buffer, value) -> {
+                            ByteBufCodecs.VAR_INT.encode(buffer, value.throttle());
+                            ByteBufCodecs.VAR_INT.encode(buffer, value.steering());
+                        },
+                        buffer -> new RoverDriveRequest(
+                                ByteBufCodecs.VAR_INT.decode(buffer),
+                                ByteBufCodecs.VAR_INT.decode(buffer)));
+
+        public RoverDriveRequest {
+            if (throttle < -1 || throttle > 1 || steering < -1 || steering > 1) {
+                throw new IllegalArgumentException("Invalid rover input.");
+            }
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public record ActionRequest(int action, int amount) implements CustomPacketPayload {
         public static final Type<ActionRequest> TYPE = new Type<>(
                 ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "cockpit_map_action"));
@@ -44,8 +67,10 @@ public final class CockpitMapPayload {
 
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("6").playToServer(
-                ActionRequest.TYPE, ActionRequest.STREAM_CODEC, CockpitMapPayload::handle);
+        var registrar = event.registrar("6");
+        registrar.playToServer(ActionRequest.TYPE, ActionRequest.STREAM_CODEC, CockpitMapPayload::handle);
+        registrar.playToServer(RoverDriveRequest.TYPE, RoverDriveRequest.STREAM_CODEC,
+                CockpitMapPayload::handleRover);
     }
 
     private static void handle(ActionRequest request, IPayloadContext context) {
@@ -64,7 +89,22 @@ public final class CockpitMapPayload {
         computer.applyCockpitMapAction(request.action(), request.amount());
     }
 
+    private static void handleRover(RoverDriveRequest request, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer player)
+                || !CockpitSeatAccess.isSeatedInPilotSeat(player)) return;
+        AvionicsModuleBlockEntity controller = CockpitSeatAccess.findRoverController(player);
+        if (controller != null) {
+            controller.setRoverInput(request.throttle(), request.steering());
+        }
+    }
+
     public static void sendAction(int action, int amount) {
         PacketDistributor.sendToServer(new ActionRequest(action, amount));
+    }
+
+    public static void sendRoverInput(int throttle, int steering) {
+        PacketDistributor.sendToServer(new RoverDriveRequest(
+                Math.max(-1, Math.min(1, throttle)),
+                Math.max(-1, Math.min(1, steering))));
     }
 }

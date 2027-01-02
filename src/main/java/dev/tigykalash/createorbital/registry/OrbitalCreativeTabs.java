@@ -32,6 +32,8 @@ public final class OrbitalCreativeTabs {
                         output.accept(OrbitalBlocks.FLIGHT_COMPUTER_ITEM.get());
                         output.accept(OrbitalBlocks.MFD_DISPLAY_ITEM.get());
                         output.accept(OrbitalBlocks.FLIGHT_CONTROL_PANEL_ITEM.get());
+                        output.accept(OrbitalBlocks.DOCKING_PORT_ITEM.get());
+                        output.accept(OrbitalBlocks.ROVER_CONTROLLER_ITEM.get());
                         output.accept(OrbitalBlocks.SPACE_SUIT_HELMET.get());
                         output.accept(OrbitalBlocks.SPACE_SUIT_CHESTPLATE.get());
                         output.accept(OrbitalBlocks.SPACE_SUIT_LEGGINGS.get());

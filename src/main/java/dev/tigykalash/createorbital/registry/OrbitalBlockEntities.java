@@ -32,7 +32,9 @@ public final class OrbitalBlockEntities {
                     OrbitalBlocks.FLIGHT_CONTROL_PANEL.get(),
                     OrbitalBlocks.LIFE_SUPPORT_UNIT.get(),
                     OrbitalBlocks.POWER_CELL.get(),
-                    OrbitalBlocks.ENGINE_CONTROL.get()).build(null));
+                    OrbitalBlocks.ENGINE_CONTROL.get(),
+                    OrbitalBlocks.DOCKING_PORT.get(),
+                    OrbitalBlocks.ROVER_CONTROLLER.get()).build(null));
 
     private OrbitalBlockEntities() { }
     public static void register(IEventBus modEventBus) { BLOCK_ENTITY_TYPES.register(modEventBus); }

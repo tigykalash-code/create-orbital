@@ -5,6 +5,7 @@ import dev.tigykalash.createorbital.block.entity.AvionicsModuleBlockEntity;
 import dev.tigykalash.createorbital.client.render.SolarSystemSkyRenderer;
 import dev.tigykalash.createorbital.client.screen.CockpitMapScreen;
 import dev.tigykalash.createorbital.space.CockpitSeatAccess;
+import dev.tigykalash.createorbital.network.CockpitMapPayload;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -15,6 +16,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 @EventBusSubscriber(modid = CreateOrbital.MOD_ID, value = Dist.CLIENT)
 public final class OrbitalClientControls {
     private static int refreshTicks;
+    private static int roverInputTicks;
 
     private OrbitalClientControls() { }
 
@@ -37,6 +39,18 @@ public final class OrbitalClientControls {
             if (computer != null) {
                 // Planets and stars no longer depend on an MFD renderer being visible.
                 SolarSystemSkyRenderer.update(computer.getCockpitMapRenderData());
+            }
+        }
+
+        if (++roverInputTicks >= 4) {
+            roverInputTicks = 0;
+            if (minecraft.screen == null && CockpitSeatAccess.isSeatedInPilotSeat(minecraft.player)
+                    && CockpitSeatAccess.findRoverController(minecraft.player) != null) {
+                int throttle = (minecraft.options.keyUp.isDown() ? 1 : 0)
+                        - (minecraft.options.keyDown.isDown() ? 1 : 0);
+                int steering = (minecraft.options.keyRight.isDown() ? 1 : 0)
+                        - (minecraft.options.keyLeft.isDown() ? 1 : 0);
+                CockpitMapPayload.sendRoverInput(throttle, steering);
             }
         }
     }

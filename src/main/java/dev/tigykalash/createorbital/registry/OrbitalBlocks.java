@@ -90,6 +90,10 @@ public final class OrbitalBlocks {
             "mfd_display", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.DISPLAY), moduleProperties());
     public static final DeferredBlock<AvionicsModuleBlock> FLIGHT_CONTROL_PANEL = BLOCKS.registerBlock(
             "flight_control_panel", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.CONTROL), moduleProperties());
+    public static final DeferredBlock<AvionicsModuleBlock> DOCKING_PORT = BLOCKS.registerBlock(
+            "docking_port", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.DOCKING_PORT), moduleProperties());
+    public static final DeferredBlock<AvionicsModuleBlock> ROVER_CONTROLLER = BLOCKS.registerBlock(
+            "rover_controller", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.ROVER_CONTROLLER), moduleProperties());
 
     public static final DeferredItem<BlockItem> COMMAND_CAPSULE_ITEM = ITEMS.register(
             "command_capsule", () -> new BlockItem(COMMAND_CAPSULE.get(), new Item.Properties().stacksTo(1)));
@@ -130,6 +134,8 @@ public final class OrbitalBlocks {
     public static final DeferredItem<BlockItem> FLIGHT_COMPUTER_ITEM = registerBlockItem("flight_computer", FLIGHT_COMPUTER);
     public static final DeferredItem<BlockItem> MFD_DISPLAY_ITEM = registerBlockItem("mfd_display", MFD_DISPLAY);
     public static final DeferredItem<BlockItem> FLIGHT_CONTROL_PANEL_ITEM = registerBlockItem("flight_control_panel", FLIGHT_CONTROL_PANEL);
+    public static final DeferredItem<BlockItem> DOCKING_PORT_ITEM = registerBlockItem("docking_port", DOCKING_PORT);
+    public static final DeferredItem<BlockItem> ROVER_CONTROLLER_ITEM = registerBlockItem("rover_controller", ROVER_CONTROLLER);
 
     private static BlockBehaviour.Properties moduleProperties() {
         return BlockBehaviour.Properties.of().strength(3.5F, 8.0F).sound(SoundType.METAL).noOcclusion();
