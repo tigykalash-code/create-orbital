@@ -14,7 +14,7 @@ public final class OrbitalPhysicsSimulation {
     /** Physical mean radius in metres; voxel models remain deliberately small. */
     public static double referenceRadius(String bodyId) {
         return switch (bodyId == null ? "" : bodyId) {
-            case "sol" -> PlanetSurfaceGenerator.SUN_VISUAL_RADIUS;
+            case "sol" -> 18.0D;
             case "mercury" -> 2_439_700.0D;
             case "venus" -> 6_051_800.0D;
             case "terra" -> TERRA_REFERENCE_RADIUS;
@@ -55,9 +55,9 @@ public final class OrbitalPhysicsSimulation {
     /** Radius of the miniature block-built terrain in world coordinates. */
     public static double visualSurfaceRadius(String bodyId) {
         if ("terra".equals(bodyId)) return TERRA_VISUAL_RADIUS;
-        if ("sol".equals(bodyId)) return PlanetSurfaceGenerator.SUN_VISUAL_RADIUS;
+        if ("sol".equals(bodyId)) return 18.0D;
         Body body = CelestialSystem.findBody(bodyId).orElse(null);
-        return body == null ? 16.0D : PlanetSurfaceGenerator.visualRadius(body);
+        return body == null ? 16.0D : PlanetVisualScale.radiusFor(body.id(), body.physicalRadius());
     }
 
     /** Body-specific low-orbit altitude above the visible surface, in metres. */

@@ -19,8 +19,11 @@ public final class OrbitalFlightSimulation {
         if (body == null || body.isStar()) {
             return new LaunchRequirements(ORBIT_ALTITUDE, ORBITAL_SPEED);
         }
-        double atmosphereClearance =
-                CelestialEnvironmentSimulation.fullSpaceTransitionAltitude(bodyId) + 20_000.0D;
+        CelestialEnvironmentSimulation.Profile atmosphere =
+                CelestialEnvironmentSimulation.profile(bodyId);
+        double atmosphereClearance = atmosphere.surfacePressureKpa() > 0.01D
+                ? CelestialEnvironmentSimulation.fullSpaceTransitionAltitude(bodyId) + 20_000.0D
+                : 0.0D;
         double altitudeGain = Math.max(
                 OrbitalPhysicsSimulation.minimumOrbitAltitude(bodyId), atmosphereClearance);
         double orbitalRadius = OrbitalPhysicsSimulation.referenceRadius(bodyId) + altitudeGain;
