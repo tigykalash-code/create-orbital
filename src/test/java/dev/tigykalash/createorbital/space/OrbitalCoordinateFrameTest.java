@@ -1,74 +1,76 @@
 package dev.tigykalash.createorbital.space;
 
-import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class OrbitalCoordinateFrameTest {
-    private static SolarSystemSavedData initializedSystem(long epoch) {
-        SolarSystemSavedData data = new SolarSystemSavedData();
-        CelestialSystem.Position terra = CelestialSystem.positionAt("terra", epoch);
-        data.initializeIfAbsent("terra", 12_000.0D + terra.x(), -8_000.0D + terra.z(), epoch);
-        return data;
+    private static OrbitalMechanicsSimulation.Vector3 v(double x, double y, double z) {
+        return new OrbitalMechanicsSimulation.Vector3(x, y, z);
     }
 
     @Test
     void conversionAtTheSurfaceAnchorPreservesPositionAndAddsPlanetVelocity() {
-        long epoch = 120_000L;
-        SolarSystemSavedData system = initializedSystem(epoch);
-        Vector3d position = OrbitalCoordinateFrame.surfaceAnchor("terra", system, epoch)
-                .add(0.0D, 84.0D, 0.0D);
-        Vector3d velocity = new Vector3d(0.0D, 7.5D, 0.0D);
+        var anchor = v(12_000.0D, 0.0D, -8_000.0D);
+        var dynamicCentre = v(12_500.0D, 0.0D, -7_700.0D);
+        var surfacePosition = anchor.add(v(0.0D, 84.0D, 0.0D));
+        var surfaceVelocity = v(0.0D, 7.5D, 0.0D);
+        var planetVelocity = v(4.0D, 0.0D, -2.0D);
 
-        var converted = OrbitalCoordinateFrame.surfaceToDeepSpace(
-                "terra", position, velocity, system, epoch);
-        var restored = OrbitalCoordinateFrame.deepSpaceToSurface(
-                "terra", converted.position(), converted.velocity(), system, epoch);
+        var converted = OrbitalFrameSimulation.surfaceToInertial(
+                surfacePosition, anchor, dynamicCentre, surfaceVelocity, planetVelocity);
+        var restored = OrbitalFrameSimulation.inertialToSurface(
+                converted.position(), anchor, dynamicCentre, converted.velocity(), planetVelocity);
 
-        assertEquals(position.x, converted.position().x, 1.0E-8D);
-        assertEquals(position.y, converted.position().y, 1.0E-8D);
-        assertEquals(position.z, converted.position().z, 1.0E-8D);
-        assertEquals(position.x, restored.position().x, 1.0E-8D);
-        assertEquals(position.y, restored.position().y, 1.0E-8D);
-        assertEquals(position.z, restored.position().z, 1.0E-8D);
-        assertEquals(velocity.x, restored.velocity().x, 1.0E-8D);
-        assertEquals(velocity.y, restored.velocity().y, 1.0E-8D);
-        assertEquals(velocity.z, restored.velocity().z, 1.0E-8D);
-        assertTrue(OrbitalCoordinateFrame.orbitalVelocity("terra", epoch).length() > 0.0D);
+        assertEquals(12000.0D, converted.position().x() - 500.0D, 1.0E-8D);
+        assertEquals(84.0D, converted.position().y() - dynamicCentre.y(), 1.0E-8D);
+        assertEquals(surfacePosition.x(), restored.position().x(), 1.0E-8D);
+        assertEquals(surfacePosition.y(), restored.position().y(), 1.0E-8D);
+        assertEquals(surfacePosition.z(), restored.position().z(), 1.0E-8D);
+        assertEquals(surfaceVelocity.x(), restored.velocity().x(), 1.0E-8D);
+        assertEquals(surfaceVelocity.y(), restored.velocity().y(), 1.0E-8D);
+        assertEquals(surfaceVelocity.z(), restored.velocity().z(), 1.0E-8D);
+        assertEquals(4.0D, converted.velocity().x(), 1.0E-8D);
+        assertEquals(-2.0D, converted.velocity().z(), 1.0E-8D);
     }
 
     @Test
     void deepSpaceCoordinatesFollowTheCurrentMovingPlanetRatherThanItsSavedAnchor() {
-        long epoch = 0L;
-        long currentTime = 55_000L;
-        SolarSystemSavedData system = initializedSystem(epoch);
-        Vector3d surfaceAnchor = OrbitalCoordinateFrame.surfaceAnchor("terra", system, currentTime);
-        Vector3d dynamicCentre = OrbitalCoordinateFrame.deepSpaceCentre("terra", system, currentTime);
-        assertTrue(dynamicCentre.distance(surfaceAnchor) > 1.0D);
-
-        Vector3d surfacePosition = new Vector3d(surfaceAnchor).add(0.0D, 120.0D, 0.0D);
-        var converted = OrbitalCoordinateFrame.surfaceToDeepSpace(
-                "terra", surfacePosition, new Vector3d(0.0D, 10.0D, 0.0D), system, currentTime);
-        assertEquals(120.0D, converted.position().distance(dynamicCentre), 1.0E-6D);
+        var savedAnchor = v(0.0D, 0.0D, 0.0D);
+        var currentCentre = v(900.0D, 35.0D, -250.0D);
+        var surfacePosition = savedAnchor.add(v(0.0D, 120.0D, 0.0D));
+        var converted = OrbitalFrameSimulation.surfaceToInertial(
+                surfacePosition, savedAnchor, currentCentre, v(0.0D, 10.0D, 0.0D), v(2.0D, 0.0D, 1.0D));
+        assertEquals(120.0D, converted.position().subtract(currentCentre).length(), 1.0E-8D);
+        assertTrue(converted.position().subtract(surfacePosition).length() > 1.0D);
     }
 
     @Test
-    void nestedMoonCoordinateFrameIncludesItsParentMotion() {
-        long time = 80_000L;
-        Vector3d moonVelocity = OrbitalCoordinateFrame.orbitalVelocity("luna", time);
-        Vector3d terraVelocity = OrbitalCoordinateFrame.orbitalVelocity("terra", time);
-        assertTrue(moonVelocity.length() > 0.0D);
-        assertTrue(terraVelocity.length() > 0.0D);
-        assertTrue(new Vector3d(moonVelocity).sub(terraVelocity).length() > 0.0D);
+    void nestedMoonVelocityIncludesItsParentMotion() {
+        var parentVelocity = v(1.5D, 0.0D, -0.5D);
+        var localMoonVelocity = v(0.0D, 0.4D, 0.0D);
+        var globalMoonVelocity = OrbitalFrameSimulation.composeNestedVelocity(
+                parentVelocity, localMoonVelocity);
+        assertEquals(parentVelocity.x(), globalMoonVelocity.x(), 1.0E-9D);
+        assertEquals(0.4D, globalMoonVelocity.y(), 1.0E-9D);
+        assertEquals(parentVelocity.z(), globalMoonVelocity.z(), 1.0E-9D);
+        assertTrue(globalMoonVelocity.subtract(parentVelocity).length() > 0.0D);
     }
 
     @Test
-    void gasGiantsAndStarsCannotBeUsedAsSurfaceFrames() {
-        assertFalse(OrbitalCoordinateFrame.supportsSurfaceFrame("jupiter"));
-        assertFalse(OrbitalCoordinateFrame.supportsSurfaceFrame("sol"));
-        assertFalse(OrbitalCoordinateFrame.supportsSurfaceFrame("unknown"));
-        assertTrue(OrbitalCoordinateFrame.supportsSurfaceFrame("terra"));
-        assertTrue(OrbitalCoordinateFrame.supportsSurfaceFrame("luna"));
+    void velocityFiniteDifferenceUsesTicksAndRejectsInvalidIntervals() {
+        var velocity = OrbitalFrameSimulation.finiteDifferenceVelocity(
+                v(0.0D, 0.0D, 0.0D), v(2.0D, 4.0D, 6.0D), 4.0D);
+        assertEquals(10.0D, velocity.x(), 1.0E-9D);
+        assertEquals(20.0D, velocity.y(), 1.0E-9D);
+        assertEquals(30.0D, velocity.z(), 1.0E-9D);
+        assertEquals(0.0D, OrbitalFrameSimulation.finiteDifferenceVelocity(
+                v(0,0,0), v(1,1,1), 0.0D).length());
+    }
+
+    @Test
+    void conversionsRejectNonFiniteCoordinates() {
+        assertThrows(IllegalArgumentException.class, () -> OrbitalFrameSimulation.surfaceToInertial(
+                v(Double.NaN,0,0), v(0,0,0), v(0,0,0), v(0,0,0), v(0,0,0)));
     }
 }

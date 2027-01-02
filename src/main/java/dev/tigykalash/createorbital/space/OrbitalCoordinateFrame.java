@@ -82,11 +82,13 @@ public final class OrbitalCoordinateFrame {
         if (!finite(surfacePosition) || !finite(surfaceVelocity)) {
             throw new IllegalArgumentException("Vessel kinematics must be finite");
         }
-        Vector3d position = new Vector3d(surfacePosition)
-                .sub(surfaceAnchor(bodyId, system, gameTime))
-                .add(deepSpaceCentre(bodyId, system, gameTime));
-        Vector3d velocity = new Vector3d(surfaceVelocity).add(orbitalVelocity(bodyId, gameTime));
-        return new Kinematics(position, velocity);
+        OrbitalFrameSimulation.Kinematics converted = OrbitalFrameSimulation.surfaceToInertial(
+                toVector(surfacePosition),
+                toVector(surfaceAnchor(bodyId, system, gameTime)),
+                toVector(deepSpaceCentre(bodyId, system, gameTime)),
+                toVector(surfaceVelocity),
+                toVector(orbitalVelocity(bodyId, gameTime)));
+        return new Kinematics(toJoml(converted.position()), toJoml(converted.velocity()));
     }
 
     /** Convert a deep-space inertial state to the static local planetary surface frame. */
@@ -97,11 +99,13 @@ public final class OrbitalCoordinateFrame {
         if (!finite(deepSpacePosition) || !finite(deepSpaceVelocity)) {
             throw new IllegalArgumentException("Vessel kinematics must be finite");
         }
-        Vector3d position = new Vector3d(deepSpacePosition)
-                .sub(deepSpaceCentre(bodyId, system, gameTime))
-                .add(surfaceAnchor(bodyId, system, gameTime));
-        Vector3d velocity = new Vector3d(deepSpaceVelocity).sub(orbitalVelocity(bodyId, gameTime));
-        return new Kinematics(position, velocity);
+        OrbitalFrameSimulation.Kinematics converted = OrbitalFrameSimulation.inertialToSurface(
+                toVector(deepSpacePosition),
+                toVector(surfaceAnchor(bodyId, system, gameTime)),
+                toVector(deepSpaceCentre(bodyId, system, gameTime)),
+                toVector(deepSpaceVelocity),
+                toVector(orbitalVelocity(bodyId, gameTime)));
+        return new Kinematics(toJoml(converted.position()), toJoml(converted.velocity()));
     }
 
     private static void requireFrame(String bodyId, SolarSystemSavedData system) {
@@ -111,6 +115,14 @@ public final class OrbitalCoordinateFrame {
         if (system == null || !system.isInitialized()) {
             throw new IllegalStateException("Solar system physical anchor is not initialized");
         }
+    }
+
+    private static OrbitalMechanicsSimulation.Vector3 toVector(Vector3d vector) {
+        return new OrbitalMechanicsSimulation.Vector3(vector.x, vector.y, vector.z);
+    }
+
+    private static Vector3d toJoml(OrbitalMechanicsSimulation.Vector3 vector) {
+        return new Vector3d(vector.x(), vector.y(), vector.z());
     }
 
     private static boolean finite(Vector3d vector) {
