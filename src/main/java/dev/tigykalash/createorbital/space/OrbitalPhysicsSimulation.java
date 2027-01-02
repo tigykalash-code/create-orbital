@@ -105,6 +105,14 @@ public final class OrbitalPhysicsSimulation {
         return OrbitalMechanicsSimulation.gravitationalParameter(surfaceGravity, radius);
     }
 
+    /** Game-scaled mass parameter used only with the compressed interplanetary ephemeris. */
+    private static double patchedConicGravitationalParameter(String bodyId) {
+        if ("sol".equals(bodyId)) return OrbitalNavigationSimulation.solarGravitationalParameter();
+        double radius = visualSurfaceRadius(bodyId);
+        double surfaceGravity = CelestialEnvironmentSimulation.profile(bodyId).surfaceGravityG();
+        return OrbitalMechanicsSimulation.gravitationalParameter(surfaceGravity, radius);
+    }
+
     /** The Overworld uses its normal terrain around y=64; generated spherical bodies use y=96. */
     public static CelestialSystem.Position centre(
             String bodyId, SolarSystemSavedData system, long gameTime) {
@@ -167,8 +175,8 @@ public final class OrbitalPhysicsSimulation {
         double minimum = visualSurfaceRadius(body.id()) * 12.0D;
         double maximum = Math.max(minimum, orbitalRadius * 0.45D);
         return OrbitalMechanicsSimulation.sphereOfInfluenceRadius(
-                orbitalRadius, gravitationalParameter(body.id()),
-                gravitationalParameter(parent.id()), minimum, maximum);
+                orbitalRadius, patchedConicGravitationalParameter(body.id()),
+                patchedConicGravitationalParameter(parent.id()), minimum, maximum);
     }
 
     /** Compatibility overload: select only the nearest body's gravity source. */
