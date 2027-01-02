@@ -296,3 +296,9 @@
 - [x] Fade the sky according to the existing atmospheric pressure model.
 - [ ] Test camera orientation, planet scale, and visual transitions in a live client.
 - [ ] Add detailed surface textures, cloud layers, and atmospheric scattering.
+### Dev.167 — timed maneuver nodes
+- [x] Predict next ascending and descending node crossings from Kepler's equation.
+- [x] Calculate plane-change impulse estimates at each node.
+- [x] Display node ETA and ideal delta-v in the transfer-plan MFD.
+- [x] Add tests for inclined circular/elliptical, coplanar and open trajectories.
+- [ ] Extend node targeting to selectable body planes and draw AN/DN markers on the graphical map.

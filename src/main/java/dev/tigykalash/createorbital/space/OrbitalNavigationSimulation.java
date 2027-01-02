@@ -234,6 +234,91 @@ public final class OrbitalNavigationSimulation {
         return result > Math.PI ? result - TWO_PI : result;
     }
 
+    public record NodePass(boolean valid, String label, double timeToNodeSeconds,
+                           long timeToNodeTicks, double trueAnomalyDegrees,
+                           double longitudeDegrees, double planeChangeDeltaV) {
+        public boolean isFinite() {
+            return valid && Double.isFinite(timeToNodeSeconds) && timeToNodeSeconds >= 0.0D
+                    && Double.isFinite(trueAnomalyDegrees) && Double.isFinite(longitudeDegrees)
+                    && Double.isFinite(planeChangeDeltaV) && planeChangeDeltaV >= 0.0D;
+        }
+    }
+
+    public record ManeuverNodes(boolean valid, NodePass ascending, NodePass descending, String message) {
+        public boolean isFinite() {
+            return valid && ascending != null && descending != null
+                    && ascending.isFinite() && descending.isFinite();
+        }
+    }
+
+    /**
+     * Predicts the next ascending and descending crossings of the XZ reference plane.
+     * Uses Kepler's equation, so the prediction remains correct on eccentric bound orbits.
+     * The reported impulse is the ideal instantaneous inclination correction to that plane.
+     */
+    public static ManeuverNodes predictManeuverNodes(
+            OrbitalMechanicsSimulation.OrbitElements orbit, double gravitationalParameter) {
+        if (orbit == null || !orbit.bound() || !orbit.isFinite()
+                || !Double.isFinite(gravitationalParameter) || gravitationalParameter <= 0.0D
+                || orbit.semiMajorAxis() <= 0.0D || orbit.eccentricity() < 0.0D
+                || orbit.eccentricity() >= 1.0D || orbit.periodSeconds() <= 0.0D) {
+            return invalidNodes("Для узлов нужна рассчитанная замкнутая орбита.");
+        }
+        double inclination = Math.max(0.0D, Math.min(180.0D, orbit.inclinationDegrees()));
+        if (inclination < 0.05D || inclination > 179.95D) {
+            return invalidNodes("УЗЛЫ НЕ ОПРЕДЕЛЕНЫ: ОРБИТА В ОПОРНОЙ ПЛОСКОСТИ.");
+        }
+        double argumentPeriapsis = Math.toRadians(orbit.argumentOfPeriapsisDegrees());
+        double currentTrueAnomaly = Math.toRadians(orbit.trueAnomalyDegrees());
+        double ascendingTrueAnomaly = positiveAngle(-argumentPeriapsis);
+        double descendingTrueAnomaly = positiveAngle(Math.PI - argumentPeriapsis);
+        NodePass ascending = nodePass("AN", ascendingTrueAnomaly, currentTrueAnomaly,
+                orbit, gravitationalParameter, inclination, orbit.ascendingNodeLongitudeDegrees());
+        NodePass descending = nodePass("DN", descendingTrueAnomaly, currentTrueAnomaly,
+                orbit, gravitationalParameter, inclination, orbit.ascendingNodeLongitudeDegrees() + 180.0D);
+        if (ascending == null || descending == null || !ascending.isFinite() || !descending.isFinite()) {
+            return invalidNodes("Не удалось рассчитать пересечение орбитальной плоскости.");
+        }
+        return new ManeuverNodes(true, ascending, descending,
+                "AN/DN — следующие пересечения опорной плоскости; импульс рассчитан для смены наклонения.");
+    }
+
+    private static NodePass nodePass(String label, double targetTrueAnomaly, double currentTrueAnomaly,
+                                     OrbitalMechanicsSimulation.OrbitElements orbit, double mu,
+                                     double inclinationDegrees, double longitudeDegrees) {
+        double eccentricity = orbit.eccentricity();
+        double currentMean = meanAnomaly(currentTrueAnomaly, eccentricity);
+        double targetMean = meanAnomaly(targetTrueAnomaly, eccentricity);
+        double meanMotion = TWO_PI / orbit.periodSeconds();
+        if (!Double.isFinite(currentMean) || !Double.isFinite(targetMean)
+                || !Double.isFinite(meanMotion) || meanMotion <= 0.0D) return null;
+        double meanTravel = positiveAngle(targetMean - currentMean);
+        double seconds = meanTravel / meanMotion;
+        double semiLatusRectum = orbit.semiMajorAxis() * (1.0D - eccentricity * eccentricity);
+        double radius = semiLatusRectum / (1.0D + eccentricity * Math.cos(targetTrueAnomaly));
+        double speedSquared = mu * (2.0D / radius - 1.0D / orbit.semiMajorAxis());
+        if (!Double.isFinite(seconds) || !Double.isFinite(radius) || radius <= 0.0D
+                || !Double.isFinite(speedSquared) || speedSquared < 0.0D) return null;
+        double speed = Math.sqrt(speedSquared);
+        double deltaV = 2.0D * speed * Math.sin(Math.toRadians(inclinationDegrees) * 0.5D);
+        long ticks = Math.max(0L, Math.min(Long.MAX_VALUE / 4L, Math.round(seconds * 20.0D)));
+        return new NodePass(true, label, seconds, ticks, Math.toDegrees(targetTrueAnomaly),
+                positiveAngle(Math.toRadians(longitudeDegrees)) * 180.0D / Math.PI, deltaV);
+    }
+
+    private static double meanAnomaly(double trueAnomaly, double eccentricity) {
+        double root = Math.sqrt((1.0D - eccentricity) / (1.0D + eccentricity));
+        double eccentricAnomaly = 2.0D * Math.atan2(
+                root * Math.sin(trueAnomaly * 0.5D), Math.cos(trueAnomaly * 0.5D));
+        eccentricAnomaly = positiveAngle(eccentricAnomaly);
+        return positiveAngle(eccentricAnomaly - eccentricity * Math.sin(eccentricAnomaly));
+    }
+
+    private static ManeuverNodes invalidNodes(String message) {
+        NodePass invalid = new NodePass(false, "--", 0.0D, 0L, 0.0D, 0.0D, 0.0D);
+        return new ManeuverNodes(false, invalid, invalid, message);
+    }
+
     private static TransferPlan invalid(String message) {
         return new TransferPlan(false, false, false, 0L, 0L,
                 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, message);

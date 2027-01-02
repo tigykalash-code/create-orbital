@@ -730,3 +730,9 @@ Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build
 - The renderer uses the same CelestialSystem ephemeris and saved solar-system origin that the physics and navigation MFD use.
 - The visible sky transitions with the existing atmospheric pressure curve as the rocket climbs from a surface world.
 - This is a first visual implementation: final planet textures, volumetric atmospheric scattering, and an in-game camera/scale check remain to be completed.
+## Dev.167 — timed ascending and descending maneuver nodes
+
+- Orbital navigation now predicts the next ascending and descending reference-plane crossings from the vessel's measured orbital elements.
+- Node times use eccentric anomaly and mean anomaly, so non-circular bound orbits are handled rather than assuming uniform angular motion.
+- The transfer-plan MFD includes time-to-AN and time-to-DN plus the ideal impulse to remove current inclination at each node.
+- Node guidance is unavailable on open trajectories or when the vessel is already coplanar with the reference plane; it does not invent a fake node.

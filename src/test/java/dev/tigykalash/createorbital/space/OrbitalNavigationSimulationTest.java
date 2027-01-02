@@ -94,6 +94,56 @@ class OrbitalNavigationSimulationTest {
     }
 
     @Test
+    void predictsNextAscendingAndDescendingNodesForEllipticalOrbit() {
+        double mu = 12_000.0D;
+        double a = 500.0D;
+        double e = 0.25D;
+        double period = 2.0D * Math.PI * Math.sqrt(a * a * a / mu);
+        var orbit = new OrbitalMechanicsSimulation.OrbitElements(true, a, e, a * (1.0D - e),
+                a * (1.0D + e), period, -mu / (2.0D * a), 0.0D, 35.0D,
+                72.0D, 40.0D, 100.0D);
+        var nodes = OrbitalNavigationSimulation.predictManeuverNodes(orbit, mu);
+        assertTrue(nodes.isFinite());
+        assertEquals("AN", nodes.ascending().label());
+        assertEquals("DN", nodes.descending().label());
+        assertTrue(nodes.ascending().timeToNodeSeconds() >= 0.0D);
+        assertTrue(nodes.descending().timeToNodeSeconds() >= 0.0D);
+        assertTrue(nodes.ascending().timeToNodeSeconds() < period);
+        assertTrue(nodes.descending().timeToNodeSeconds() < period);
+        assertEquals(72.0D, nodes.ascending().longitudeDegrees(), 1.0E-9D);
+        assertEquals(252.0D, nodes.descending().longitudeDegrees(), 1.0E-9D);
+        assertTrue(nodes.ascending().planeChangeDeltaV() > 0.0D);
+        assertTrue(nodes.descending().planeChangeDeltaV() > 0.0D);
+    }
+
+    @Test
+    void circularInclinedOrbitUsesArgumentOfLatitudeForNodeTimes() {
+        double mu = 10_000.0D;
+        double radius = 200.0D;
+        double speed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
+        double period = 2.0D * Math.PI * radius / speed;
+        var orbit = new OrbitalMechanicsSimulation.OrbitElements(true, radius, 0.0D,
+                radius, radius, period, -mu / (2.0D * radius), 0.0D, 60.0D,
+                15.0D, 0.0D, 90.0D);
+        var nodes = OrbitalNavigationSimulation.predictManeuverNodes(orbit, mu);
+        assertTrue(nodes.isFinite());
+        assertEquals(period * 0.75D, nodes.ascending().timeToNodeSeconds(), 1.0E-7D);
+        assertEquals(period * 0.25D, nodes.descending().timeToNodeSeconds(), 1.0E-7D);
+    }
+
+    @Test
+    void coplanarAndOpenOrbitsDoNotInventAscendingOrDescendingNodes() {
+        var coplanar = new OrbitalMechanicsSimulation.OrbitElements(true, 200.0D, 0.0D,
+                200.0D, 200.0D, 100.0D, -1.0D, 0.0D, 0.0D, 0.0D, 0.0D, 45.0D);
+        assertFalse(OrbitalNavigationSimulation.predictManeuverNodes(coplanar, 100.0D).valid());
+        var open = new OrbitalMechanicsSimulation.OrbitElements(false, -200.0D, 1.5D,
+                0.0D, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 1.0D,
+                0.0D, 20.0D, 0.0D, 0.0D, 45.0D);
+        assertFalse(OrbitalNavigationSimulation.predictManeuverNodes(open, 100.0D).valid());
+        assertFalse(OrbitalNavigationSimulation.predictManeuverNodes(null, 100.0D).valid());
+    }
+
+    @Test
     void sameBodyOrStarTargetsAreRejected() {
         assertFalse(OrbitalNavigationSimulation.planTransfer("terra", "terra", 0L).valid());
         assertFalse(OrbitalNavigationSimulation.planTransfer("terra", "sol", 0L).valid());

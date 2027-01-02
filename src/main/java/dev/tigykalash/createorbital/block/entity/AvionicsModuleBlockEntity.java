@@ -2384,6 +2384,23 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         return days + "d" + (hours % 24L) + "h";
     }
 
+    private OrbitalNavigationSimulation.ManeuverNodes getCurrentManeuverNodes() {
+        if (!craftOrbitTelemetryValid || !craftOrbitBound || craftOrbitPeriapsis <= 0.0D
+                || craftOrbitApoapsis <= 0.0D || craftOrbitPeriodSeconds <= 0.0D) {
+            return OrbitalNavigationSimulation.predictManeuverNodes(null, 0.0D);
+        }
+        String bodyId = flightState.currentBodyId();
+        double mu = OrbitalPhysicsSimulation.gravitationalParameter(bodyId);
+        double semiMajorAxis = (craftOrbitPeriapsis + craftOrbitApoapsis) * 0.5D;
+        double energy = -mu / (2.0D * semiMajorAxis);
+        OrbitalMechanicsSimulation.OrbitElements orbit = new OrbitalMechanicsSimulation.OrbitElements(
+                true, semiMajorAxis, craftOrbitEccentricity, craftOrbitPeriapsis, craftOrbitApoapsis,
+                craftOrbitPeriodSeconds, energy, craftOrbitRadialVelocity, craftOrbitInclinationDegrees,
+                craftOrbitAscendingNodeLongitudeDegrees, craftOrbitArgumentOfPeriapsisDegrees,
+                craftOrbitTrueAnomalyDegrees);
+        return OrbitalNavigationSimulation.predictManeuverNodes(orbit, mu);
+    }
+
     public String[] getTransferPlanRows(long gameTime) {
         String target = CelestialSystem.findBody(flightState.targetBodyId())
                 .map(CelestialSystem.Body::nameRu).orElse(flightState.targetBodyId());
@@ -2444,6 +2461,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         double planeChangeDeltaV = OrbitalNavigationSimulation.planeChangeDeltaV(
                 flightState.currentBodyId(), flightState.targetBodyId(), gameTime);
         String planeChange = String.format(Locale.ROOT, "PLANE MIN DV %.2f", planeChangeDeltaV);
+        OrbitalNavigationSimulation.ManeuverNodes nodes = getCurrentManeuverNodes();
+        String ascendingNode = nodes.valid()
+                ? "AN T+" + formatPlanDuration(nodes.ascending().timeToNodeTicks())
+                    + String.format(Locale.ROOT, " DV %.1f", nodes.ascending().planeChangeDeltaV())
+                : "AN -- / " + nodes.message();
+        String descendingNode = nodes.valid()
+                ? "DN T+" + formatPlanDuration(nodes.descending().timeToNodeTicks())
+                    + String.format(Locale.ROOT, " DV %.1f", nodes.descending().planeChangeDeltaV())
+                : "DN --";
         String mode = plan.localRoute() ? "LOCAL RENDEZVOUS" : "HOHMANN TRANSFER";
         return new String[]{
                 "-- TRANSFER PLAN --",
@@ -2454,7 +2480,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 phase,
                 impulse,
                 arrival,
-                planeChange
+                planeChange,
+                ascendingNode,
+                descendingNode
         };
     }
 
