@@ -11,19 +11,33 @@ public final class ThermalProtectionSimulation {
     private ThermalProtectionSimulation() { }
 
     public static double hullExposureRate(double densityRatio, double speed) {
-        if (!Double.isFinite(densityRatio) || !Double.isFinite(speed)
-                || densityRatio < MIN_DAMAGE_DENSITY || speed < MIN_ENTRY_SPEED) return 0.0D;
+        return hullExposureRate(densityRatio, speed, 1.0D);
+    }
+
+    /** Incidence is the cosine-like alignment of an exposed face with airflow. */
+    public static double hullExposureRate(double densityRatio, double speed, double incidence) {
+        if (!Double.isFinite(densityRatio) || !Double.isFinite(speed) || !Double.isFinite(incidence)
+                || densityRatio < MIN_DAMAGE_DENSITY || speed < MIN_ENTRY_SPEED || incidence <= 0.0D) {
+            return 0.0D;
+        }
         double excessSpeed = Math.max(0.0D, speed - 20.0D);
-        return finiteClamp(Math.max(0.0D, densityRatio) * excessSpeed * excessSpeed / 8_000.0D,
-                0.0D, MAX_HULL_EXPOSURE_RATE, 0.0D);
+        double alignment = Math.max(0.0D, Math.min(1.0D, incidence));
+        double rate = Math.max(0.0D, densityRatio) * excessSpeed * excessSpeed
+                * alignment / 8_000.0D;
+        return finiteClamp(rate, 0.0D, MAX_HULL_EXPOSURE_RATE, 0.0D);
     }
 
     public static double nextExposure(double previousSeconds, double densityRatio,
                                       double speed, double deltaSeconds) {
+        return nextExposure(previousSeconds, densityRatio, speed, 1.0D, deltaSeconds);
+    }
+
+    public static double nextExposure(double previousSeconds, double densityRatio,
+                                      double speed, double incidence, double deltaSeconds) {
         double previous = finiteClamp(previousSeconds, 0.0D, HULL_FAILURE_EXPOSURE, 0.0D);
         if (!Double.isFinite(deltaSeconds) || deltaSeconds <= 0.0D) return previous;
         return Math.min(HULL_FAILURE_EXPOSURE,
-                previous + hullExposureRate(densityRatio, speed) * Math.min(deltaSeconds, 2.0D));
+                previous + hullExposureRate(densityRatio, speed, incidence) * Math.min(deltaSeconds, 2.0D));
     }
 
     public static boolean shouldBreakHull(double exposureSeconds) {
@@ -42,6 +56,11 @@ public final class ThermalProtectionSimulation {
     public static boolean shouldRenderEntryEffects(double densityRatio, double speed) {
         return Double.isFinite(densityRatio) && Double.isFinite(speed)
                 && densityRatio >= 0.005D && speed >= 30.0D;
+    }
+
+    public static boolean shouldCreateSonicShockwave(double densityRatio, double speed) {
+        return Double.isFinite(densityRatio) && Double.isFinite(speed)
+                && densityRatio >= 0.08D && speed >= 90.0D;
     }
 
     private static double finiteClamp(double value, double min, double max, double fallback) {

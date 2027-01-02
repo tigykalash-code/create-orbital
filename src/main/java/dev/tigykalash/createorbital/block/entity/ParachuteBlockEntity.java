@@ -78,8 +78,22 @@ public final class ParachuteBlockEntity extends BlockEntity implements BlockEnti
         if (lastParticleTick == Long.MIN_VALUE || now - lastParticleTick >= 8L) {
             lastParticleTick = now;
             Vector3d origin = new Vector3d(subLevel.logicalPose().position());
+            Vector3d flow = new Vector3d(velocity).normalize();
+            Vector3d reference = Math.abs(flow.y) < 0.9D
+                    ? new Vector3d(0.0D, 1.0D, 0.0D) : new Vector3d(1.0D, 0.0D, 0.0D);
+            Vector3d u = flow.cross(reference, new Vector3d()).normalize();
+            Vector3d v = flow.cross(u, new Vector3d()).normalize();
+            Vector3d canopy = new Vector3d(origin).fma(-3.2D, flow);
+            for (int i = 0; i < 24; i++) {
+                double angle = Math.PI * 2.0D * i / 24.0D;
+                double x = canopy.x + 2.2D * (u.x * Math.cos(angle) + v.x * Math.sin(angle));
+                double y = canopy.y + 2.2D * (u.y * Math.cos(angle) + v.y * Math.sin(angle));
+                double z = canopy.z + 2.2D * (u.z * Math.cos(angle) + v.z * Math.sin(angle));
+                serverLevel.sendParticles(ParticleTypes.CLOUD, x, y, z,
+                        1, 0.06D, 0.06D, 0.06D, 0.01D);
+            }
             serverLevel.sendParticles(ParticleTypes.CLOUD,
-                    origin.x, origin.y + 3.0D, origin.z, 8, 1.8D, 0.5D, 1.8D, 0.015D);
+                    canopy.x, canopy.y, canopy.z, 5, 0.5D, 0.5D, 0.5D, 0.012D);
         }
     }
 

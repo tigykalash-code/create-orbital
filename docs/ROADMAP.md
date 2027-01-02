@@ -191,3 +191,16 @@
 - [x] Unit tests for thermal exposure, destruction thresholds, parachute drag and entry effects.
 - [ ] Parachute canopy 3D model (preview and approval before integration).
 - [ ] In-game validation across hull geometries and Copycats material variants.
+
+
+### Dev.156 — atmosphere and visual re-entry
+- [x] Evaluate heating on every exposed airflow-facing face; include underside and oblique incidence.
+- [x] Protect Copycats only when their selected block material matches the thermal material tag.
+- [x] Separate atmospheric pressure from mass density and correct density using local temperature.
+- [x] Apply thermal-shield surface coverage to the hull heating model.
+- [x] Add a dedicated THERMAL MFD page and synchronize its persistent state.
+- [x] Add client plasma/smoke effects on actual exposed craft faces.
+- [x] Add a density-gated sonic shockwave and particle canopy for deployed parachutes.
+- [x] Add automated tests for incidence, atmosphere temperature correction and shield coverage.
+- [ ] Validate hull destruction, canopy drag, Copycats materials and effects in an actual game session.
+- [ ] Approve and integrate the final parachute canopy model.

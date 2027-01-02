@@ -73,6 +73,18 @@ public final class AtmosphericHeatingSimulation {
             double speed,
             double deltaSeconds
     ) {
+        return tick(previous, densityRatio, ambientTemperatureC, speed, deltaSeconds, 0.0D);
+    }
+
+    /** Shield coverage reduces the hull heat load without hiding block-level exposure. */
+    public static State tick(
+            State previous,
+            double densityRatio,
+            double ambientTemperatureC,
+            double speed,
+            double deltaSeconds,
+            double shieldCoverage
+    ) {
         State state = previous == null ? State.initial() : previous;
         if (!Double.isFinite(deltaSeconds) || deltaSeconds <= 0.0D) return state;
 
@@ -83,8 +95,9 @@ public final class AtmosphericHeatingSimulation {
         double safeSpeed = finiteClamp(speed, 0.0D, 1_000.0D, 0.0D);
 
         double densityRoot = Math.sqrt(density);
+        double coverage = finiteClamp(shieldCoverage, 0.0D, 0.95D, 0.0D);
         double aerodynamicHeating = HEATING_COEFFICIENT
-                * densityRoot * safeSpeed * safeSpeed * safeSpeed;
+                * densityRoot * safeSpeed * safeSpeed * safeSpeed * (1.0D - coverage * 0.90D);
         double coolingCoefficient = RADIATIVE_COOLING_RATE
                 + CONVECTIVE_COOLING_RATE * densityRoot;
         double cooling = (state.hullTemperatureC() - ambient) * coolingCoefficient;

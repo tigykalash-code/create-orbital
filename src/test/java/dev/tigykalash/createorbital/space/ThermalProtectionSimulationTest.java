@@ -13,11 +13,26 @@ class ThermalProtectionSimulationTest {
     }
 
     @Test
+    void faceIncidenceControlsAerodynamicHeating() {
+        double frontal = ThermalProtectionSimulation.hullExposureRate(1.0D, 100.0D, 1.0D);
+        double angled = ThermalProtectionSimulation.hullExposureRate(1.0D, 100.0D, 0.5D);
+        assertTrue(frontal > angled);
+        assertEquals(0.0D, ThermalProtectionSimulation.hullExposureRate(1.0D, 100.0D, 0.0D));
+    }
+
+    @Test
     void exposedHullAccumulatesDamageAndEventuallyFails() {
         double exposure = 0.0D;
         for (int i = 0; i < 40; i++)
             exposure = ThermalProtectionSimulation.nextExposure(exposure, 1.0D, 100.0D, 0.25D);
         assertTrue(ThermalProtectionSimulation.shouldBreakHull(exposure));
+    }
+
+    @Test
+    void obliqueSurfaceHeatsMoreSlowlyThanFrontalSurface() {
+        double frontal = ThermalProtectionSimulation.nextExposure(0.0D, 1.0D, 100.0D, 1.0D, 0.5D);
+        double side = ThermalProtectionSimulation.nextExposure(0.0D, 1.0D, 100.0D, 0.25D, 0.5D);
+        assertTrue(frontal > side);
     }
 
     @Test
@@ -36,10 +51,13 @@ class ThermalProtectionSimulationTest {
     }
 
     @Test
-    void entryEffectsNeedAirAndSufficientSpeed() {
+    void entryAndSonicEffectsNeedAirAndSufficientSpeed() {
         assertFalse(ThermalProtectionSimulation.shouldRenderEntryEffects(0.0D, 100.0D));
         assertFalse(ThermalProtectionSimulation.shouldRenderEntryEffects(1.0D, 10.0D));
         assertTrue(ThermalProtectionSimulation.shouldRenderEntryEffects(0.1D, 100.0D));
+        assertFalse(ThermalProtectionSimulation.shouldCreateSonicShockwave(0.0D, 120.0D));
+        assertFalse(ThermalProtectionSimulation.shouldCreateSonicShockwave(1.0D, 50.0D));
+        assertTrue(ThermalProtectionSimulation.shouldCreateSonicShockwave(0.1D, 100.0D));
     }
 
     @Test

@@ -70,6 +70,23 @@ class CelestialEnvironmentSimulationTest {
         assertTrue(terraHigh < terraSurface);
         assertTrue(venusSurface > terraSurface);
         assertEquals(0.0D, CelestialEnvironmentSimulation.densityRatioAt("luna", 0.0D));
+        assertEquals(0.0D, CelestialEnvironmentSimulation.pressureKpaAt("luna", 0.0D));
+    }
+
+    @Test
+    void coldAtmosphereHasHigherDensityThanPressureRatioAlone() {
+        double titanPressureRatio = CelestialEnvironmentSimulation.pressureKpaAt("titan", 0.0D) / 101.3D;
+        double titanDensity = CelestialEnvironmentSimulation.densityRatioAt("titan", 0.0D);
+        assertTrue(titanDensity > titanPressureRatio);
+        assertEquals(1.0D, CelestialEnvironmentSimulation.densityRatioAt("terra", 0.0D), 1.0E-9D);
+    }
+
+    @Test
+    void pressureAndDensityUseSeparateProfiles() {
+        double pressure = CelestialEnvironmentSimulation.pressureKpaAt("venus", 0.0D);
+        double density = CelestialEnvironmentSimulation.densityRatioAt("venus", 0.0D);
+        assertEquals(9_200.0D, pressure, 0.01D);
+        assertTrue(density < pressure / 101.3D);
     }
 
     @Test
