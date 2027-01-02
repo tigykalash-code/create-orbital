@@ -72,10 +72,21 @@ import org.joml.Vector3d;
  */
 public final class AvionicsModuleBlockEntity extends BlockEntity implements BlockEntitySubLevelActor {
     /** Client snapshot used by the vector solar-system navigation display. */
-    public record SolarMapRenderData(String selectedBodyId, String currentBodyId,
-                                     String targetBodyId, long gameTime, int zoomLevel,
-                                     CelestialSystem.Position shipPosition,
-                                     OrbitalFlightSimulation.Phase phase) { }
+    /** Shared client snapshot for the Solar Map and celestial sky renderer. */
+    public record SolarMapRenderData(
+            String selectedBodyId,
+            String currentBodyId,
+            String targetBodyId,
+            long gameTime,
+            int zoomLevel,
+            CelestialSystem.Position shipPosition,
+            OrbitalFlightSimulation.Phase phase,
+            double systemOriginX,
+            double systemOriginZ,
+            boolean anchorValid,
+            boolean inertialFrame,
+            boolean showMapPage
+    ) { }
 
 
     private static final int SCAN_INTERVAL = 20;
@@ -2507,8 +2518,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     }
 
     /** Supplies the same ephemeris and telemetry as the text solar map to the graphical renderer. */
+    /** Supplies synchronized coordinates to the graphical map and world-space sky. */
     public SolarMapRenderData getSolarMapRenderData() {
-        if (!isDisplayModule() || displayPage != 5) return null;
+        if (!isDisplayModule()) return null;
         AvionicsModuleBlockEntity computer = getLinkedComputer();
         if (computer == null || !computer.isPowered()) return null;
         Level level = getLevel();
@@ -2522,9 +2534,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 ? computer.getFlightMapPosition(mapTime) : null;
         return new SolarMapRenderData(selected, computer.flightState.currentBodyId(),
                 computer.flightState.targetBodyId(), mapTime, solarMapZoomLevel,
-                ship, computer.flightState.phase());
+                ship, computer.flightState.phase(), computer.solarSystemOffsetX,
+                computer.solarSystemOffsetZ, computer.solarSystemEpochValid,
+                inertialFrame, displayPage == 5);
     }
-
     public String[] getDisplayRows() {
         AvionicsModuleBlockEntity computer = getLinkedComputer();
         if (computer == null)

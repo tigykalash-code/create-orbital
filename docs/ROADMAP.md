@@ -288,3 +288,11 @@
 ### Dev.165 — resource integration fix
 - [x] Add stage separator and obsidian shield names through the existing translation-merge task.
 - [x] Remove the duplicate source locale file so resource processing and sourcesJar remain deterministic.
+
+### Dev.166 — dynamic celestial sky
+- [x] Render a starfield in the deep-space dimension.
+- [x] Render procedural planetary discs at ephemeris positions.
+- [x] Use the shared saved solar-system origin and surface/inertial map-time rules.
+- [x] Fade the sky according to the existing atmospheric pressure model.
+- [ ] Test camera orientation, planet scale, and visual transitions in a live client.
+- [ ] Add detailed surface textures, cloud layers, and atmospheric scattering.

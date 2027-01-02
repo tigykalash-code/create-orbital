@@ -723,3 +723,10 @@ Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build
 
 - Fold stage-separator and obsidian thermal-shield names into the existing generated EN/RU translation merge, rather than shipping a duplicate locale file.
 - The Dev.164 map and block changes remain intact.
+
+## Dev.166 — dynamic celestial sky
+
+- Added a client-side AFTER_SKY renderer for a deterministic starfield and procedural planet discs in the deep-space dimension.
+- The renderer uses the same CelestialSystem ephemeris and saved solar-system origin that the physics and navigation MFD use.
+- The visible sky transitions with the existing atmospheric pressure curve as the rocket climbs from a surface world.
+- This is a first visual implementation: final planet textures, volumetric atmospheric scattering, and an in-game camera/scale check remain to be completed.

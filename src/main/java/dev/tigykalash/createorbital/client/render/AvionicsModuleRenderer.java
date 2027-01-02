@@ -33,8 +33,11 @@ public final class AvionicsModuleRenderer implements BlockEntityRenderer<Avionic
 
             AvionicsModuleBlockEntity.SolarMapRenderData mapData = module.getSolarMapRenderData();
             if (mapData != null) {
-                SolarMapMfdRenderer.render(mapData, poseStack, buffers);
-                return;
+                SolarSystemSkyRenderer.update(mapData);
+                if (mapData.showMapPage()) {
+                    SolarMapMfdRenderer.render(mapData, poseStack, buffers);
+                    return;
+                }
             }
 
             String[] rows = module.isDisplayModule() ? module.getDisplayRows()
