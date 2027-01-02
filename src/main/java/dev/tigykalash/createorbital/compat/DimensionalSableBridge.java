@@ -1,6 +1,7 @@
 package dev.tigykalash.createorbital.compat;
 
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.fml.ModList;
 import org.joml.Quaterniond;
@@ -12,6 +13,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 
 /** Optional reflection-only bridge to the Dimensional Sable 1.1.x ship warper. */
@@ -24,9 +27,29 @@ public final class DimensionalSableBridge {
     private static volatile boolean lookupAttempted;
     private static volatile boolean failureLogged;
 
-    public record WarpResult(boolean available, int movedSubLevels, String message, List<UUID> subLevelIds) {
+    public record WarpResult(
+            boolean available,
+            int movedSubLevels,
+            String message,
+            List<UUID> subLevelIds,
+            Map<UUID, Vector3d> originalVelocities
+    ) {
         public WarpResult {
             subLevelIds = subLevelIds == null ? List.of() : List.copyOf(subLevelIds);
+            Map<UUID, Vector3d> copy = new LinkedHashMap<>();
+            if (originalVelocities != null) {
+                originalVelocities.forEach((id, velocity) -> {
+                    if (id != null && velocity != null) copy.put(id, new Vector3d(velocity));
+                });
+            }
+            originalVelocities = Map.copyOf(copy);
+        }
+
+        @Override
+        public Map<UUID, Vector3d> originalVelocities() {
+            Map<UUID, Vector3d> copy = new LinkedHashMap<>();
+            originalVelocities.forEach((id, velocity) -> copy.put(id, new Vector3d(velocity)));
+            return Map.copyOf(copy);
         }
 
         public boolean succeeded() {
@@ -52,36 +75,45 @@ public final class DimensionalSableBridge {
         if (source == null || destination == null || destinationPosition == null
                 || !Double.isFinite(destinationPosition.x) || !Double.isFinite(destinationPosition.y)
                 || !Double.isFinite(destinationPosition.z)) {
-            return new WarpResult(false, 0, "INVALID TRANSITION DATA", List.of());
+            return new WarpResult(false, 0, "INVALID TRANSITION DATA", List.of(), Map.of());
         }
         if (!ModList.get().isLoaded(MOD_ID)) {
-            return new WarpResult(false, 0, "DIMENSIONAL SABLE NOT INSTALLED", List.of());
+            return new WarpResult(false, 0, "DIMENSIONAL SABLE NOT INSTALLED", List.of(), Map.of());
         }
 
         resolveMethods();
         if (warpMethod == null || groupMethod == null) {
-            return new WarpResult(false, 0, "DIMENSIONAL SABLE API NOT FOUND", List.of());
+            return new WarpResult(false, 0, "DIMENSIONAL SABLE API NOT FOUND", List.of(), Map.of());
         }
 
         try {
             Object rawGroup = groupMethod.invoke(null, source);
             if (!(rawGroup instanceof List<?> group) || group.isEmpty()) {
-                return new WarpResult(true, 0, "NO CONNECTED SUBLEVELS FOUND", List.of());
+                return new WarpResult(true, 0, "NO CONNECTED SUBLEVELS FOUND", List.of(), Map.of());
             }
             List<UUID> ids = new ArrayList<>(group.size());
+            Map<UUID, Vector3d> velocities = new LinkedHashMap<>();
             for (Object entry : group) {
-                if (entry instanceof ServerSubLevel subLevel) ids.add(subLevel.getUniqueId());
+                if (!(entry instanceof ServerSubLevel subLevel)) continue;
+                UUID id = subLevel.getUniqueId();
+                if (id == null) continue;
+                ids.add(id);
+                RigidBodyHandle handle = RigidBodyHandle.of(subLevel);
+                if (handle != null && handle.isValid()) {
+                    Vector3d velocity = handle.getLinearVelocity(new Vector3d());
+                    if (finite(velocity)) velocities.put(id, new Vector3d(velocity));
+                }
             }
             Object rawMoved = warpMethod.invoke(null, source, group, destination,
                     new Vector3d(destinationPosition), new Quaterniond());
             int moved = rawMoved instanceof Number number ? number.intValue() : 0;
             return new WarpResult(true, Math.max(0, moved),
-                    moved > 0 ? "SHIP TRANSITION COMPLETE" : "NO CONNECTED SUBLEVELS MOVED", ids);
+                    moved > 0 ? "SHIP TRANSITION COMPLETE" : "NO CONNECTED SUBLEVELS MOVED", ids, velocities);
         } catch (IllegalAccessException | InvocationTargetException | RuntimeException exception) {
             Throwable cause = exception instanceof InvocationTargetException invocation
                     && invocation.getCause() != null ? invocation.getCause() : exception;
             logFailure(cause);
-            return new WarpResult(true, 0, "TRANSITION FAILED - CHECK LOG", List.of());
+            return new WarpResult(true, 0, "TRANSITION FAILED - CHECK LOG", List.of(), Map.of());
         }
     }
 
