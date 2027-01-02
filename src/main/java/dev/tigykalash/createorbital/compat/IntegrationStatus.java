@@ -24,6 +24,7 @@ public final class IntegrationStatus {
         final boolean propulsion = isLoaded(mods, logger, "createpropulsion",
                 "Create Propulsion: Simulated");
         final boolean copycats = isLoaded(mods, logger, "copycats", "Copycats+");
+        final boolean dimensionalSable = isLoaded(mods, logger, "dimensionalsable", "Dimensional Sable");
 
         final boolean physicsStackAvailable = create && sable && simulated && aeronautics;
 
@@ -43,6 +44,9 @@ public final class IntegrationStatus {
         logger.info(copycats
                 ? "Copycats+ detected; thermal shielding reads the selected copycat material."
                 : "Copycats+ not detected; dedicated Orbital thermal tiles remain available.");
+        logger.info(dimensionalSable
+                ? "Dimensional Sable detected; cross-dimension physical ship transfers are available."
+                : "Dimensional Sable not detected; deep-space ship transfers remain disabled.");
     }
 
     private static boolean isLoaded(final ModList mods, final Logger logger,

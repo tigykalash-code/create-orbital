@@ -241,3 +241,15 @@
 - [x] Add parachute dynamic-pressure failure and canopy tear behavior.
 - [x] Add tests for shield wear and parachute stress envelopes.
 - [ ] Tune shield life and safe deployment envelopes with in-game atmospheric return tests.
+
+
+### Dev.161 — deep-space coordinate-frame foundation
+- [x] Register a void deep-space dimension and dimension type.
+- [x] Add reversible surface-anchor / moving-ephemeris position transforms.
+- [x] Include planetary orbital velocity when translating vessel inertial velocity.
+- [x] Add an optional Dimensional Sable 1.1.x reflection bridge for Sable ship transfer.
+- [x] Report the current frame on the ENVIRONMENT MFD.
+- [x] Add unit tests for round-trip frame transforms and nested moon velocities.
+- [ ] Wire automatic ascent/descent transitions through the dimensional warp API.
+- [ ] Apply dynamic ephemeris gravity and atmospheric forces in deep space.
+- [ ] Render moving planetary bodies in the deep-space sky.

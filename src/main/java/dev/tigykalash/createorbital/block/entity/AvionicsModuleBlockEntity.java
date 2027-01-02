@@ -19,6 +19,7 @@ import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
 import dev.tigykalash.createorbital.space.OrbitalMechanicsSimulation;
+import dev.tigykalash.createorbital.space.OrbitalDimensions;
 import dev.tigykalash.createorbital.space.OrbitalMotionSimulation;
 import dev.tigykalash.createorbital.space.OrbitalNavigationSimulation;
 import dev.tigykalash.createorbital.space.OrbitalPhysicsSimulation;
@@ -2389,6 +2390,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         .orElse(flightState.currentBodyId()).toUpperCase(Locale.ROOT);
         return new String[]{
                 "-- ENVIRONMENT --",
+                "FRAME " + (getLevel() != null && getLevel().dimension().equals(OrbitalDimensions.DEEP_SPACE)
+                        ? "INERTIAL" : "SURFACE"),
                 "LOC " + body,
                 String.format(Locale.ROOT, "ALT %5.0fm", conditions.altitude()),
                 String.format(Locale.ROOT, "PRESS %6.2fkPa", conditions.pressureKpa()),

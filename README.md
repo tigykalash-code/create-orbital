@@ -677,3 +677,14 @@ This keeps the ephemeris internally coherent for nested systems. Generated block
 - Added tests for slower shield ablation, shield recovery outside strong heating and parachute overload limits.
 
 The shield wear and canopy stress thresholds are gameplay tuning parameters; final balance requires a full in-game re-entry and landing test.
+
+
+## Dev.161 — deep-space dimension and coordinate-frame foundation
+
+- Added an empty `create_orbital:deep_space` dimension with an airless void generator and a dedicated dimension type.
+- Added a planetary coordinate-frame transform that converts vessel position and velocity between a fixed voxel surface anchor and the moving heliocentric ephemeris.
+- Orbital velocity is calculated from the nested planetary ephemeris with a centred finite difference; the transform is reversible, including velocity.
+- Added an optional reflection bridge for Dimensional Sable 1.1.x. Without that add-on, Create: Orbital still loads and reports that cross-dimension ship transfer is unavailable.
+- Added the frame state to the ENVIRONMENT MFD and automated tests for Terra, Luna and nested orbital velocity.
+
+This milestone establishes the coordinate math and destination world. The live auto-warp trigger and dynamic gravity in the deep-space frame are the next integration step; merely creating the dimension does not yet move a spacecraft into it.
