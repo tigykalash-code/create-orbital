@@ -65,8 +65,8 @@ public final class PlanetaryWeatherSimulation {
 
         return switch (bodyId) {
             case "terra" -> {
-                if (kind == PlanetaryBiomeSimulation.Kind.TERRA_POLAR) {
-                    yield signal > 0.45D ? state(Type.SNOW, "Снегопад", 5.0D + signal * 8.0D,
+                if (kind == PlanetaryBiomeSimulation.Kind.TERRA_POLAR && signal > 0.45D) {
+                    yield state(Type.SNOW, "Снегопад", 5.0D + signal * 8.0D,
                             0.55D, -8.0D, signal);
                 }
                 if (signal > 0.91D) yield state(Type.RAIN, "Ливень", 9.0D + signal * 8.0D,

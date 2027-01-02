@@ -340,3 +340,8 @@
 - Added unit tests for biome classification, weather determinism, vacuum regions and weather-cycle variation.
 - Existing planets already generated in older saves retain their previous block palette until regenerated; biome/weather classification and EVA reports work on existing generated bodies.
 - In-game visual verification of the new surface palettes, weather particles, and map controls remains required.
+
+
+## Dev.174 — weather-cycle compile correction
+
+- Corrected the polar-snow branch in the Terra weather switch expression so the new planetary weather system compiles cleanly.
