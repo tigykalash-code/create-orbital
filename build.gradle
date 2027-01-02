@@ -144,6 +144,23 @@ abstract class VerifyCompatibilityArtifacts extends DefaultTask {
             logger.lifecycle("Compatibility artifact resolved: ${artifact.name} (${artifact.length()} bytes)")
             def jar = new java.util.jar.JarFile(artifact)
             try {
+                def entries = []
+                def enumeration = jar.entries()
+                while (enumeration.hasMoreElements()) {
+                    entries << enumeration.nextElement().name
+                }
+                if (artifact.name.contains("Iq9c4mLa")) {
+                    logger.lifecycle("Dimensional Sable JAR entries: " + entries.join(", "))
+                    logger.lifecycle("Dimensional Sable manifest attributes: " + (jar.manifest?.mainAttributes?.toString() ?: "<none>"))
+                    ["META-INF/neoforge.mods.toml", "META-INF/mods.toml", "fabric.mod.json",
+                     "META-INF/MANIFEST.MF"].each { entryName ->
+                        def candidate = jar.getJarEntry(entryName)
+                        if (candidate != null) {
+                            logger.lifecycle("Dimensional Sable metadata at ${entryName}: " +
+                                    jar.getInputStream(candidate).getText("UTF-8").take(5000))
+                        }
+                    }
+                }
                 def metadata = jar.getJarEntry("META-INF/neoforge.mods.toml")
                 if (metadata != null) {
                     def toml = jar.getInputStream(metadata).getText("UTF-8")
