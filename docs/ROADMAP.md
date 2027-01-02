@@ -232,3 +232,12 @@
 - [x] Use global 3D normals for parent-child plane-change estimates.
 - [x] Add tests for moon-relative position and orbital-plane orthogonality.
 - [ ] Introduce a dedicated deep-space coordinate frame and dimension transitions so physical planets can move without relocating voxel terrain every tick.
+
+
+### Dev.160 — ablative shields and parachute stress
+- [x] Add slower per-block ablation to dedicated thermal tiles and tagged Copycat materials.
+- [x] Persist per-tile wear and report worn/lost tiles in the THERMAL MFD page.
+- [x] Break failed tiles and expose the structure behind them on subsequent scans.
+- [x] Add parachute dynamic-pressure failure and canopy tear behavior.
+- [x] Add tests for shield wear and parachute stress envelopes.
+- [ ] Tune shield life and safe deployment envelopes with in-game atmospheric return tests.

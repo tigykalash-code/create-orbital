@@ -666,3 +666,14 @@ The plane-change output is still a minimum impulsive estimate. The next step is 
 - Added regression tests confirming a moon's relative position lies in its calculated plane after parent-frame rotation.
 
 This keeps the ephemeris internally coherent for nested systems. Generated block-built planet surfaces still remain at their saved world anchors; a seamless dynamic deep-space dimension and surface transition are a separate next-stage system.
+
+
+## Dev.160 — ablative thermal tiles and parachute structural limits
+
+- Thermal-shield tiles and Copycat materials in the thermal tag now accumulate slower heat wear instead of being permanently immune.
+- Once the ablative wear threshold is reached, the exposed shield tile breaks with particles and item drops; the hull behind it becomes exposed on the next scan.
+- Wear is stored per block position in NBT and shown on the THERMAL MFD page, alongside the cumulative number of shield tiles lost.
+- Parachutes now check atmospheric dynamic pressure. A deployed canopy that exceeds its stress envelope tears away and its module is destroyed rather than applying impossible braking.
+- Added tests for slower shield ablation, shield recovery outside strong heating and parachute overload limits.
+
+The shield wear and canopy stress thresholds are gameplay tuning parameters; final balance requires a full in-game re-entry and landing test.

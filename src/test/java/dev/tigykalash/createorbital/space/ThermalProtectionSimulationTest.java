@@ -51,6 +51,35 @@ class ThermalProtectionSimulationTest {
     }
 
     @Test
+    void thermalShieldAblatesMoreSlowlyThanBareHull() {
+        double bareRate = ThermalProtectionSimulation.hullExposureRate(1.0D, 100.0D, 1.0D);
+        double shieldRate = ThermalProtectionSimulation.shieldWearRate(1.0D, 100.0D, 1.0D);
+        assertTrue(shieldRate > 0.0D);
+        assertTrue(shieldRate < bareRate);
+
+        double wear = 0.0D;
+        for (int i = 0; i < 500; i++)
+            wear = ThermalProtectionSimulation.nextShieldWear(wear, 1.0D, 100.0D, 1.0D, 0.25D);
+        assertTrue(ThermalProtectionSimulation.shouldFailShield(wear));
+    }
+
+    @Test
+    void shieldDoesNotWearInVacuumOrOnUnexposedFaces() {
+        assertEquals(0.0D, ThermalProtectionSimulation.shieldWearRate(0.0D, 100.0D, 1.0D));
+        assertEquals(0.0D, ThermalProtectionSimulation.shieldWearRate(1.0D, 100.0D, 0.0D));
+        assertEquals(2.0D,
+                ThermalProtectionSimulation.nextShieldWear(2.0D, 1.0D, 100.0D, 1.0D, Double.NaN));
+    }
+
+    @Test
+    void parachuteTearsWhenDynamicPressureIsTooHigh() {
+        assertFalse(ThermalProtectionSimulation.shouldTearParachute(0.0D, 500.0D));
+        assertFalse(ThermalProtectionSimulation.shouldTearParachute(0.1D, 100.0D));
+        assertTrue(ThermalProtectionSimulation.shouldTearParachute(1.0D, 150.0D));
+        assertTrue(ThermalProtectionSimulation.shouldTearParachute(100.0D, 20.0D));
+    }
+
+    @Test
     void entryAndSonicEffectsNeedAirAndSufficientSpeed() {
         assertFalse(ThermalProtectionSimulation.shouldRenderEntryEffects(0.0D, 100.0D));
         assertFalse(ThermalProtectionSimulation.shouldRenderEntryEffects(1.0D, 10.0D));

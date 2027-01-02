@@ -59,6 +59,15 @@ public final class ParachuteBlockEntity extends BlockEntity implements BlockEnti
         if (!Double.isFinite(velocity.x) || !Double.isFinite(velocity.y)
                 || !Double.isFinite(velocity.z)) return;
         double speed = velocity.length();
+        if (ThermalProtectionSimulation.shouldTearParachute(density, speed)) {
+            deployed = false;
+            setChanged();
+            Vector3d tearOrigin = new Vector3d(subLevel.logicalPose().position());
+            serverLevel.sendParticles(ParticleTypes.CLOUD,
+                    tearOrigin.x, tearOrigin.y, tearOrigin.z, 18, 1.3D, 0.9D, 1.3D, 0.035D);
+            serverLevel.destroyBlock(worldPosition, true);
+            return;
+        }
         double deceleration = ThermalProtectionSimulation.parachuteDeceleration(density, speed, 0.28D);
         if (deceleration <= 1.0E-5D) return;
 

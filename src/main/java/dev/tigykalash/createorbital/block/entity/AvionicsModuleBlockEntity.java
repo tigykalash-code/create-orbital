@@ -149,6 +149,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private long lastSonicBoomTick = Long.MIN_VALUE;
     private boolean supersonicActive;
     private final Map<Long, Double> hullExposureSeconds = new HashMap<>();
+    private final Map<Long, Double> shieldWearSeconds = new HashMap<>();
+    private int totalShieldTilesFailed;
     private int lastShieldedHullBlocks;
     private int lastExposedHullBlocks;
     private int lastDeployedParachutes;
@@ -815,6 +817,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 || densityRatio < ThermalProtectionSimulation.MIN_DAMAGE_DENSITY) {
             hullExposureSeconds.replaceAll((packed, value) -> Math.max(0.0D, value - elapsedSeconds * 0.35D));
             hullExposureSeconds.entrySet().removeIf(entry -> entry.getValue() <= 0.01D);
+            shieldWearSeconds.replaceAll((packed, value) -> Math.max(0.0D, value - elapsedSeconds * 0.12D));
+            shieldWearSeconds.entrySet().removeIf(entry -> entry.getValue() <= 0.01D);
             lastShieldedHullBlocks = 0;
             lastExposedHullBlocks = 0;
             lastDeployedParachutes = countDeployedParachutes(subLevel);
@@ -832,9 +836,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (!finite(localFlow) || localFlow.lengthSquared() < 1.0E-8D) return;
         localFlow.normalize();
         Set<Long> exposedNow = new HashSet<>();
+        Set<Long> shieldedNow = new HashSet<>();
         int shielded = 0;
         int exposed = 0;
         int broken = 0;
+        int failedShieldTiles = 0;
 
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         outer:
@@ -860,7 +866,26 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     BlockEntity blockEntity = level.getBlockEntity(pos);
                     if (isThermalShielded(state, blockEntity)) {
                         shielded++;
-                        hullExposureSeconds.remove(pos.asLong());
+                        long packed = pos.asLong();
+                        shieldedNow.add(packed);
+                        hullExposureSeconds.remove(packed);
+                        double wear = ThermalProtectionSimulation.nextShieldWear(
+                                shieldWearSeconds.getOrDefault(packed, 0.0D),
+                                densityRatio, speed, incidence, elapsedSeconds);
+                        if (ThermalProtectionSimulation.shouldFailShield(wear)) {
+                            BlockPos wornTile = pos.immutable();
+                            if (level.destroyBlock(wornTile, true)) {
+                                shieldWearSeconds.remove(packed);
+                                totalShieldTilesFailed++;
+                                failedShieldTiles++;
+                                level.sendParticles(ParticleTypes.FLAME,
+                                        wornTile.getX() + 0.5D, wornTile.getY() + 0.5D, wornTile.getZ() + 0.5D,
+                                        5, 0.2D, 0.2D, 0.2D, 0.015D);
+                                if (failedShieldTiles >= 8) break outer;
+                            }
+                        } else {
+                            shieldWearSeconds.put(packed, wear);
+                        }
                         continue;
                     }
 
@@ -888,10 +913,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             }
         }
         hullExposureSeconds.keySet().removeIf(packed -> !exposedNow.contains(packed));
+        shieldWearSeconds.keySet().removeIf(packed -> !shieldedNow.contains(packed));
         lastShieldedHullBlocks = shielded;
         lastExposedHullBlocks = exposed;
         lastDeployedParachutes = countDeployedParachutes(subLevel);
-        if (broken > 0) syncClient();
+        if (broken > 0 || failedShieldTiles > 0) syncClient();
     }
 
     private int countDeployedParachutes(ServerSubLevel subLevel) {
@@ -2343,6 +2369,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 String.format(Locale.ROOT, "LOAD %3.0f%%", atmosphericHeatingState.heatLoadPercent()),
                 "SHIELDED " + lastShieldedHullBlocks,
                 "EXPOSED  " + lastExposedHullBlocks,
+                "TILES LOST " + totalShieldTilesFailed,
+                "WEARING   " + shieldWearSeconds.size(),
                 "PARACHUTE " + (lastDeployedParachutes > 0 ? "OPEN x" + lastDeployedParachutes : "STOWED"),
                 "STATUS " + atmosphericHeatingState.statusLabel()
         };
@@ -2595,6 +2623,15 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putInt("ThermalShieldedHullBlocks", lastShieldedHullBlocks);
         tag.putInt("ThermalExposedHullBlocks", lastExposedHullBlocks);
         tag.putInt("DeployedParachuteCount", lastDeployedParachutes);
+        tag.putInt("TotalShieldTilesFailed", totalShieldTilesFailed);
+        net.minecraft.nbt.ListTag shieldWearList = new net.minecraft.nbt.ListTag();
+        shieldWearSeconds.entrySet().stream().limit(2_048).forEach(entry -> {
+            CompoundTag wearEntry = new CompoundTag();
+            wearEntry.putLong("Pos", entry.getKey());
+            wearEntry.putDouble("Seconds", entry.getValue());
+            shieldWearList.add(wearEntry);
+        });
+        tag.put("ShieldTileWear", shieldWearList);
         net.minecraft.nbt.ListTag exposureList = new net.minecraft.nbt.ListTag();
         hullExposureSeconds.entrySet().stream().limit(2_048).forEach(entry -> {
             CompoundTag exposureEntry = new CompoundTag();
@@ -2832,6 +2869,16 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         lastShieldedHullBlocks = Math.max(0, tag.getInt("ThermalShieldedHullBlocks"));
         lastExposedHullBlocks = Math.max(0, tag.getInt("ThermalExposedHullBlocks"));
         lastDeployedParachutes = Math.max(0, tag.getInt("DeployedParachuteCount"));
+        totalShieldTilesFailed = Math.max(0, tag.getInt("TotalShieldTilesFailed"));
+        shieldWearSeconds.clear();
+        net.minecraft.nbt.ListTag shieldWearList = tag.getList("ShieldTileWear", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int i = 0; i < Math.min(shieldWearList.size(), 2_048); i++) {
+            CompoundTag entry = shieldWearList.getCompound(i);
+            double seconds = entry.getDouble("Seconds");
+            if (Double.isFinite(seconds) && seconds > 0.0D)
+                shieldWearSeconds.put(entry.getLong("Pos"),
+                        Math.min(ThermalProtectionSimulation.SHIELD_FAILURE_EXPOSURE, seconds));
+        }
         hullExposureSeconds.clear();
         net.minecraft.nbt.ListTag exposureList = tag.getList("HullHeatExposure", net.minecraft.nbt.Tag.TAG_COMPOUND);
         for (int i = 0; i < Math.min(exposureList.size(), 2_048); i++) {
