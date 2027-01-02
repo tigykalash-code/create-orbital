@@ -12,6 +12,7 @@ import dev.tigykalash.createorbital.registry.OrbitalBlockEntities;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
 import dev.tigykalash.createorbital.space.CelestialEnvironmentSimulation;
+import dev.tigykalash.createorbital.space.AtmosphericHeatingSimulation;
 import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
@@ -122,6 +123,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double craftOrbitEccentricity;
     private double craftOrbitPeriodSeconds;
     private double craftOrbitRadialVelocity;
+    private AtmosphericHeatingSimulation.State atmosphericHeatingState = AtmosphericHeatingSimulation.State.initial();
+    private long lastAtmosphericHeatSyncTick = Long.MIN_VALUE;
     private OrbitalFlightSimulation.State flightState = OrbitalFlightSimulation.State.initial();
     private long lastFlightTick = Long.MIN_VALUE;
     private int flightSyncTicks;
@@ -673,6 +676,21 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             case TRANSFER, DESCENT -> flightState.targetBodyId();
             default -> flightState.currentBodyId();
         };
+        double atmosphericAltitude = OrbitalPhysicsSimulation.altitudeAboveSurface(
+                atmosphericBodyId, craftPosition, system, now);
+        CelestialEnvironmentSimulation.Conditions atmosphericConditions =
+                CelestialEnvironmentSimulation.conditionsAt(atmosphericBodyId, atmosphericAltitude);
+        double densityRatio = CelestialEnvironmentSimulation.densityRatioAt(
+                atmosphericBodyId, atmosphericAltitude);
+        AtmosphericHeatingSimulation.State previousThermalState = atmosphericHeatingState;
+        atmosphericHeatingState = AtmosphericHeatingSimulation.tick(
+                previousThermalState, densityRatio, atmosphericConditions.temperatureC(),
+                craftVelocity.length(), timeStep);
+        if (atmosphericHeatingState.alertLevel() != previousThermalState.alertLevel()
+                || now - lastAtmosphericHeatSyncTick >= 10L) {
+            lastAtmosphericHeatSyncTick = now;
+            syncClient();
+        }
         gravity = gravity.add(OrbitalPhysicsSimulation.atmosphericDrag(
                 atmosphericBodyId, craftPosition, craftVelocity, system, now));
 
@@ -2098,13 +2116,19 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         .orElse(flightState.currentBodyId()).toUpperCase(Locale.ROOT);
         return new String[]{
                 "-- ENVIRONMENT --",
-                "LOCATION " + body,
+                "LOC " + body,
                 String.format(Locale.ROOT, "ALT %5.0fm", conditions.altitude()),
                 String.format(Locale.ROOT, "PRESS %6.2fkPa", conditions.pressureKpa()),
                 String.format(Locale.ROOT, "GRAV %5.2fg", conditions.gravityG()),
-                String.format(Locale.ROOT, "TEMP %+5.0fC", conditions.temperatureC()),
-                "AIR " + conditions.atmosphere(),
-                "STATUS " + conditions.classification()
+                String.format(Locale.ROOT, "ATM %+4.0fC %s",
+                        conditions.temperatureC(), conditions.atmosphere()),
+                String.format(Locale.ROOT, "HULL %+4.0fC PK%+4.0f",
+                        atmosphericHeatingState.hullTemperatureC(), atmosphericHeatingState.peakTemperatureC()),
+                String.format(Locale.ROOT, "HEAT %3.0f%% %+4.0fC/s",
+                        atmosphericHeatingState.heatLoadPercent(),
+                        atmosphericHeatingState.netHeatingRateCPerSecond()),
+                "AIR " + conditions.classification(),
+                "THERMAL " + atmosphericHeatingState.statusLabel()
         };
     }
 
@@ -2309,6 +2333,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("CraftOrbitEccentricity", craftOrbitEccentricity);
         tag.putDouble("CraftOrbitPeriodSeconds", craftOrbitPeriodSeconds);
         tag.putDouble("CraftOrbitRadialVelocity", craftOrbitRadialVelocity);
+        tag.putDouble("AtmosphericHullTemperatureC", atmosphericHeatingState.hullTemperatureC());
+        tag.putDouble("AtmosphericPeakHullTemperatureC", atmosphericHeatingState.peakTemperatureC());
+        tag.putDouble("AtmosphericNetHeatingRateCps", atmosphericHeatingState.netHeatingRateCPerSecond());
         tag.putString("FlightPhase", flightState.phase().name());
         tag.putString("FlightCurrentBody", flightState.currentBodyId());
         tag.putString("FlightTargetBody", flightState.targetBodyId());
@@ -2516,6 +2543,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         craftOrbitPeriodSeconds = Math.max(0.0D, tag.getDouble("CraftOrbitPeriodSeconds"));
         craftOrbitRadialVelocity = tag.getDouble("CraftOrbitRadialVelocity");
         if (!Double.isFinite(craftOrbitRadialVelocity)) craftOrbitRadialVelocity = 0.0D;
+        atmosphericHeatingState = new AtmosphericHeatingSimulation.State(
+                tag.contains("AtmosphericHullTemperatureC")
+                        ? tag.getDouble("AtmosphericHullTemperatureC") : 20.0D,
+                tag.contains("AtmosphericPeakHullTemperatureC")
+                        ? tag.getDouble("AtmosphericPeakHullTemperatureC") : 20.0D,
+                tag.getDouble("AtmosphericNetHeatingRateCps"));
+        lastAtmosphericHeatSyncTick = Long.MIN_VALUE;
         physicsTicks = 0;
         lastPhysicsTick = Long.MIN_VALUE;
         lastFlightTick = Long.MIN_VALUE;

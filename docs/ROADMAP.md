@@ -154,3 +154,13 @@
 - [ ] Placeable Orbital propellant tanks with Create pipe compatibility.
 - [ ] Fuel-transfer adapters to Propulsion liquid-thruster tanks.
 - [ ] Stage groups, separation couplers and sequenced staging controls.
+
+
+### Dev.151 — atmospheric heating telemetry
+- [x] Shared atmospheric density ratio for every celestial body.
+- [x] Sable physics-step heating based on craft speed and atmospheric density.
+- [x] Radiative/convective cooling and vacuum cooling behavior.
+- [x] Persist hull temperature, peak temperature and net heating rate on the flight computer.
+- [x] ENVIRONMENT MFD thermal status and warning levels.
+- [x] Unit tests for atmospheric density, re-entry heating, cooling and invalid inputs.
+- [ ] Thermal protection block, ablation resource and structural heat damage (separate model approval required).

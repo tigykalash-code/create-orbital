@@ -61,6 +61,18 @@ class CelestialEnvironmentSimulationTest {
     }
 
     @Test
+    void atmosphericDensityFallsWithAltitudeAndTracksSurfacePressure() {
+        double terraSurface = CelestialEnvironmentSimulation.densityRatioAt("terra", 0.0D);
+        double terraHigh = CelestialEnvironmentSimulation.densityRatioAt("terra", 300.0D);
+        double venusSurface = CelestialEnvironmentSimulation.densityRatioAt("venus", 0.0D);
+
+        assertEquals(1.0D, terraSurface, 1.0E-9D);
+        assertTrue(terraHigh < terraSurface);
+        assertTrue(venusSurface > terraSurface);
+        assertEquals(0.0D, CelestialEnvironmentSimulation.densityRatioAt("luna", 0.0D));
+    }
+
+    @Test
     void invalidAltitudeIsClampedSafely() {
         var conditions = CelestialEnvironmentSimulation.conditionsAt("terra", Double.NaN);
         assertEquals(0.0D, conditions.altitude());

@@ -82,11 +82,23 @@ public final class CelestialEnvironmentSimulation {
         };
     }
 
+    /**
+     * Atmospheric density relative to Terra sea-level density at a given game-scale altitude.
+     * This shared value feeds drag and thermal re-entry calculations.
+     */
+    public static double densityRatioAt(String bodyId, double altitude) {
+        Profile profile = profile(bodyId);
+        if (profile.surfacePressureKpa() <= 0.0D) return 0.0D;
+        double safeAltitude = finiteClamp(altitude, 0.0D, 100_000.0D, 0.0D);
+        double ratio = profile.surfacePressureKpa() / 101.3D
+                * Math.exp(-safeAltitude / profile.scaleHeight());
+        return finiteClamp(ratio, 0.0D, 1_000.0D, 0.0D);
+    }
+
     public static Conditions conditionsAt(String bodyId, double altitude) {
         Profile profile = profile(bodyId);
         double safeAltitude = finiteClamp(altitude, 0.0D, 100_000.0D, 0.0D);
-        double pressure = profile.surfacePressureKpa() <= 0.0D
-                ? 0.0D : profile.surfacePressureKpa() * Math.exp(-safeAltitude / profile.scaleHeight());
+        double pressure = densityRatioAt(bodyId, safeAltitude) * 101.3D;
         double bodyRadius = CelestialSystem.findBody(bodyId)
                 .map(CelestialSystem.Body::physicalRadius).orElse(16.0D);
         double gravityRadius = Math.max(8.0D, bodyRadius * 4.0D);
