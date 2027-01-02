@@ -20,6 +20,14 @@ public final class CelestialSystem {
             return new Position(x + other.x, y + other.y, z + other.z);
         }
 
+        public Position subtract(Position other) {
+            return new Position(x - other.x, y - other.y, z - other.z);
+        }
+
+        public double dot(Position other) {
+            return x * other.x + y * other.y + z * other.z;
+        }
+
         public double distance(Position other) {
             double dx = x - other.x;
             double dy = y - other.y;
