@@ -717,3 +717,9 @@ Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build
 - The existing thermal_shield block now looks like obsidian and uses an obsidian-and-iron recipe. Its existing tile ablation and heat protection mechanics remain unchanged.
 - Added a simple redstone-triggered stage separator block and item. The previous Blockbench mesh is not integrated; the simple iron-block model is a placeholder until that model is previewed and approved.
 - Needs live game checks for map clipping, rendering performance and redstone activation on Sable structures.
+
+
+## Dev.165 — resource integration fix
+
+- Fold stage-separator and obsidian thermal-shield names into the existing generated EN/RU translation merge, rather than shipping a duplicate locale file.
+- The Dev.164 map and block changes remain intact.

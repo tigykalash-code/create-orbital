@@ -283,3 +283,8 @@
 - [ ] Add timed ascending/descending-node burn markers and manoeuvre scheduling.
 - [ ] Validate the map, separator activation and physical-stage splitting in game.
 - [ ] Preview the existing Blockbench stage separator model for approval before integrating it.
+
+
+### Dev.165 — resource integration fix
+- [x] Add stage separator and obsidian shield names through the existing translation-merge task.
+- [x] Remove the duplicate source locale file so resource processing and sourcesJar remain deterministic.
