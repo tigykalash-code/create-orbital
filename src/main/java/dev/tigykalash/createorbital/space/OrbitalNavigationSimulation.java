@@ -153,6 +153,57 @@ public final class OrbitalNavigationSimulation {
         return outbound ? tangent : tangent.multiply(-1.0D);
     }
 
+    /**
+     * Minimum plane-change impulse estimate for the selected transfer.
+     * Planet-to-planet routes compare heliocentric inclinations; moon routes
+     * compare the moon orbital planes around their common parent. The current
+     * catalogue does not store longitude of ascending node, so this is an
+     * inclination-only lower-bound estimate, not a complete burn solution.
+     */
+    public static double planeChangeDeltaV(String originId, String targetId, long gameTime) {
+        Body origin = CelestialSystem.findBody(originId).orElse(null);
+        Body target = CelestialSystem.findBody(targetId).orElse(null);
+        if (origin == null || target == null || origin.isStar() || target.isStar()
+                || origin.id().equals(target.id())) return 0.0D;
+
+        double inclinationDifference;
+        double referenceSpeed;
+        if (origin.parentId() != null && origin.parentId().equals(target.parentId())) {
+            Body parent = CelestialSystem.findBody(origin.parentId()).orElse(null);
+            if (parent == null) return 0.0D;
+            inclinationDifference = Math.abs(Math.toDegrees(
+                    origin.inclinationRadians() - target.inclinationRadians()));
+            double radius = (origin.orbitalRadius() + target.orbitalRadius()) * 0.5D;
+            referenceSpeed = localCircularSpeed(parent, radius);
+        } else if (origin.parentId() != null && origin.parentId().equals(target.id())) {
+            inclinationDifference = Math.toDegrees(Math.abs(origin.inclinationRadians()));
+            referenceSpeed = localCircularSpeed(target, Math.max(1.0D, origin.orbitalRadius()));
+        } else if (target.parentId() != null && target.parentId().equals(origin.id())) {
+            inclinationDifference = Math.toDegrees(Math.abs(target.inclinationRadians()));
+            referenceSpeed = localCircularSpeed(origin, Math.max(1.0D, target.orbitalRadius()));
+        } else {
+            Body originPrimary = CelestialSystem.findBody(primaryBodyId(origin)).orElse(null);
+            Body targetPrimary = CelestialSystem.findBody(primaryBodyId(target)).orElse(null);
+            if (originPrimary == null || targetPrimary == null
+                    || originPrimary.orbitalRadius() <= 0.0D) return 0.0D;
+            inclinationDifference = Math.abs(Math.toDegrees(
+                    originPrimary.inclinationRadians() - targetPrimary.inclinationRadians()));
+            double speedSquared = solarGravitationalParameter() / originPrimary.orbitalRadius();
+            referenceSpeed = Math.sqrt(Math.max(0.0D, speedSquared));
+        }
+        return OrbitalMechanicsSimulation.planeChangeDeltaV(
+                referenceSpeed, 0.0D, inclinationDifference);
+    }
+
+    private static double localCircularSpeed(Body parent, double orbitRadius) {
+        if (parent == null || !Double.isFinite(orbitRadius) || orbitRadius <= 0.0D) return 0.0D;
+        CelestialEnvironmentSimulation.Profile profile = CelestialEnvironmentSimulation.profile(parent.id());
+        double gravityRadius = Math.max(8.0D, parent.physicalRadius() * 4.0D);
+        double mu = OrbitalMechanicsSimulation.gravitationalParameter(
+                profile.surfaceGravityG(), gravityRadius);
+        return Math.sqrt(Math.max(0.0D, mu / orbitRadius));
+    }
+
     public static double solarGravitationalParameter() {
         Body earth = CelestialSystem.findBody("terra").orElseThrow();
         double radius = earth.orbitalRadius();

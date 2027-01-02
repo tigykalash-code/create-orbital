@@ -204,3 +204,13 @@
 - [x] Add automated tests for incidence, atmosphere temperature correction and shield coverage.
 - [ ] Validate hull destruction, canopy drag, Copycats materials and effects in an actual game session.
 - [ ] Approve and integrate the final parachute canopy model.
+
+
+### Dev.157 — complete osculating elements and plane-change planning
+- [x] Calculate and persist RAAN, argument of periapsis and true anomaly from measured craft state.
+- [x] Display all angular orbital elements on SHIP ORBIT MFD.
+- [x] Use stable conventions for circular/equatorial orbital degeneracies.
+- [x] Add inclination-only plane-change Δv estimate to TRANSFER PLAN MFD.
+- [x] Add unit tests for inclined eccentric orbits, circular orbits and plane-change impulses.
+- [ ] Add longitude of ascending node to the celestial catalogue and solve transfer nodes / burn timing.
+- [ ] Validate orbit telemetry and plane changes in a real multiplayer flight.

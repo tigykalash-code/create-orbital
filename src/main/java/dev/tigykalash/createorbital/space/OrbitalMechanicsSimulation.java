@@ -64,13 +64,19 @@ public final class OrbitalMechanicsSimulation {
             double periodSeconds,
             double specificEnergy,
             double radialVelocity,
-            double inclinationDegrees
+            double inclinationDegrees,
+            double ascendingNodeLongitudeDegrees,
+            double argumentOfPeriapsisDegrees,
+            double trueAnomalyDegrees
     ) {
         public boolean isFinite() {
             return Double.isFinite(semiMajorAxis) && Double.isFinite(eccentricity)
                     && Double.isFinite(periapsis) && Double.isFinite(apoapsis)
                     && Double.isFinite(periodSeconds) && Double.isFinite(specificEnergy)
-                    && Double.isFinite(radialVelocity) && Double.isFinite(inclinationDegrees);
+                    && Double.isFinite(radialVelocity) && Double.isFinite(inclinationDegrees)
+                    && Double.isFinite(ascendingNodeLongitudeDegrees)
+                    && Double.isFinite(argumentOfPeriapsisDegrees)
+                    && Double.isFinite(trueAnomalyDegrees);
         }
     }
 
@@ -206,12 +212,34 @@ public final class OrbitalMechanicsSimulation {
                 semiMajorAxis * semiMajorAxis * semiMajorAxis / mu) : Double.POSITIVE_INFINITY;
         double radialVelocity = position.dot(velocity) / radius;
         double angularMomentumMagnitude = angularMomentum.length();
+        Vector3 referenceNormal = new Vector3(0.0D, -1.0D, 0.0D);
+        Vector3 angularMomentumDirection = angularMomentumMagnitude < EPSILON
+                ? new Vector3(0.0D, -1.0D, 0.0D)
+                : angularMomentum.multiply(1.0D / angularMomentumMagnitude);
         double inclinationDegrees = angularMomentumMagnitude < EPSILON
                 ? 0.0D
                 : Math.toDegrees(Math.acos(clamp(
-                        -angularMomentum.y() / angularMomentumMagnitude, -1.0D, 1.0D)));
+                        angularMomentumDirection.dot(referenceNormal), -1.0D, 1.0D)));
+
+        // The reference plane is XZ with its normal along -Y, matching the
+        // solar-system inclination convention used by the celestial catalogue.
+        Vector3 nodeVector = angularMomentum.cross(referenceNormal);
+        boolean nodeDefined = nodeVector.lengthSquared() > EPSILON;
+        Vector3 nodeDirection = nodeDefined ? nodeVector.normalized() : new Vector3(1.0D, 0.0D, 0.0D);
+        double ascendingNodeLongitude = nodeDefined
+                ? normaliseDegrees(Math.toDegrees(Math.atan2(nodeDirection.z(), nodeDirection.x())))
+                : 0.0D;
+        Vector3 radialDirection = position.multiply(1.0D / radius);
+        Vector3 eccentricityDirection = eccentricity > EPSILON
+                ? eccentricityVector.normalized() : nodeDirection;
+        double argumentOfPeriapsis = eccentricity > EPSILON
+                ? orientedAngleDegrees(nodeDirection, eccentricityDirection, angularMomentumDirection)
+                : 0.0D;
+        double trueAnomaly = orientedAngleDegrees(eccentricityDirection, radialDirection,
+                angularMomentumDirection);
         return new OrbitElements(bound, semiMajorAxis, eccentricity,
-                periapsis, apoapsis, period, energy, radialVelocity, inclinationDegrees);
+                periapsis, apoapsis, period, energy, radialVelocity, inclinationDegrees,
+                ascendingNodeLongitude, argumentOfPeriapsis, trueAnomaly);
     }
 
     public static boolean isSafeOrbit(OrbitElements orbit, double minimumPeriapsis,
@@ -395,7 +423,38 @@ public final class OrbitalMechanicsSimulation {
 
     private static OrbitElements invalidOrbit() {
         return new OrbitElements(false, Double.NaN, Double.NaN, Double.NaN,
-                Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN, Double.NaN, Double.NaN);
+                Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN, Double.NaN,
+                Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+    }
+
+    /** Minimum impulsive plane-change cost for a given orbital speed. */
+    public static double planeChangeDeltaV(
+            double orbitalSpeed, double initialInclinationDegrees, double targetInclinationDegrees) {
+        if (!Double.isFinite(orbitalSpeed) || !Double.isFinite(initialInclinationDegrees)
+                || !Double.isFinite(targetInclinationDegrees) || orbitalSpeed < 0.0D) return 0.0D;
+        double angle = Math.toRadians(Math.abs(targetInclinationDegrees - initialInclinationDegrees));
+        angle = Math.min(Math.PI, angle);
+        double deltaV = 2.0D * orbitalSpeed * Math.sin(angle * 0.5D);
+        return Double.isFinite(deltaV) ? Math.max(0.0D, deltaV) : 0.0D;
+    }
+
+    private static double orientedAngleDegrees(Vector3 from, Vector3 to, Vector3 normal) {
+        if (from == null || to == null || normal == null
+                || !from.isFinite() || !to.isFinite() || !normal.isFinite()) return 0.0D;
+        Vector3 a = from.normalized();
+        Vector3 b = to.normalized();
+        Vector3 n = normal.normalized();
+        if (a.lengthSquared() < EPSILON || b.lengthSquared() < EPSILON
+                || n.lengthSquared() < EPSILON) return 0.0D;
+        double sine = n.dot(a.cross(b));
+        double cosine = clamp(a.dot(b), -1.0D, 1.0D);
+        return normaliseDegrees(Math.toDegrees(Math.atan2(sine, cosine)));
+    }
+
+    private static double normaliseDegrees(double degrees) {
+        if (!Double.isFinite(degrees)) return 0.0D;
+        double result = degrees % 360.0D;
+        return result < 0.0D ? result + 360.0D : result;
     }
 
     private static double clamp(double value, double min, double max) {

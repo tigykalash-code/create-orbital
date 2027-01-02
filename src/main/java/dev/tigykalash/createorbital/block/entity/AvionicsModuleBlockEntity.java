@@ -138,6 +138,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double craftOrbitPeriodSeconds;
     private double craftOrbitRadialVelocity;
     private double craftOrbitInclinationDegrees;
+    private double craftOrbitAscendingNodeLongitudeDegrees;
+    private double craftOrbitArgumentOfPeriapsisDegrees;
+    private double craftOrbitTrueAnomalyDegrees;
     private AtmosphericHeatingSimulation.State atmosphericHeatingState = AtmosphericHeatingSimulation.State.initial();
     private long lastAtmosphericHeatSyncTick = Long.MIN_VALUE;
     private double currentAtmosphericDensityRatio;
@@ -2166,7 +2169,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 && Double.isFinite(orbit.specificEnergy())
                 && Double.isFinite(orbit.semiMajorAxis())
                 && Double.isFinite(orbit.eccentricity())
-                && Double.isFinite(orbit.inclinationDegrees());
+                && Double.isFinite(orbit.inclinationDegrees())
+                && Double.isFinite(orbit.ascendingNodeLongitudeDegrees())
+                && Double.isFinite(orbit.argumentOfPeriapsisDegrees())
+                && Double.isFinite(orbit.trueAnomalyDegrees());
         if (!valid) {
             craftOrbitTelemetryValid = false;
             craftOrbitBound = false;
@@ -2176,6 +2182,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             craftOrbitPeriodSeconds = 0.0D;
             craftOrbitRadialVelocity = 0.0D;
             craftOrbitInclinationDegrees = 0.0D;
+            craftOrbitAscendingNodeLongitudeDegrees = 0.0D;
+            craftOrbitArgumentOfPeriapsisDegrees = 0.0D;
+            craftOrbitTrueAnomalyDegrees = 0.0D;
         } else {
             craftOrbitTelemetryValid = true;
             craftOrbitBound = orbit.bound();
@@ -2189,6 +2198,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             craftOrbitRadialVelocity = Double.isFinite(orbit.radialVelocity())
                     ? orbit.radialVelocity() : 0.0D;
             craftOrbitInclinationDegrees = Math.max(0.0D, Math.min(180.0D, orbit.inclinationDegrees()));
+            craftOrbitAscendingNodeLongitudeDegrees = normalise(orbit.ascendingNodeLongitudeDegrees());
+            craftOrbitArgumentOfPeriapsisDegrees = normalise(orbit.argumentOfPeriapsisDegrees());
+            craftOrbitTrueAnomalyDegrees = normalise(orbit.trueAnomalyDegrees());
         }
         // The actual orbital elements move continuously; publish a compact update twice per second.
         if (gameTime % 10L == 0L) syncClient();
@@ -2207,6 +2219,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     "APOAP --",
                     "ECC --",
                     "INC --",
+                    "RAAN --",
+                    "ARGP --",
+                    "TRUE --",
                     "PERIOD --"
             };
         }
@@ -2225,7 +2240,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 periapsis,
                 apoapsis,
                 String.format(Locale.ROOT, "ECC %.3f", craftOrbitEccentricity),
-                String.format(Locale.ROOT, "INC %5.1fdeg", craftOrbitInclinationDegrees),
+                String.format(Locale.ROOT, "INC  %5.1fdeg", craftOrbitInclinationDegrees),
+                String.format(Locale.ROOT, "RAAN %5.1fdeg", craftOrbitAscendingNodeLongitudeDegrees),
+                String.format(Locale.ROOT, "ARGP %5.1fdeg", craftOrbitArgumentOfPeriapsisDegrees),
+                String.format(Locale.ROOT, "TRUE %5.1fdeg", craftOrbitTrueAnomalyDegrees),
                 period,
                 String.format(Locale.ROOT, "VRAD %+5.1f", craftOrbitRadialVelocity)
         };
@@ -2300,6 +2318,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         String phase = String.format(Locale.ROOT, "PHASE %03.0f>%03.0f",
                 plan.currentPhaseDegrees(), plan.requiredPhaseDegrees());
         String arrival = String.format(Locale.ROOT, "ARRIVE DV %.2f", plan.arrivalDeltaV());
+        double planeChangeDeltaV = OrbitalNavigationSimulation.planeChangeDeltaV(
+                flightState.currentBodyId(), flightState.targetBodyId(), gameTime);
+        String planeChange = String.format(Locale.ROOT, "PLANE MIN DV %.2f", planeChangeDeltaV);
         String mode = plan.localRoute() ? "LOCAL RENDEZVOUS" : "HOHMANN TRANSFER";
         return new String[]{
                 "-- TRANSFER PLAN --",
@@ -2309,7 +2330,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 duration,
                 phase,
                 impulse,
-                arrival
+                arrival,
+                planeChange
         };
     }
 
@@ -2561,6 +2583,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("CraftOrbitPeriodSeconds", craftOrbitPeriodSeconds);
         tag.putDouble("CraftOrbitRadialVelocity", craftOrbitRadialVelocity);
         tag.putDouble("CraftOrbitInclinationDegrees", craftOrbitInclinationDegrees);
+        tag.putDouble("CraftOrbitAscendingNodeLongitudeDegrees", craftOrbitAscendingNodeLongitudeDegrees);
+        tag.putDouble("CraftOrbitArgumentOfPeriapsisDegrees", craftOrbitArgumentOfPeriapsisDegrees);
+        tag.putDouble("CraftOrbitTrueAnomalyDegrees", craftOrbitTrueAnomalyDegrees);
         tag.putDouble("AtmosphericHullTemperatureC", atmosphericHeatingState.hullTemperatureC());
         tag.putDouble("AtmosphericPeakHullTemperatureC", atmosphericHeatingState.peakTemperatureC());
         tag.putDouble("AtmosphericNetHeatingRateCps", atmosphericHeatingState.netHeatingRateCPerSecond());
@@ -2787,6 +2812,12 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         if (!Double.isFinite(craftOrbitRadialVelocity)) craftOrbitRadialVelocity = 0.0D;
         craftOrbitInclinationDegrees = Double.isFinite(tag.getDouble("CraftOrbitInclinationDegrees"))
                 ? Math.max(0.0D, Math.min(180.0D, tag.getDouble("CraftOrbitInclinationDegrees"))) : 0.0D;
+        craftOrbitAscendingNodeLongitudeDegrees = Double.isFinite(tag.getDouble("CraftOrbitAscendingNodeLongitudeDegrees"))
+                ? normalise(tag.getDouble("CraftOrbitAscendingNodeLongitudeDegrees")) : 0.0D;
+        craftOrbitArgumentOfPeriapsisDegrees = Double.isFinite(tag.getDouble("CraftOrbitArgumentOfPeriapsisDegrees"))
+                ? normalise(tag.getDouble("CraftOrbitArgumentOfPeriapsisDegrees")) : 0.0D;
+        craftOrbitTrueAnomalyDegrees = Double.isFinite(tag.getDouble("CraftOrbitTrueAnomalyDegrees"))
+                ? normalise(tag.getDouble("CraftOrbitTrueAnomalyDegrees")) : 0.0D;
         atmosphericHeatingState = new AtmosphericHeatingSimulation.State(
                 tag.contains("AtmosphericHullTemperatureC")
                         ? tag.getDouble("AtmosphericHullTemperatureC") : 20.0D,

@@ -632,3 +632,15 @@ MFD теперь имеет шестую страницу SOLAR MAP с комп�
 - Добавлены тесты угла грани, температурной поправки плотности, разделения давления/плотности и влияния теплозащиты на нагрев.
 
 Купол остаётся временной визуализацией частиц до утверждения отдельной 3D-модели. Разрушение блоков, Copycats, парашюты и визуальная синхронизация должны быть проверены в игровой сессии.
+
+
+## Dev.157 — complete osculating orbit telemetry and plane-change estimate
+
+- Orbit solution now includes longitude of ascending node (RAAN), argument of periapsis and true anomaly, calculated from the measured position/velocity vectors.
+- Equatorial and circular degeneracies use documented zero-reference conventions instead of undefined angles.
+- SHIP ORBIT MFD shows all three new angular elements; values are persisted with the spacecraft computer.
+- Added an inclination-only plane-change Δv estimate to TRANSFER PLAN and an orbital mechanics helper for the impulsive two-vector correction.
+- Moon transfers use local parent-relative inclination where possible; interplanetary estimates use the catalogue's heliocentric inclination.
+- Added regression tests for eccentric inclined orbit elements, circular-orbit conventions, and plane-change impulse estimates.
+
+Limitation: the celestial catalogue does not yet store ascending-node longitude for each planet/moon, so plane-change values are minimum inclination-only estimates. They are not yet timed burn-node solutions. Actual in-game orbital testing is still required.
