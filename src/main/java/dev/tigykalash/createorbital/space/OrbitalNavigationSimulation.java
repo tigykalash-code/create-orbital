@@ -366,31 +366,103 @@ public final class OrbitalNavigationSimulation {
      * Uses Kepler's equation, so the prediction remains correct on eccentric bound orbits.
      * The reported impulse is the ideal instantaneous inclination correction to that plane.
      */
+    /** Uses the default ecliptic XZ plane. */
     public static ManeuverNodes predictManeuverNodes(
             OrbitalMechanicsSimulation.OrbitElements orbit, double gravitationalParameter) {
+        return predictManeuverNodes(orbit, gravitationalParameter,
+                new CelestialSystem.Position(0.0D, -1.0D, 0.0D));
+    }
+
+    /** Uses the selected celestial body's catalogued orbital plane as the AN/DN reference. */
+    public static ManeuverNodes predictManeuverNodes(
+            OrbitalMechanicsSimulation.OrbitElements orbit, double gravitationalParameter,
+            String referenceBodyId) {
+        if (CelestialSystem.findBody(referenceBodyId).isEmpty()) {
+            return invalidNodes("Опорное небесное тело не найдено.");
+        }
+        return predictManeuverNodes(orbit, gravitationalParameter,
+                CelestialSystem.orbitalPlaneNormal(referenceBodyId));
+    }
+
+    /**
+     * Finds the two intersections between the vessel's osculating plane and an
+     * arbitrary reference plane. The node direction and crossing sense are
+     * calculated in the vessel's full 3D orbital frame.
+     */
+    public static ManeuverNodes predictManeuverNodes(
+            OrbitalMechanicsSimulation.OrbitElements orbit, double gravitationalParameter,
+            CelestialSystem.Position referenceNormal) {
         if (orbit == null || !orbit.bound() || !orbit.isFinite()
                 || !Double.isFinite(gravitationalParameter) || gravitationalParameter <= 0.0D
                 || orbit.semiMajorAxis() <= 0.0D || orbit.eccentricity() < 0.0D
-                || orbit.eccentricity() >= 1.0D || orbit.periodSeconds() <= 0.0D) {
-            return invalidNodes("Для узлов нужна рассчитанная замкнутая орбита.");
+                || orbit.eccentricity() >= 1.0D || orbit.periodSeconds() <= 0.0D
+                || referenceNormal == null || !referenceNormal.isFinite()) {
+            return invalidNodes("Для узлов нужна рассчитанная замкнутая орбита и опорная плоскость.");
         }
-        double inclination = Math.max(0.0D, Math.min(180.0D, orbit.inclinationDegrees()));
-        if (inclination < 0.05D || inclination > 179.95D) {
-            return invalidNodes("УЗЛЫ НЕ ОПРЕДЕЛЕНЫ: ОРБИТА В ОПОРНОЙ ПЛОСКОСТИ.");
+        double referenceLength = Math.sqrt(referenceNormal.x() * referenceNormal.x()
+                + referenceNormal.y() * referenceNormal.y()
+                + referenceNormal.z() * referenceNormal.z());
+        if (!Double.isFinite(referenceLength) || referenceLength < 1.0E-9D) {
+            return invalidNodes("Опорная плоскость имеет неверную нормаль.");
         }
+        double nx = referenceNormal.x() / referenceLength;
+        double ny = referenceNormal.y() / referenceLength;
+        double nz = referenceNormal.z() / referenceLength;
+
+        double inclination = Math.toRadians(Math.max(0.0D,
+                Math.min(180.0D, orbit.inclinationDegrees())));
+        double ascendingNode = Math.toRadians(orbit.ascendingNodeLongitudeDegrees());
+        double cosI = Math.cos(inclination), sinI = Math.sin(inclination);
+        double cosNode = Math.cos(ascendingNode), sinNode = Math.sin(ascendingNode);
+
+        // Periapsis-axis and in-plane transverse-axis in the world frame.
+        double pX = cosNode, pY = 0.0D, pZ = sinNode;
+        double qX = -sinNode * cosI, qY = sinI, qZ = cosNode * cosI;
+        // The current orbit normal follows the same orientation convention as CelestialSystem.
+        double orbitNx = -sinI * sinNode;
+        double orbitNy = -cosI;
+        double orbitNz = sinI * cosNode;
+        double normalDot = Math.max(-1.0D, Math.min(1.0D,
+                orbitNx * nx + orbitNy * ny + orbitNz * nz));
+        double planeAngleDegrees = Math.toDegrees(Math.acos(normalDot));
+
+        // A*cos(u) + B*sin(u) = 0 gives both intersections of the two planes.
+        double a = nx * pX + ny * pY + nz * pZ;
+        double b = nx * qX + ny * qY + nz * qZ;
+        if (!Double.isFinite(a) || !Double.isFinite(b) || Math.hypot(a, b) < 1.0E-8D) {
+            return invalidNodes("ОРБИТЫ КОПЛАНАРНЫ: узлы пересечения не определены.");
+        }
+        double firstArgumentOfLatitude = positiveAngle(Math.atan2(-a, b));
+        double firstDerivativeDot = nx * (-Math.sin(firstArgumentOfLatitude) * pX
+                + Math.cos(firstArgumentOfLatitude) * qX)
+                + ny * (-Math.sin(firstArgumentOfLatitude) * pY
+                + Math.cos(firstArgumentOfLatitude) * qY)
+                + nz * (-Math.sin(firstArgumentOfLatitude) * pZ
+                + Math.cos(firstArgumentOfLatitude) * qZ);
+        // Ascending is the crossing toward the positive local vertical, matching
+        // the legacy XZ convention where the vessel's Y coordinate increases.
+        double ascendingArgument = firstDerivativeDot < 0.0D
+                ? firstArgumentOfLatitude : positiveAngle(firstArgumentOfLatitude + Math.PI);
+        double descendingArgument = positiveAngle(ascendingArgument + Math.PI);
+
         double argumentPeriapsis = Math.toRadians(orbit.argumentOfPeriapsisDegrees());
         double currentTrueAnomaly = Math.toRadians(orbit.trueAnomalyDegrees());
-        double ascendingTrueAnomaly = positiveAngle(-argumentPeriapsis);
-        double descendingTrueAnomaly = positiveAngle(Math.PI - argumentPeriapsis);
+        double ascendingTrueAnomaly = positiveAngle(ascendingArgument - argumentPeriapsis);
+        double descendingTrueAnomaly = positiveAngle(descendingArgument - argumentPeriapsis);
+        double ascendingX = Math.cos(ascendingArgument) * pX + Math.sin(ascendingArgument) * qX;
+        double ascendingZ = Math.cos(ascendingArgument) * pZ + Math.sin(ascendingArgument) * qZ;
+        double ascendingLongitude = Math.toDegrees(positiveAngle(Math.atan2(ascendingZ, ascendingX)));
+        double descendingLongitude = Math.toDegrees(positiveAngle(Math.atan2(-ascendingZ, -ascendingX)));
+
         NodePass ascending = nodePass("AN", ascendingTrueAnomaly, currentTrueAnomaly,
-                orbit, gravitationalParameter, inclination, orbit.ascendingNodeLongitudeDegrees());
+                orbit, gravitationalParameter, planeAngleDegrees, ascendingLongitude);
         NodePass descending = nodePass("DN", descendingTrueAnomaly, currentTrueAnomaly,
-                orbit, gravitationalParameter, inclination, orbit.ascendingNodeLongitudeDegrees() + 180.0D);
+                orbit, gravitationalParameter, planeAngleDegrees, descendingLongitude);
         if (ascending == null || descending == null || !ascending.isFinite() || !descending.isFinite()) {
-            return invalidNodes("Не удалось рассчитать пересечение орбитальной плоскости.");
+            return invalidNodes("Не удалось рассчитать пересечение орбитальных плоскостей.");
         }
         return new ManeuverNodes(true, ascending, descending,
-                "AN/DN — следующие пересечения опорной плоскости; импульс рассчитан для смены наклонения.");
+                "AN/DN рассчитаны относительно выбранной опорной плоскости.");
     }
 
     private static NodePass nodePass(String label, double targetTrueAnomaly, double currentTrueAnomaly,

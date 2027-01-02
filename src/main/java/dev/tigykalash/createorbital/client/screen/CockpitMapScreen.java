@@ -233,6 +233,7 @@ public final class CockpitMapScreen extends Screen {
         int lineY = y;
         lineY = panelLine(graphics, x, lineY, "ТЕКУЩЕЕ ТЕЛО: " + current, 0xFFB7D2DC);
         lineY = panelLine(graphics, x, lineY, "ЦЕЛЬ: " + target, 0xFFFFC36B);
+        lineY = panelLine(graphics, x, lineY, "ПЛОСКОСТЬ AN/DN: " + target, 0xFFB79BFF);
         lineY = panelLine(graphics, x, lineY, "ФАЗА: " + OrbitalFlightSimulation.phaseLabel(data.phase()), 0xFF8CE9D4);
         lineY = panelLine(graphics, x, lineY,
                 data.shipPosition() == null ? "КОРАБЛЬ: НЕТ ТЕЛЕМЕТРИИ" : "КОРАБЛЬ: ОТСЛЕЖИВАЕТСЯ",

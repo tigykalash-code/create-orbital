@@ -2502,7 +2502,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
 
     private OrbitalNavigationSimulation.ManeuverNodes getCurrentManeuverNodes() {
         double mu = OrbitalPhysicsSimulation.gravitationalParameter(flightState.currentBodyId());
-        return OrbitalNavigationSimulation.predictManeuverNodes(getCurrentOrbitElements(), mu);
+        return OrbitalNavigationSimulation.predictManeuverNodes(
+                getCurrentOrbitElements(), mu, flightState.targetBodyId());
     }
 
     public String[] getTransferPlanRows(long gameTime) {

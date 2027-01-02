@@ -187,4 +187,26 @@ class OrbitalNavigationSimulationTest {
         assertFalse(path.valid());
         assertTrue(path.points().isEmpty());
     }
+
+    @Test
+    void maneuverNodesCanUseTheSelectedCelestialBodyPlane() {
+        double mu = 12_000.0D;
+        double a = 500.0D;
+        double e = 0.25D;
+        double period = 2.0D * Math.PI * Math.sqrt(a * a * a / mu);
+        var orbit = new OrbitalMechanicsSimulation.OrbitElements(true, a, e, a * (1.0D - e),
+                a * (1.0D + e), period, -mu / (2.0D * a), 0.0D, 35.0D,
+                72.0D, 40.0D, 100.0D);
+        var ecliptic = OrbitalNavigationSimulation.predictManeuverNodes(
+                orbit, mu, new CelestialSystem.Position(0.0D, -1.0D, 0.0D));
+        var erisPlane = OrbitalNavigationSimulation.predictManeuverNodes(
+                orbit, mu, "eris");
+        assertTrue(ecliptic.isFinite());
+        assertTrue(erisPlane.isFinite());
+        assertNotEquals(ecliptic.ascending().trueAnomalyDegrees(),
+                erisPlane.ascending().trueAnomalyDegrees(), 1.0E-4D);
+        assertNotEquals(ecliptic.ascending().planeChangeDeltaV(),
+                erisPlane.ascending().planeChangeDeltaV(), 1.0E-4D);
+    }
+
 }

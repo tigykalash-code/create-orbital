@@ -378,3 +378,13 @@
 - Added thin, body-coloured atmospheric rims for bodies with an atmosphere to distinguish Terra, Venus, Mars, Titan and the giant planets in the sky.
 - Aligned the cockpit map's action buttons with the compact overlay's actual bottom edge so the second row stays inside the panel at low resolutions.
 - Client testing is still required to tune apparent body scale, atmospheric rim opacity, and the map overlay with the user's Xaero configuration.
+
+
+
+## Dev.178 — selectable AN/DN reference planes
+
+- Maneuver-node intersections now support arbitrary three-dimensional reference-plane normals, not only the fixed XZ/ecliptic plane.
+- The body selected as the transfer target also becomes the AN/DN reference plane. The cockpit map explicitly shows the active plane.
+- The server-side maneuver scheduler uses the exact same selected reference plane as the cockpit display, so predicted node times, displayed Δv and burn scheduling stay consistent.
+- Added regression coverage for node geometry and plane-change estimates against a strongly inclined planetary plane.
+- The node solver still uses ideal instantaneous impulses; engine thrust duration and guidance remain controlled by the existing rigid-body burn pipeline.
