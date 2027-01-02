@@ -687,6 +687,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 previousThermalState, densityRatio, atmosphericConditions.temperatureC(),
                 craftVelocity.length(), timeStep);
         if (atmosphericHeatingState.alertLevel() != previousThermalState.alertLevel()
+                || lastAtmosphericHeatSyncTick == Long.MIN_VALUE
                 || now - lastAtmosphericHeatSyncTick >= 10L) {
             lastAtmosphericHeatSyncTick = now;
             syncClient();

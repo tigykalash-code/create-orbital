@@ -168,3 +168,7 @@
 
 ### Dev.152 — thermal test correction
 - [x] Separate zero-density/no-heating assertion from the independent vacuum-cooling test.
+
+
+### Dev.153 — thermal telemetry sync
+- [x] Send the initial thermal telemetry snapshot immediately after load/initialization, then throttle regular updates.
