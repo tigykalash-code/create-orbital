@@ -37,10 +37,10 @@ public final class SolarSystemSkyRenderer {
     private static final int STAR_COUNT = 520;
     private static final int PLANET_SEGMENTS = 28;
     private static final int PLANET_RINGS = 6;
-    private static volatile SkyState state = new SkyState(false, 0.0D, 0.0D, 0L, "terra", false);
+    private static volatile SkyState state = new SkyState(false, 0.0D, 0.0D, 0.0D, 0L, "terra", false);
     private static final List<Star> STARS = createStars();
 
-    private record SkyState(boolean valid, double originX, double originZ, long epochTime,
+    private record SkyState(boolean valid, double originX, double originY, double originZ, long epochTime,
                             String currentBodyId, boolean inertialFrame) { }
     private record Star(Vector3f direction, float size, float alpha, int tint) { }
     private record BodyView(CelestialSystem.Body body, Vector3f world, Vector3f direction,
@@ -51,7 +51,7 @@ public final class SolarSystemSkyRenderer {
 
     public static void update(AvionicsModuleBlockEntity.SolarMapRenderData data) {
         if (data == null) return;
-        state = new SkyState(data.anchorValid(), data.systemOriginX(), data.systemOriginZ(),
+        state = new SkyState(data.anchorValid(), data.systemOriginX(), 0.0D, data.systemOriginZ(),
                 data.gameTime(), data.currentBodyId(), data.inertialFrame());
     }
 
@@ -82,6 +82,7 @@ public final class SolarSystemSkyRenderer {
                     CelestialSystem.positionAt(frameBodyId, liveTime);
             renderState = new SkyState(true,
                     snapshot.originX() + epochAnchor.x() - liveAnchor.x(),
+                    -liveAnchor.y(),
                     snapshot.originZ() + epochAnchor.z() - liveAnchor.z(),
                     liveTime, frameBodyId, false);
         }
@@ -124,7 +125,7 @@ public final class SolarSystemSkyRenderer {
         CelestialSystem.Position centre = CelestialSystem.positionAt(bodyId, snapshot.epochTime());
         double centreY = "terra".equals(bodyId) ? 0.0D : PlanetSurfaceGenerator.PLANET_CENTER_Y;
         double dx = snapshot.originX() + centre.x() - camera.getPosition().x;
-        double dy = centreY + centre.y() - camera.getPosition().y;
+        double dy = snapshot.originY() + centreY + centre.y() - camera.getPosition().y;
         double dz = snapshot.originZ() + centre.z() - camera.getPosition().z;
         double altitude = Math.max(0.0D, Math.sqrt(dx * dx + dy * dy + dz * dz)
                 - OrbitalPhysicsSimulation.referenceRadius(bodyId));
@@ -184,7 +185,8 @@ public final class SolarSystemSkyRenderer {
             CelestialSystem.Position p = CelestialSystem.positionAt(body.id(), gameTime);
             double centreY = "terra".equals(body.id()) ? 0.0D : PlanetSurfaceGenerator.PLANET_CENTER_Y;
             Vector3f world = new Vector3f((float) (snapshot.originX() + p.x()),
-                    (float) (centreY + p.y()), (float) (snapshot.originZ() + p.z()));
+                    (float) (snapshot.originY() + centreY + p.y()),
+                    (float) (snapshot.originZ() + p.z()));
             Vector3f relative = new Vector3f(world).sub((float) camX, (float) camY, (float) camZ);
             double distance = relative.length();
             if (distance < 1.0D) continue;
@@ -202,7 +204,7 @@ public final class SolarSystemSkyRenderer {
         bodies.sort(Comparator.comparingDouble(BodyView::distance).reversed());
         CelestialSystem.Position sunPosition = CelestialSystem.positionAt("sol", gameTime);
         Vector3f sunWorld = new Vector3f((float) (snapshot.originX() + sunPosition.x()),
-                (float) (PlanetSurfaceGenerator.PLANET_CENTER_Y + sunPosition.y()),
+                (float) (snapshot.originY() + PlanetSurfaceGenerator.PLANET_CENTER_Y + sunPosition.y()),
                 (float) (snapshot.originZ() + sunPosition.z()));
         for (BodyView body : bodies) {
             Vector3f centre = new Vector3f(body.direction()).mul(SKY_RADIUS);
@@ -211,6 +213,12 @@ public final class SolarSystemSkyRenderer {
             if (body.body().isStar()) light.set(cameraDirection);
             if (body.body().id().equals("saturn"))
                 drawSaturnRing(matrix, centre, right, up, body.radius(), visibility);
+            if (!body.body().isStar()
+                    && CelestialEnvironmentSimulation.profile(body.body().id()).surfacePressureKpa() > 0.01D) {
+                float atmosphereRadius = body.radius() + Math.max(1.2F, body.radius() * 0.18F);
+                drawSphereDisc(matrix, centre, right, up, cameraDirection, light, atmosphereRadius,
+                        atmosphereColor(body.body()), visibility * 0.20F, false);
+            }
             drawSphereDisc(matrix, centre, right, up, cameraDirection, light, body.radius(),
                     bodyColor(body.body()), visibility, body.body().type().contains("GIANT"));
             if (body.body().isStar())
@@ -276,6 +284,18 @@ public final class SolarSystemSkyRenderer {
             vertex(builder, matrix, p1, 0.78F, 0.66F, 0.49F, visibility * 0.82F);
         }
         BufferUploader.drawWithShader(builder.buildOrThrow());
+    }
+
+    private static int atmosphereColor(CelestialSystem.Body body) {
+        return switch (body.id()) {
+            case "terra" -> 0xFF559EDB;
+            case "venus" -> 0xFFE4B65D;
+            case "mars" -> 0xFFD17B5D;
+            case "titan" -> 0xFFD59A55;
+            case "jupiter", "saturn" -> 0xFFD8B98D;
+            case "uranus", "neptune" -> 0xFF79BFE0;
+            default -> 0xFF9DB9C9;
+        };
     }
 
     private static int bodyColor(CelestialSystem.Body body) {

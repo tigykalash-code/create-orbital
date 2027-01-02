@@ -369,3 +369,12 @@
 - The planetary sky now follows live ephemeris time in surface dimensions while counter-moving the sky origin to keep generated terrain fixed.
 - Added unit tests for interplanetary/local route endpoints, finite samples, and invalid routes.
 - Live client verification of the M-key interaction, Xaero keybinding coexistence, sky appearance, route rendering, and scheduled engine burns remains required.
+
+
+
+## Dev.177 — surface-frame sky alignment and atmospheric planet rims
+
+- Added vertical as well as horizontal ephemeris compensation for the sky in surface dimensions. The local planet surface remains at its saved world coordinates while inclined orbital motion is shown relative to the player's current body.
+- Added thin, body-coloured atmospheric rims for bodies with an atmosphere to distinguish Terra, Venus, Mars, Titan and the giant planets in the sky.
+- Aligned the cockpit map's action buttons with the compact overlay's actual bottom edge so the second row stays inside the panel at low resolutions.
+- Client testing is still required to tune apparent body scale, atmospheric rim opacity, and the map overlay with the user's Xaero configuration.

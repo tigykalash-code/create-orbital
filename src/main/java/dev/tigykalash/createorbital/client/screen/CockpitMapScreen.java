@@ -30,7 +30,7 @@ public final class CockpitMapScreen extends Screen {
     protected void init() {
         int frameLeft = Math.max(18, width / 8);
         int frameRight = width - frameLeft;
-        int frameBottom = height - height / 12;
+        int frameBottom = height - Math.max(18, height / 8);
         int gap = 3;
         int buttonWidth = Math.min(72, Math.max(42, (frameRight - frameLeft - 24 - 6 * gap) / 7));
         int total = 7 * buttonWidth + 6 * gap;
