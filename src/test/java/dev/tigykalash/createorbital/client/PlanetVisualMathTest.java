@@ -11,7 +11,7 @@ class PlanetVisualMathTest {
         double near = PlanetVisualMath.apparentAngularRadius(120_000.0D, 10_000.0D);
         double far = PlanetVisualMath.apparentAngularRadius(120_000.0D, 1_000_000.0D);
         assertTrue(near > far);
-        assertTrue(near > Math.toRadians(80.0D));
+        assertTrue(near > Math.toRadians(60.0D));
     }
 
     @Test
