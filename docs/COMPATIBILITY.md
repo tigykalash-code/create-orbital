@@ -10,10 +10,11 @@ The first integration baseline is pinned to exact published files. CI resolves t
 |---|---:|---|---|
 | Create | 6.0.10+mc1.21.1 | NeoForge | `maven.modrinth:LNytGWDc:UjX6dr61` |
 | Sable | 2.0.7+mc1.21.1 | NeoForge | `maven.modrinth:T9PomCSv:vmXpTRHT` |
+| Dimensional Sable | 1.1.0 | NeoForge | `maven.modrinth:Iq9c4mLa:qU6WVBqC` |
 | Create Aeronautics | 1.3.3+mc1.21.1 | NeoForge | `maven.modrinth:oWaK0Q19:demX2roU` |
 | Create Propulsion: Simulated | 2.1 | NeoForge | `maven.modrinth:ApkoHNO9:wejNGLcX` |
 
-All four selected releases are listed for Minecraft 1.21.1 and NeoForge. Create Aeronautics requires Create 6.0.10 or newer and Sable in the `[2.0.0, 3.0.0)` range; Sable 2.0.7 is inside that range. Propulsion: Simulated 2.1 is listed as a NeoForge 1.21.1 build and its release notes state that the minimum Sable/Aeronautics requirements were lowered.
+All five selected releases are listed for Minecraft 1.21.1 and NeoForge. Create Aeronautics requires Create 6.0.10 or newer and Sable in the `[2.0.0, 3.0.0)` range; Sable 2.0.7 is inside that range. Propulsion: Simulated 2.1 is listed as a NeoForge 1.21.1 build. Dimensional Sable 1.1.0 is the pinned NeoForge release for Minecraft 1.21.1 and depends on Sable; the pinned Sable 2.0.7 satisfies the selected stack.
 
 ## Automated verification
 
@@ -21,7 +22,7 @@ GitHub Actions run [52654586600](https://github.com/tigykalash-code/create-orbit
 
 GitHub Actions run [52648624656](https://github.com/tigykalash-code/create-orbital/actions/runs/52648624656) completed successfully on 2026-12-30.
 
-The `verifyCompatibilityArtifacts` task resolved all four non-empty files:
+The previous `verifyCompatibilityArtifacts` run resolved the original four non-empty files. The updated task now requires five and additionally resolves `maven.modrinth:Iq9c4mLa:qU6WVBqC` (Dimensional Sable 1.1.0).
 
 - `LNytGWDc-UjX6dr61.jar` — 19,123,767 bytes
 - `T9PomCSv-vmXpTRHT.jar` — 13,035,732 bytes
@@ -51,26 +52,24 @@ The selected 2.1 release is explicitly the NeoForge 1.21.1 port with Sable/Aeron
 
 The current upstream source tree may be newer than the pinned 2.1 release. Exact class and method signatures, plus the liquid-fuel datapack schema, must be checked against the 2.1 artifact before writing an adapter or adding fuel data. Do not bind gameplay code to an unverified signature.
 
-### Optional integration detection
+### Required runtime integration detection
 
-Create: Orbital now logs whether these mod IDs are present at startup:
+Create: Orbital logs the detected state of the Create physics and space-transfer stack at startup:
 
-- `create`
-- `sable`
-- `simulated`
-- `aeronautics`
-- `createpropulsion`
+- `create`, `sable`, `createpropulsion`, and `dimensionalsable` are declared as required NeoForge dependencies.
+- `simulated` and `aeronautics` are checked as part of the active physical-assembly integration.
+- `copycats` remains optional; thermal-shield material compatibility falls back to Orbital's own blocks when Copycats+ is absent.
 
-These mods remain optional at this stage. Missing integrations are reported in the log rather than causing an intentional hard dependency failure.
+NeoForge now refuses to start Create: Orbital when Dimensional Sable 1.1.0 or another declared required dependency is missing. The Java bridge uses reflection to avoid compile-time linkage to Dimensional Sable internals, but cross-dimension ship transfer is no longer an optional feature.
 
 ## Remaining Stage 2 tests
 
-- Launch a clean NeoForge 1.21.1 client with all four mods installed.
+- Launch a clean NeoForge 1.21.1 client with all five pinned mods installed.
 - Launch a dedicated server with the same mod set.
 - Verify that the Physical Assembler can create a Sable/Aeronautics structure.
 - Save the world, exit, reload, and confirm that the structure remains intact.
 - Verify that Propulsion blocks load and their fluid tanks remain functional.
-- Confirm that the combined stack reports no missing or conflicting dependencies.
+- Confirm that the combined five-mod stack reports no missing or conflicting dependencies.
 - Record API packages/classes from the pinned versions before writing adapter code.
 
 Stage 2 is not complete until these runtime checks have been performed.
@@ -124,3 +123,12 @@ Source references:
 - [Propulsion PlatinumFluidTankBlockEntity](https://github.com/Propulsion-Team/create-propulsion-simulated/blob/main/src/main/java/dev/propulsionteam/propulsionsimulated/content/platinum/PlatinumFluidTankBlockEntity.java)
 
 Эти ссылки подтверждают архитектуру и registry IDs из исходников, но не заменяют финальный runtime-тест на установленном pinned JAR и внутри Physical Assembler.
+
+
+## Dev.169 — Dimensional Sable is now required
+
+- The generated NeoForge metadata declares `dimensionalsable` as a required dependency at version 1.1.0 or newer.
+- Gradle pins the exact NeoForge 1.1.0 Modrinth artifact and the compatibility task now requires five non-empty external artifacts.
+- The connected-sublevel ship-transfer bridge remains reflection-based, but its dependency is no longer optional. The bridge targets the public `SubLevelWarper.getSubLevelGroup` and `warpConnectedSubLevels` methods.
+- The startup status includes Dimensional Sable in the complete physics/space-transfer stack.
+- A full live client and dedicated-server flight test is still required; compilation and unit tests alone cannot prove passenger restoration, connected-sublevel integrity, or momentum behavior in-game.

@@ -3,13 +3,7 @@ package dev.tigykalash.createorbital.compat;
 import net.neoforged.fml.ModList;
 import org.slf4j.Logger;
 
-/**
- * Reports which optional Create ecosystem integrations are available.
- *
- * This class deliberately depends only on NeoForge. The project can still
- * load without any of the optional Create ecosystem mods while compatibility
- * work is in progress.
- */
+/** Reports the availability of the required Create physics and space-transfer stack. */
 public final class IntegrationStatus {
     private IntegrationStatus() {
     }
@@ -26,12 +20,13 @@ public final class IntegrationStatus {
         final boolean copycats = isLoaded(mods, logger, "copycats", "Copycats+");
         final boolean dimensionalSable = isLoaded(mods, logger, "dimensionalsable", "Dimensional Sable");
 
-        final boolean physicsStackAvailable = create && sable && simulated && aeronautics;
+        final boolean physicsStackAvailable = create && sable && simulated && aeronautics
+                && propulsion && dimensionalSable;
 
         if (physicsStackAvailable) {
-            logger.info("Create: Orbital detected the Create / Sable / Simulated / Aeronautics stack.");
+            logger.info("Create: Orbital detected the complete Create / Sable / Simulated / Aeronautics / Propulsion / Dimensional Sable stack.");
         } else {
-            logger.info("Create: Orbital physics integration is not active; required optional mods are missing.");
+            logger.info("Create: Orbital physics integration is incomplete; check the required Create ecosystem dependencies and startup log.");
         }
 
         if (propulsion && !physicsStackAvailable) {
@@ -45,8 +40,8 @@ public final class IntegrationStatus {
                 ? "Copycats+ detected; thermal shielding reads the selected copycat material."
                 : "Copycats+ not detected; dedicated Orbital thermal tiles remain available.");
         logger.info(dimensionalSable
-                ? "Dimensional Sable detected; cross-dimension physical ship transfers are available."
-                : "Dimensional Sable not detected; deep-space ship transfers remain disabled.");
+                ? "Required Dimensional Sable detected; cross-dimension physical ship transfers are available."
+                : "Required Dimensional Sable is missing; check the NeoForge dependency error before loading a world.");
     }
 
     private static boolean isLoaded(final ModList mods, final Logger logger,

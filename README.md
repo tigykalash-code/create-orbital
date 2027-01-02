@@ -741,3 +741,11 @@ Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build
 - The graphical Solar Map now includes a local view of the vessel's measured bound orbit.
 - The inset plots the orbital ellipse, current vessel position, ascending and descending nodes, and time-to-node countdowns.
 - It reuses the existing AN/DN predictions and measured orbit elements rather than introducing a duplicate orbital model.
+
+## Dev.169 — required Dimensional Sable dependency
+
+- Dimensional Sable 1.1.0 is now a required runtime dependency for Minecraft 1.21.1 / NeoForge. A profile without it will be rejected by NeoForge before a world is loaded.
+- The exact NeoForge artifact is pinned in Gradle and added to CI compatibility resolution; the verification task now checks five external artifacts instead of four.
+- Startup diagnostics include Dimensional Sable in the full physical-rocket and space-transfer stack.
+- The existing reflection bridge is now documented and treated as required. It calls the public connected-sublevel warper so linked rocket sections can transfer together, with the existing flight-transition code preserving the inertial velocity correction.
+- Automated build checks do not replace the live test: ascent, surface-to-deep-space transfer, landing return, passenger/vehicle restoration, connected mechanisms, and world save/reload still need verification in a running client and dedicated server.

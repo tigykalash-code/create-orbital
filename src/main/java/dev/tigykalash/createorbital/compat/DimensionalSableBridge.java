@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 
-/** Optional reflection-only bridge to the Dimensional Sable 1.1.x ship warper. */
+/** Required reflection-only bridge to the Dimensional Sable 1.1.x ship warper. */
 public final class DimensionalSableBridge {
     private static final Logger LOGGER = LoggerFactory.getLogger("Create: Orbital / Dimensional Sable");
     private static final String MOD_ID = "dimensionalsable";
@@ -142,6 +142,6 @@ public final class DimensionalSableBridge {
     private static void logFailure(Throwable cause) {
         if (failureLogged) return;
         failureLogged = true;
-        LOGGER.error("Dimensional Sable 1.1.x warp API could not be used; cross-dimension transfer is disabled.", cause);
+        LOGGER.error("Required Dimensional Sable 1.1.x warp API could not be used; cross-dimension transfer is blocked.", cause);
     }
 }

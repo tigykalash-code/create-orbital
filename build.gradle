@@ -109,10 +109,11 @@ dependencies {
     compileOnly "maven.modrinth:${compat_propulsion_project_id}:${compat_propulsion_version_id}"
     compileOnly "dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}:1.6.0"
 
-    // External mods are not runtime dependencies yet. Stage 2 pins their exact
-    // published files and verifies that Gradle can resolve them from Modrinth.
+    // Runtime installation requirements are declared in neoforge.mods.toml. This
+    // configuration resolves exact published artifacts for CI without shading them.
     compatibilityCheck "maven.modrinth:${compat_create_project_id}:${compat_create_version_id}"
     compatibilityCheck "maven.modrinth:${compat_sable_project_id}:${compat_sable_version_id}"
+    compatibilityCheck "maven.modrinth:${compat_dimensional_sable_project_id}:${compat_dimensional_sable_version_id}"
     compatibilityCheck "maven.modrinth:${compat_aeronautics_project_id}:${compat_aeronautics_version_id}"
     compatibilityCheck "maven.modrinth:${compat_propulsion_project_id}:${compat_propulsion_version_id}"
 
@@ -131,8 +132,8 @@ abstract class VerifyCompatibilityArtifacts extends DefaultTask {
     @org.gradle.api.tasks.TaskAction
     void verifyArtifacts() {
         def resolvedFiles = artifacts.files
-        if (resolvedFiles.size() != 4) {
-            throw new GradleException("Expected 4 compatibility artifacts, resolved ${resolvedFiles.size()}.")
+        if (resolvedFiles.size() != 5) {
+            throw new GradleException("Expected 5 compatibility artifacts, resolved ${resolvedFiles.size()}.")
         }
 
         resolvedFiles.each { artifact ->
@@ -146,7 +147,7 @@ abstract class VerifyCompatibilityArtifacts extends DefaultTask {
 
 tasks.register('verifyCompatibilityArtifacts', VerifyCompatibilityArtifacts) {
     group = 'verification'
-    description = 'Resolves the exact Stage 2 Create ecosystem artifacts without adding them to the mod runtime.'
+    description = 'Resolves the five pinned Create ecosystem artifacts used by the required runtime profile.'
     artifacts.from(configurations.compatibilityCheck)
 }
 
