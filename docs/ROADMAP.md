@@ -179,3 +179,15 @@
 - [x] Display and persist orbit inclination on SHIP ORBIT MFD.
 - [x] Test equatorial, inclined and retrograde orbit planes.
 - [ ] Ascending node / argument of periapsis and interactive plane-change manoeuvre planning.
+
+
+## Dev.155 — atmospheric return and thermal protection
+- [x] Atmospheric entry flame/smoke particles scaled by local density and speed.
+- [x] Leading exposed hull blocks accumulate heat exposure and break without protection.
+- [x] Dedicated thermal shield block and material tag for Copycats+ copycat materials.
+- [x] Optional Copycats integration through the public getMaterial() method.
+- [x] Environment MFD reports exposed/protected hull blocks and parachute deployment.
+- [x] Deployable parachute module applies density/speed-scaled drag through Sable.
+- [x] Unit tests for thermal exposure, destruction thresholds, parachute drag and entry effects.
+- [ ] Parachute canopy 3D model (preview and approval before integration).
+- [ ] In-game validation across hull geometries and Copycats material variants.

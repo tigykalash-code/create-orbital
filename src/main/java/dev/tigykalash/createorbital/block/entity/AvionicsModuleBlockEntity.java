@@ -13,6 +13,8 @@ import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import dev.tigykalash.createorbital.space.CelestialSystem;
 import dev.tigykalash.createorbital.space.CelestialEnvironmentSimulation;
 import dev.tigykalash.createorbital.space.AtmosphericHeatingSimulation;
+import dev.tigykalash.createorbital.space.ThermalProtectionSimulation;
+import dev.tigykalash.createorbital.block.entity.ParachuteBlockEntity;
 import dev.tigykalash.createorbital.space.EngineControlSimulation;
 import dev.tigykalash.createorbital.space.LifeSupportSimulation;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
@@ -32,6 +34,13 @@ import dev.tigykalash.createorbital.space.PlanetaryResearchSimulation;
 import dev.propulsionteam.propulsionsimulated.content.thruster.AbstractThrusterBlockEntity;
 import dev.propulsionteam.propulsionsimulated.content.thruster.thruster.ThrusterBlockEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -45,6 +54,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import java.util.Locale;
+import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import org.joml.Quaterniond;
@@ -126,6 +140,17 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double craftOrbitInclinationDegrees;
     private AtmosphericHeatingSimulation.State atmosphericHeatingState = AtmosphericHeatingSimulation.State.initial();
     private long lastAtmosphericHeatSyncTick = Long.MIN_VALUE;
+    private double currentAtmosphericDensityRatio;
+    private long lastHullDamageScanTick = Long.MIN_VALUE;
+    private long lastAtmosphericEffectsTick = Long.MIN_VALUE;
+    private final Map<Long, Double> hullExposureSeconds = new HashMap<>();
+    private int lastShieldedHullBlocks;
+    private int lastExposedHullBlocks;
+    private int lastDeployedParachutes;
+    private static final TagKey<Block> THERMAL_SHIELD_BLOCKS = TagKey.create(
+            Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("create_orbital", "thermal_shield_blocks"));
+    private static final TagKey<Block> THERMAL_SHIELD_MATERIALS = TagKey.create(
+            Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("create_orbital", "thermal_shield_materials"));
     private OrbitalFlightSimulation.State flightState = OrbitalFlightSimulation.State.initial();
     private long lastFlightTick = Long.MIN_VALUE;
     private int flightSyncTicks;
@@ -289,6 +314,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     public boolean isNetworkPowered() { return isComputerModule() ? powered : networkPowered; }
     public boolean hasComputerLink() { return isComputerModule() || linkedComputerPos != null; }
     public boolean isTelemetryLinked() { return telemetryLinked; }
+    public double getAtmosphericDensityRatio() { return currentAtmosphericDensityRatio; }
     public double getAltitude() { return altitude; }
     public double getHorizontalSpeed() { return horizontalSpeed; }
     public double getVerticalSpeed() { return verticalSpeed; }
@@ -683,6 +709,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 CelestialEnvironmentSimulation.conditionsAt(atmosphericBodyId, atmosphericAltitude);
         double densityRatio = CelestialEnvironmentSimulation.densityRatioAt(
                 atmosphericBodyId, atmosphericAltitude);
+        currentAtmosphericDensityRatio = densityRatio;
         AtmosphericHeatingSimulation.State previousThermalState = atmosphericHeatingState;
         atmosphericHeatingState = AtmosphericHeatingSimulation.tick(
                 previousThermalState, densityRatio, atmosphericConditions.temperatureC(),
@@ -709,9 +736,143 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 || orientation.lengthSquared() < 1.0E-8D) return;
         orientation.normalize();
         tickTransferDepartureBurn(serverLevel, orientation, mass, timeStep);
+        tickAtmosphericEntryEffects(serverLevel, ship, velocity, densityRatio, now);
+        tickExposedHullDamage(serverLevel, subLevel, velocity, orientation, densityRatio, now);
         Vector3d localImpulse = orientation.transformInverse(worldCorrection, new Vector3d());
         if (finite(localImpulse) && localImpulse.lengthSquared() > 1.0E-12D) {
             handle.applyLinearImpulse(localImpulse);
+        }
+    }
+
+    private void tickAtmosphericEntryEffects(ServerLevel level, Vector3d ship,
+                                              Vector3d velocity, double densityRatio, long now) {
+        if (!ThermalProtectionSimulation.shouldRenderEntryEffects(densityRatio, velocity.length())) return;
+        if (lastAtmosphericEffectsTick != Long.MIN_VALUE && now - lastAtmosphericEffectsTick < 3L) return;
+        lastAtmosphericEffectsTick = now;
+        Vector3d flow = new Vector3d(velocity).normalize();
+        Vector3d front = new Vector3d(ship).fma(3.0D, flow);
+        int intensity = (int) Math.max(2.0D, Math.min(14.0D,
+                2.0D + densityRatio * velocity.length() * 0.12D));
+        level.sendParticles(ParticleTypes.FLAME, front.x, front.y, front.z,
+                intensity, 1.2D, 1.2D, 1.2D, 0.025D);
+        level.sendParticles(ParticleTypes.SMOKE, front.x, front.y, front.z,
+                Math.max(1, intensity / 2), 1.6D, 1.4D, 1.6D, 0.012D);
+    }
+
+    private void tickExposedHullDamage(ServerLevel level, ServerSubLevel subLevel,
+                                       Vector3d worldVelocity, Quaterniond orientation,
+                                       double densityRatio, long now) {
+        if (lastHullDamageScanTick != Long.MIN_VALUE && now - lastHullDamageScanTick < 5L) return;
+        long elapsedTicks = lastHullDamageScanTick == Long.MIN_VALUE
+                ? 5L : Math.max(1L, Math.min(40L, now - lastHullDamageScanTick));
+        lastHullDamageScanTick = now;
+        double elapsedSeconds = elapsedTicks / 20.0D;
+        double speed = worldVelocity.length();
+        if (speed < ThermalProtectionSimulation.MIN_ENTRY_SPEED
+                || densityRatio < ThermalProtectionSimulation.MIN_DAMAGE_DENSITY) {
+            hullExposureSeconds.clear();
+            lastShieldedHullBlocks = 0;
+            lastExposedHullBlocks = 0;
+            lastDeployedParachutes = countDeployedParachutes(subLevel);
+            return;
+        }
+
+        var bounds = subLevel.getPlot().getBoundingBox();
+        if (bounds == null || bounds.volume() <= 0L) return;
+        long volume = (long) (bounds.maxX() - bounds.minX() + 1)
+                * (long) (bounds.maxY() - bounds.minY() + 1)
+                * (long) (bounds.maxZ() - bounds.minZ() + 1);
+        if (volume <= 0L || volume > 131_072L) return;
+
+        Vector3d localVelocity = orientation.transformInverse(new Vector3d(worldVelocity), new Vector3d());
+        Direction leadingDirection = dominantDirection(localVelocity);
+        Set<Long> exposedNow = new HashSet<>();
+        int shielded = 0;
+        int exposed = 0;
+        int broken = 0;
+
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        outer:
+        for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
+            for (int y = bounds.minY(); y <= bounds.maxY(); y++) {
+                for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
+                    pos.set(x, y, z);
+                    BlockState state = level.getBlockState(pos);
+                    if (state.isAir() || !level.isEmptyBlock(pos.relative(leadingDirection))) continue;
+
+                    BlockEntity blockEntity = level.getBlockEntity(pos);
+                    boolean copycat = hasCopycatMaterial(blockEntity);
+                    if (blockEntity != null && !copycat) continue;
+
+                    if (isThermalShielded(state, blockEntity)) {
+                        shielded++;
+                        hullExposureSeconds.remove(pos.asLong());
+                        continue;
+                    }
+
+                    exposed++;
+                    long packed = pos.asLong();
+                    exposedNow.add(packed);
+                    double exposure = ThermalProtectionSimulation.nextExposure(
+                            hullExposureSeconds.getOrDefault(packed, 0.0D),
+                            densityRatio, speed, elapsedSeconds);
+                    if (ThermalProtectionSimulation.shouldBreakHull(exposure)) {
+                        BlockPos brokenPos = pos.immutable();
+                        if (level.destroyBlock(brokenPos, true)) {
+                            hullExposureSeconds.remove(packed);
+                            level.sendParticles(ParticleTypes.SMOKE,
+                                    brokenPos.getX() + 0.5D, brokenPos.getY() + 0.5D, brokenPos.getZ() + 0.5D,
+                                    8, 0.25D, 0.25D, 0.25D, 0.02D);
+                            broken++;
+                            if (broken >= 8) break outer;
+                        }
+                    } else {
+                        hullExposureSeconds.put(packed, exposure);
+                    }
+                    if (hullExposureSeconds.size() > 2_048) hullExposureSeconds.clear();
+                }
+            }
+        }
+        hullExposureSeconds.keySet().removeIf(packed -> !exposedNow.contains(packed));
+        lastShieldedHullBlocks = shielded;
+        lastExposedHullBlocks = exposed;
+        lastDeployedParachutes = countDeployedParachutes(subLevel);
+        if (broken > 0) syncClient();
+    }
+
+    private int countDeployedParachutes(ServerSubLevel subLevel) {
+        int count = 0;
+        for (var actor : subLevel.getPlot().getBlockEntityActors()) {
+            if (actor instanceof ParachuteBlockEntity parachute && parachute.isDeployed()) count++;
+        }
+        return count;
+    }
+
+    private static Direction dominantDirection(Vector3d velocity) {
+        double ax = Math.abs(velocity.x), ay = Math.abs(velocity.y), az = Math.abs(velocity.z);
+        if (ax >= ay && ax >= az) return velocity.x >= 0.0D ? Direction.EAST : Direction.WEST;
+        if (ay >= ax && ay >= az) return velocity.y >= 0.0D ? Direction.UP : Direction.DOWN;
+        return velocity.z >= 0.0D ? Direction.SOUTH : Direction.NORTH;
+    }
+
+    private static boolean isThermalShielded(BlockState state, BlockEntity blockEntity) {
+        if (state.is(THERMAL_SHIELD_BLOCKS)) return true;
+        if (blockEntity == null) return false;
+        try {
+            Method method = blockEntity.getClass().getMethod("getMaterial");
+            Object material = method.invoke(blockEntity);
+            return material instanceof BlockState materialState && materialState.is(THERMAL_SHIELD_MATERIALS);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static boolean hasCopycatMaterial(BlockEntity blockEntity) {
+        if (blockEntity == null) return false;
+        try {
+            return blockEntity.getClass().getMethod("getMaterial").invoke(blockEntity) instanceof BlockState;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
         }
     }
 
@@ -2135,7 +2296,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         atmosphericHeatingState.heatLoadPercent(),
                         atmosphericHeatingState.netHeatingRateCPerSecond()),
                 "AIR " + conditions.classification(),
-                "THERMAL " + atmosphericHeatingState.statusLabel()
+                "THERMAL " + atmosphericHeatingState.statusLabel(),
+                "SHIELD " + lastShieldedHullBlocks + " / HOT " + lastExposedHullBlocks,
+                "CHUTE " + (lastDeployedParachutes > 0 ? "OPEN x" + lastDeployedParachutes : "STOWED")
         };
     }
 
@@ -2344,6 +2507,18 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("AtmosphericHullTemperatureC", atmosphericHeatingState.hullTemperatureC());
         tag.putDouble("AtmosphericPeakHullTemperatureC", atmosphericHeatingState.peakTemperatureC());
         tag.putDouble("AtmosphericNetHeatingRateCps", atmosphericHeatingState.netHeatingRateCPerSecond());
+        tag.putDouble("AtmosphericDensityRatio", currentAtmosphericDensityRatio);
+        tag.putInt("ThermalShieldedHullBlocks", lastShieldedHullBlocks);
+        tag.putInt("ThermalExposedHullBlocks", lastExposedHullBlocks);
+        tag.putInt("DeployedParachuteCount", lastDeployedParachutes);
+        net.minecraft.nbt.ListTag exposureList = new net.minecraft.nbt.ListTag();
+        hullExposureSeconds.entrySet().stream().limit(2_048).forEach(entry -> {
+            CompoundTag exposureEntry = new CompoundTag();
+            exposureEntry.putLong("Pos", entry.getKey());
+            exposureEntry.putDouble("Seconds", entry.getValue());
+            exposureList.add(exposureEntry);
+        });
+        tag.put("HullHeatExposure", exposureList);
         tag.putString("FlightPhase", flightState.phase().name());
         tag.putString("FlightCurrentBody", flightState.currentBodyId());
         tag.putString("FlightTargetBody", flightState.targetBodyId());
@@ -2560,6 +2735,21 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                         ? tag.getDouble("AtmosphericPeakHullTemperatureC") : 20.0D,
                 tag.getDouble("AtmosphericNetHeatingRateCps"));
         lastAtmosphericHeatSyncTick = Long.MIN_VALUE;
+        currentAtmosphericDensityRatio = Math.max(0.0D, Math.min(1_000.0D, tag.getDouble("AtmosphericDensityRatio")));
+        lastShieldedHullBlocks = Math.max(0, tag.getInt("ThermalShieldedHullBlocks"));
+        lastExposedHullBlocks = Math.max(0, tag.getInt("ThermalExposedHullBlocks"));
+        lastDeployedParachutes = Math.max(0, tag.getInt("DeployedParachuteCount"));
+        hullExposureSeconds.clear();
+        net.minecraft.nbt.ListTag exposureList = tag.getList("HullHeatExposure", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int i = 0; i < Math.min(exposureList.size(), 2_048); i++) {
+            CompoundTag entry = exposureList.getCompound(i);
+            double seconds = entry.getDouble("Seconds");
+            if (Double.isFinite(seconds) && seconds > 0.0D)
+                hullExposureSeconds.put(entry.getLong("Pos"),
+                        Math.min(ThermalProtectionSimulation.HULL_FAILURE_EXPOSURE, seconds));
+        }
+        lastHullDamageScanTick = Long.MIN_VALUE;
+        lastAtmosphericEffectsTick = Long.MIN_VALUE;
         physicsTicks = 0;
         lastPhysicsTick = Long.MIN_VALUE;
         lastFlightTick = Long.MIN_VALUE;

@@ -21,6 +21,8 @@ public final class OrbitalCreativeTabs {
                     .displayItems((parameters, output) -> {
                         output.accept(OrbitalBlocks.COMMAND_CAPSULE_ITEM.get());
                         output.accept(OrbitalBlocks.PILOT_SEAT_ITEM.get());
+                        output.accept(OrbitalBlocks.THERMAL_SHIELD_ITEM.get());
+                        output.accept(OrbitalBlocks.PARACHUTE_ITEM.get());
                         output.accept(OrbitalBlocks.LIFE_SUPPORT_UNIT_ITEM.get());
                         output.accept(OrbitalBlocks.OXYGEN_CARTRIDGE.get());
                         output.accept(OrbitalBlocks.POWER_CELL_ITEM.get());

@@ -3,6 +3,7 @@ package dev.tigykalash.createorbital.registry;
 import dev.tigykalash.createorbital.CreateOrbital;
 import dev.tigykalash.createorbital.block.entity.AvionicsModuleBlockEntity;
 import dev.tigykalash.createorbital.block.entity.CommandCapsuleBlockEntity;
+import dev.tigykalash.createorbital.block.entity.ParachuteBlockEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
@@ -18,6 +19,10 @@ public final class OrbitalBlockEntities {
     public static final Supplier<BlockEntityType<CommandCapsuleBlockEntity>> COMMAND_CAPSULE =
             BLOCK_ENTITY_TYPES.register("command_capsule", () -> BlockEntityType.Builder.of(
                     CommandCapsuleBlockEntity::new, OrbitalBlocks.COMMAND_CAPSULE.get()).build(null));
+
+    public static final Supplier<BlockEntityType<ParachuteBlockEntity>> PARACHUTE =
+            BLOCK_ENTITY_TYPES.register("parachute", () -> BlockEntityType.Builder.of(
+                    ParachuteBlockEntity::new, OrbitalBlocks.PARACHUTE.get()).build(null));
 
     public static final Supplier<BlockEntityType<AvionicsModuleBlockEntity>> AVIONICS_MODULE =
             BLOCK_ENTITY_TYPES.register("avionics_module", () -> BlockEntityType.Builder.of(

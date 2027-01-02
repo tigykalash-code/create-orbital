@@ -1,0 +1,15 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:ancient_debris",
+    "minecraft:netherite_block",
+    "minecraft:obsidian",
+    "minecraft:crying_obsidian",
+    "minecraft:basalt",
+    "minecraft:smooth_basalt",
+    "minecraft:polished_blackstone",
+    "minecraft:polished_blackstone_bricks",
+    "minecraft:reinforced_deepslate",
+    "minecraft:deepslate_tiles"
+  ]
+}

@@ -4,6 +4,7 @@ import dev.tigykalash.createorbital.CreateOrbital;
 import dev.tigykalash.createorbital.block.AvionicsModuleBlock;
 import dev.tigykalash.createorbital.block.CommandCapsuleBlock;
 import dev.tigykalash.createorbital.block.PilotSeatBlock;
+import dev.tigykalash.createorbital.block.ParachuteBlock;
 import dev.tigykalash.createorbital.item.OxygenCartridgeItem;
 import dev.tigykalash.createorbital.item.PowerCellItem;
 import dev.tigykalash.createorbital.item.SpaceSuitHelmetItem;
@@ -65,6 +66,13 @@ public final class OrbitalBlocks {
             "pilot_seat", PilotSeatBlock::new,
             BlockBehaviour.Properties.of().strength(3.0F, 6.0F).sound(SoundType.METAL).noOcclusion());
 
+    public static final DeferredBlock<Block> THERMAL_SHIELD = BLOCKS.registerSimpleBlock(
+            "thermal_shield", BlockBehaviour.Properties.of().strength(6.0F, 12.0F)
+                    .sound(SoundType.METAL).requiresCorrectToolForDrops());
+    public static final DeferredBlock<ParachuteBlock> PARACHUTE = BLOCKS.registerBlock(
+            "parachute", ParachuteBlock::new,
+            BlockBehaviour.Properties.of().strength(2.5F, 4.0F).sound(SoundType.WOOL).noOcclusion());
+
     public static final DeferredBlock<AvionicsModuleBlock> LIFE_SUPPORT_UNIT = BLOCKS.registerBlock(
             "life_support_unit", p -> new AvionicsModuleBlock(p, AvionicsModuleBlock.Kind.LIFE_SUPPORT), moduleProperties());
     public static final DeferredBlock<AvionicsModuleBlock> POWER_CELL = BLOCKS.registerBlock(
@@ -82,6 +90,10 @@ public final class OrbitalBlocks {
             "command_capsule", () -> new BlockItem(COMMAND_CAPSULE.get(), new Item.Properties().stacksTo(1)));
     public static final DeferredItem<BlockItem> PILOT_SEAT_ITEM = ITEMS.register(
             "pilot_seat", () -> new BlockItem(PILOT_SEAT.get(), new Item.Properties()));
+    public static final DeferredItem<BlockItem> THERMAL_SHIELD_ITEM = ITEMS.register(
+            "thermal_shield", () -> new BlockItem(THERMAL_SHIELD.get(), new Item.Properties()));
+    public static final DeferredItem<BlockItem> PARACHUTE_ITEM = ITEMS.register(
+            "parachute", () -> new BlockItem(PARACHUTE.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> LIFE_SUPPORT_UNIT_ITEM = registerBlockItem("life_support_unit", LIFE_SUPPORT_UNIT);
     public static final DeferredItem<BlockItem> POWER_CELL_ITEM = registerBlockItem("power_cell", POWER_CELL);
     public static final DeferredItem<BlockItem> ENGINE_CONTROL_ITEM = registerBlockItem("engine_control", ENGINE_CONTROL);

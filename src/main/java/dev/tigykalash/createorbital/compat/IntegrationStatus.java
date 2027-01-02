@@ -23,6 +23,7 @@ public final class IntegrationStatus {
         final boolean aeronautics = isLoaded(mods, logger, "aeronautics", "Create Aeronautics");
         final boolean propulsion = isLoaded(mods, logger, "createpropulsion",
                 "Create Propulsion: Simulated");
+        final boolean copycats = isLoaded(mods, logger, "copycats", "Copycats+");
 
         final boolean physicsStackAvailable = create && sable && simulated && aeronautics;
 
@@ -39,6 +40,9 @@ public final class IntegrationStatus {
         if (!propulsion) {
             logger.info("Create Propulsion: Simulated was not detected; propulsion integration will remain disabled.");
         }
+        logger.info(copycats
+                ? "Copycats+ detected; thermal shielding reads the selected copycat material."
+                : "Copycats+ not detected; dedicated Orbital thermal tiles remain available.");
     }
 
     private static boolean isLoaded(final ModList mods, final Logger logger,
