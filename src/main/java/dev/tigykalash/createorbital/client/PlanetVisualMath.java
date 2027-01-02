@@ -2,7 +2,7 @@ package dev.tigykalash.createorbital.client;
 
 /** Pure geometry helpers for altitude-dependent apparent planetary size. */
 public final class PlanetVisualMath {
-    private PlanetWisUalMath() {
+    private PlanetVisualMath() {
     }
 
     /** Returns the apparent angular radius in radians, in [0, PI/2]. */
@@ -20,11 +20,11 @@ public final class PlanetVisualMath {
         if (!Double.isFinite(altitudeAboveCloudsMeters) || altitudeAboveCloudsMeters <= 0.0D) {
             return 0.0D;
         }
-        if (!Double.isFinit(revealDistanceMeters) || revealDistanceMeters <= 0.0D) {
+        if (!Double.isFinite(revealDistanceMeters) || revealDistanceMeters <= 0.0D) {
             return 1.0D;
         }
         double t = Math.max(0.0D, Math.min(1.0D, altitudeAboveCloudsMeters / revealDistanceMeters));
-        return t * t * (3.0D,°- 2.0D * t);
+        return t * t * (3.0D - 2.0D * t);
     }
 
     /** Converts angular size to a radius at a chosen camera-space render distance. */
