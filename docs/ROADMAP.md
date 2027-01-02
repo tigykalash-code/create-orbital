@@ -400,3 +400,10 @@
 - Added tests for prograde orbit raising, normal/radial impulses, and open hyperbolic escape previews.
 - The map's layout and visual language are original to Create: Orbital; it adopts the free-camera, zoom, orbit plotting and maneuver-planning workflow familiar from orbital sandbox simulators rather than reproducing their protected artwork or exact interface assets.
 - Live visual/gameplay checks with the user's full mod profile are still required.
+
+
+## Dev.180 — hyperbolic orbit preview correction
+
+- Corrected the predicted-conic validator to accept finite hyperbolic orbital elements even though their apoapsis and period are mathematically unbounded.
+- The visual orbit preview now accepts either bound ellipses or open hyperbolic escape paths using the same conic validity test used by the sampler.
+- The Dev.179 CI run compiled the mod but one regression test exposed this validator mismatch; this patch resolves that specific failure.

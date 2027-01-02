@@ -226,7 +226,7 @@ public final class OrbitalNavigationSimulation {
                 .add(radial.multiply(radialDeltaV));
         OrbitalMechanicsSimulation.OrbitElements predicted =
                 OrbitalMechanicsSimulation.calculateOrbit(position, postVelocity, gravitationalParameter);
-        if (!predicted.isFinite()) return invalidOrbitPreview("Импульс не дал конечной прогнозной орбиты.");
+        if (!isRenderableOrbit(predicted)) return invalidOrbitPreview("Импульс не дал конечной прогнозной орбиты.");
         List<CelestialSystem.Position> predictedTrace = sampleOrbit(predicted, segments);
         if (predictedTrace.size() < 16) {
             return invalidOrbitPreview("Прогнозная орбита не может быть отображена.");
