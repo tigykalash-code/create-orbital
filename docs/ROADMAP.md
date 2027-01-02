@@ -224,3 +224,11 @@
 - [x] Display node longitude in the orbital profile.
 - [x] Add regression tests for node rotation and 3D plane differences.
 - [ ] Compute transfer-node intersections and an actual timed plane-change maneuver.
+
+
+### Dev.159 — nested orbital frames
+- [x] Transform moon/satellite ephemerides through parent orbital frames.
+- [x] Transform global plane normals through the same frame chain.
+- [x] Use global 3D normals for parent-child plane-change estimates.
+- [x] Add tests for moon-relative position and orbital-plane orthogonality.
+- [ ] Introduce a dedicated deep-space coordinate frame and dimension transitions so physical planets can move without relocating voxel terrain every tick.

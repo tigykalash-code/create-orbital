@@ -175,10 +175,10 @@ public final class OrbitalNavigationSimulation {
             double radius = (origin.orbitalRadius() + target.orbitalRadius()) * 0.5D;
             referenceSpeed = localCircularSpeed(parent, radius);
         } else if (origin.parentId() != null && origin.parentId().equals(target.id())) {
-            inclinationDifference = Math.toDegrees(Math.abs(origin.inclinationRadians()));
+            inclinationDifference = CelestialSystem.orbitalPlaneAngleDegrees(origin.id(), target.id());
             referenceSpeed = localCircularSpeed(target, Math.max(1.0D, origin.orbitalRadius()));
         } else if (target.parentId() != null && target.parentId().equals(origin.id())) {
-            inclinationDifference = Math.toDegrees(Math.abs(target.inclinationRadians()));
+            inclinationDifference = CelestialSystem.orbitalPlaneAngleDegrees(origin.id(), target.id());
             referenceSpeed = localCircularSpeed(origin, Math.max(1.0D, target.orbitalRadius()));
         } else {
             Body originPrimary = CelestialSystem.findBody(primaryBodyId(origin)).orElse(null);

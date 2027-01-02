@@ -656,3 +656,13 @@ Limitation: the celestial catalogue does not yet store ascending-node longitude 
 - Added tests for plane normals, non-zero node orientation and 3D plane-change estimates.
 
 The plane-change output is still a minimum impulsive estimate. The next step is computing the line of nodes and choosing a feasible burn time; it is not yet a fully timed maneuver-node planner.
+
+
+## Dev.159 — nested orbital reference frames
+
+- Moon and satellite positions are now transformed through every parent body's orbital frame before being placed in the solar reference frame.
+- Orbital-plane normals use the same nested transform as ephemeris positions, so a moon's plane rotates with its planet instead of remaining fixed to world axes.
+- Parent/child plane-change estimates now use the resulting global 3D normals.
+- Added regression tests confirming a moon's relative position lies in its calculated plane after parent-frame rotation.
+
+This keeps the ephemeris internally coherent for nested systems. Generated block-built planet surfaces still remain at their saved world anchors; a seamless dynamic deep-space dimension and surface transition are a separate next-stage system.

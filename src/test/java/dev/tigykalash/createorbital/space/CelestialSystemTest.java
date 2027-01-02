@@ -105,6 +105,21 @@ class CelestialSystemTest {
     }
 
     @Test
+    void moonPositionAndPlaneNormalShareItsRotatedParentFrame() {
+        long gameTime = 62_000L;
+        var terra = CelestialSystem.positionAt("terra", gameTime);
+        var luna = CelestialSystem.positionAt("luna", gameTime);
+        var relative = luna.subtract(terra);
+        var normal = CelestialSystem.orbitalPlaneNormal("luna");
+        double dot = relative.x() * normal.x()
+                + relative.y() * normal.y()
+                + relative.z() * normal.z();
+        assertEquals(0.0D, dot, 1.0E-6D);
+        assertEquals(Math.toDegrees(CelestialSystem.findBody("luna").orElseThrow().inclinationRadians()),
+                CelestialSystem.orbitalPlaneAngleDegrees("terra", "luna"), 1.0E-7D);
+    }
+
+    @Test
     void invalidOrbitProfileTargetFallsBackToTerra() {
         assertArrayEquals(
                 CelestialSystem.orbitProfileRows("terra"),

@@ -150,10 +150,42 @@ public final class CelestialSystem {
         double cosInclination = Math.cos(body.inclinationRadians());
         double sinNode = Math.sin(body.ascendingNodeLongitudeRadians());
         double cosNode = Math.cos(body.ascendingNodeLongitudeRadians());
-        return new Position(
+        Position localNormal = new Position(
                 -sinInclination * sinNode,
                 -cosInclination,
                 sinInclination * cosNode);
+        return body.parentId() == null
+                ? localNormal
+                : transformByAncestorFrames(body.parentId(), localNormal, 0);
+    }
+
+    /**
+     * Rotates a vector from a body's local orbital frame into its parent's frame.
+     * The +Y axis is opposite the reference plane normal (-Y).
+     */
+    private static Position rotateByOrbitalFrame(Position vector, Body frameBody) {
+        double inclination = frameBody.inclinationRadians();
+        double node = frameBody.ascendingNodeLongitudeRadians();
+        double y = vector.y() * Math.cos(inclination) + vector.z() * Math.sin(inclination);
+        double z = -vector.y() * Math.sin(inclination) + vector.z() * Math.cos(inclination);
+        double x = vector.x();
+        double cosNode = Math.cos(node);
+        double sinNode = Math.sin(node);
+        return new Position(
+                x * cosNode - z * sinNode,
+                y,
+                x * sinNode + z * cosNode);
+    }
+
+    /** Applies each ancestor's orbital-frame rotation until the solar reference frame. */
+    private static Position transformByAncestorFrames(String frameBodyId, Position vector, int depth) {
+        if (depth > 8 || frameBodyId == null) return vector;
+        Body frameBody = BY_ID.get(frameBodyId);
+        if (frameBody == null || frameBody.isStar()) return vector;
+        Position transformed = rotateByOrbitalFrame(vector, frameBody);
+        return frameBody.parentId() == null
+                ? transformed
+                : transformByAncestorFrames(frameBody.parentId(), transformed, depth + 1);
     }
 
     /** Three-dimensional angle between two catalogued orbital-plane normals. */
@@ -206,20 +238,11 @@ public final class CelestialSystem {
         double x = body.orbitalRadius() * (Math.cos(eccentricAnomaly) - eccentricity);
         double z = body.orbitalRadius() * Math.sqrt(1.0D - eccentricity * eccentricity)
                 * Math.sin(eccentricAnomaly);
-        double inclination = body.inclinationRadians();
-        double inclinedY = z * Math.sin(inclination);
-        double inclinedZ = z * Math.cos(inclination);
-        double nodeLongitude = body.ascendingNodeLongitudeRadians();
-        double nodeCos = Math.cos(nodeLongitude);
-        double nodeSin = Math.sin(nodeLongitude);
-        // Rotate the inclined orbital ellipse around the -Y reference normal.
-        Position local = new Position(
-                x * nodeCos - inclinedZ * nodeSin,
-                inclinedY,
-                x * nodeSin + inclinedZ * nodeCos);
-
+        // The body's own elements are expressed in its parent's orbital frame.
+        Position local = rotateByOrbitalFrame(new Position(x, 0.0D, z), body);
         if (body.parentId() == null) return local;
-        return positionAt(body.parentId(), gameTime, depth + 1).add(local);
+        Position globalOffset = transformByAncestorFrames(body.parentId(), local, 0);
+        return positionAt(body.parentId(), gameTime, depth + 1).add(globalOffset);
     }
 
     /**

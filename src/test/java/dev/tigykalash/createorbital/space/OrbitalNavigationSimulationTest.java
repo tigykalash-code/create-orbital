@@ -88,6 +88,8 @@ class OrbitalNavigationSimulationTest {
         double lunaTerra = OrbitalNavigationSimulation.planeChangeDeltaV("luna", "terra", 0L);
         assertTrue(ioEuropa > 0.0D);
         assertTrue(lunaTerra > 0.0D);
+        assertEquals(CelestialSystem.orbitalPlaneAngleDegrees("luna", "terra"),
+                Math.toDegrees(CelestialSystem.findBody("luna").orElseThrow().inclinationRadians()), 1.0E-7D);
         assertEquals(0.0D, OrbitalNavigationSimulation.planeChangeDeltaV("terra", "terra", 0L));
     }
 
