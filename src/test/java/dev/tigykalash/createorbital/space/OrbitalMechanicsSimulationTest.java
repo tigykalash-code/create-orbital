@@ -58,6 +58,28 @@ class OrbitalMechanicsSimulationTest {
     }
 
     @Test
+    void orbitalInclinationUsesTheSolarSystemReferencePlane() {
+        double mu = 40_000.0D;
+        double speed = 12.0D;
+        var equatorial = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(100.0D, 0.0D, 0.0D),
+                new OrbitalMechanicsSimulation.Vector3(0.0D, 0.0D, speed), mu);
+        double tilt = Math.toRadians(35.0D);
+        var inclined = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(100.0D, 0.0D, 0.0D),
+                new OrbitalMechanicsSimulation.Vector3(
+                        0.0D, speed * Math.sin(tilt), speed * Math.cos(tilt)), mu);
+        var retrograde = OrbitalMechanicsSimulation.calculateOrbit(
+                new OrbitalMechanicsSimulation.Vector3(100.0D, 0.0D, 0.0D),
+                new OrbitalMechanicsSimulation.Vector3(0.0D, 0.0D, -speed), mu);
+
+        assertEquals(0.0D, equatorial.inclinationDegrees(), 1.0E-9D);
+        assertEquals(35.0D, inclined.inclinationDegrees(), 1.0E-9D);
+        assertEquals(180.0D, retrograde.inclinationDegrees(), 1.0E-9D);
+        assertTrue(inclined.isFinite());
+    }
+
+    @Test
     void hyperbolicTrajectoryIsNotMisclassifiedAsBoundOrbit() {
         double mu = 1000.0D;
         var elements = OrbitalMechanicsSimulation.calculateOrbit(

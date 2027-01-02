@@ -63,13 +63,14 @@ public final class OrbitalMechanicsSimulation {
             double apoapsis,
             double periodSeconds,
             double specificEnergy,
-            double radialVelocity
+            double radialVelocity,
+            double inclinationDegrees
     ) {
         public boolean isFinite() {
             return Double.isFinite(semiMajorAxis) && Double.isFinite(eccentricity)
                     && Double.isFinite(periapsis) && Double.isFinite(apoapsis)
                     && Double.isFinite(periodSeconds) && Double.isFinite(specificEnergy)
-                    && Double.isFinite(radialVelocity);
+                    && Double.isFinite(radialVelocity) && Double.isFinite(inclinationDegrees);
         }
     }
 
@@ -204,8 +205,13 @@ public final class OrbitalMechanicsSimulation {
         double period = bound ? 2.0D * Math.PI * Math.sqrt(
                 semiMajorAxis * semiMajorAxis * semiMajorAxis / mu) : Double.POSITIVE_INFINITY;
         double radialVelocity = position.dot(velocity) / radius;
+        double angularMomentumMagnitude = angularMomentum.length();
+        double inclinationDegrees = angularMomentumMagnitude < EPSILON
+                ? 0.0D
+                : Math.toDegrees(Math.acos(clamp(
+                        -angularMomentum.y() / angularMomentumMagnitude, -1.0D, 1.0D)));
         return new OrbitElements(bound, semiMajorAxis, eccentricity,
-                periapsis, apoapsis, period, energy, radialVelocity);
+                periapsis, apoapsis, period, energy, radialVelocity, inclinationDegrees);
     }
 
     public static boolean isSafeOrbit(OrbitElements orbit, double minimumPeriapsis,
@@ -389,7 +395,7 @@ public final class OrbitalMechanicsSimulation {
 
     private static OrbitElements invalidOrbit() {
         return new OrbitElements(false, Double.NaN, Double.NaN, Double.NaN,
-                Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN, Double.NaN);
+                Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NaN, Double.NaN, Double.NaN);
     }
 
     private static double clamp(double value, double min, double max) {

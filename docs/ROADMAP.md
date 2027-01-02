@@ -172,3 +172,10 @@
 
 ### Dev.153 — thermal telemetry sync
 - [x] Send the initial thermal telemetry snapshot immediately after load/initialization, then throttle regular updates.
+
+
+### Dev.154 — spacecraft orbital plane telemetry
+- [x] Calculate inclination from the measured angular-momentum vector.
+- [x] Display and persist orbit inclination on SHIP ORBIT MFD.
+- [x] Test equatorial, inclined and retrograde orbit planes.
+- [ ] Ascending node / argument of periapsis and interactive plane-change manoeuvre planning.

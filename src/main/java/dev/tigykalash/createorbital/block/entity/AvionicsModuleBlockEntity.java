@@ -123,6 +123,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private double craftOrbitEccentricity;
     private double craftOrbitPeriodSeconds;
     private double craftOrbitRadialVelocity;
+    private double craftOrbitInclinationDegrees;
     private AtmosphericHeatingSimulation.State atmosphericHeatingState = AtmosphericHeatingSimulation.State.initial();
     private long lastAtmosphericHeatSyncTick = Long.MIN_VALUE;
     private OrbitalFlightSimulation.State flightState = OrbitalFlightSimulation.State.initial();
@@ -1961,7 +1962,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         boolean valid = orbit != null
                 && Double.isFinite(orbit.specificEnergy())
                 && Double.isFinite(orbit.semiMajorAxis())
-                && Double.isFinite(orbit.eccentricity());
+                && Double.isFinite(orbit.eccentricity())
+                && Double.isFinite(orbit.inclinationDegrees());
         if (!valid) {
             craftOrbitTelemetryValid = false;
             craftOrbitBound = false;
@@ -1970,6 +1972,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             craftOrbitEccentricity = 0.0D;
             craftOrbitPeriodSeconds = 0.0D;
             craftOrbitRadialVelocity = 0.0D;
+            craftOrbitInclinationDegrees = 0.0D;
         } else {
             craftOrbitTelemetryValid = true;
             craftOrbitBound = orbit.bound();
@@ -1982,6 +1985,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     ? Math.max(0.0D, orbit.periodSeconds()) : 0.0D;
             craftOrbitRadialVelocity = Double.isFinite(orbit.radialVelocity())
                     ? orbit.radialVelocity() : 0.0D;
+            craftOrbitInclinationDegrees = Math.max(0.0D, Math.min(180.0D, orbit.inclinationDegrees()));
         }
         // The actual orbital elements move continuously; publish a compact update twice per second.
         if (gameTime % 10L == 0L) syncClient();
@@ -1999,6 +2003,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                     "PERIAP --",
                     "APOAP --",
                     "ECC --",
+                    "INC --",
                     "PERIOD --"
             };
         }
@@ -2017,6 +2022,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 periapsis,
                 apoapsis,
                 String.format(Locale.ROOT, "ECC %.3f", craftOrbitEccentricity),
+                String.format(Locale.ROOT, "INC %5.1fdeg", craftOrbitInclinationDegrees),
                 period,
                 String.format(Locale.ROOT, "VRAD %+5.1f", craftOrbitRadialVelocity)
         };
@@ -2334,6 +2340,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         tag.putDouble("CraftOrbitEccentricity", craftOrbitEccentricity);
         tag.putDouble("CraftOrbitPeriodSeconds", craftOrbitPeriodSeconds);
         tag.putDouble("CraftOrbitRadialVelocity", craftOrbitRadialVelocity);
+        tag.putDouble("CraftOrbitInclinationDegrees", craftOrbitInclinationDegrees);
         tag.putDouble("AtmosphericHullTemperatureC", atmosphericHeatingState.hullTemperatureC());
         tag.putDouble("AtmosphericPeakHullTemperatureC", atmosphericHeatingState.peakTemperatureC());
         tag.putDouble("AtmosphericNetHeatingRateCps", atmosphericHeatingState.netHeatingRateCPerSecond());
@@ -2544,6 +2551,8 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         craftOrbitPeriodSeconds = Math.max(0.0D, tag.getDouble("CraftOrbitPeriodSeconds"));
         craftOrbitRadialVelocity = tag.getDouble("CraftOrbitRadialVelocity");
         if (!Double.isFinite(craftOrbitRadialVelocity)) craftOrbitRadialVelocity = 0.0D;
+        craftOrbitInclinationDegrees = Double.isFinite(tag.getDouble("CraftOrbitInclinationDegrees"))
+                ? Math.max(0.0D, Math.min(180.0D, tag.getDouble("CraftOrbitInclinationDegrees"))) : 0.0D;
         atmosphericHeatingState = new AtmosphericHeatingSimulation.State(
                 tag.contains("AtmosphericHullTemperatureC")
                         ? tag.getDouble("AtmosphericHullTemperatureC") : 20.0D,
