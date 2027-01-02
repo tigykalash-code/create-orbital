@@ -644,3 +644,15 @@ MFD теперь имеет шестую страницу SOLAR MAP с комп�
 - Added regression tests for eccentric inclined orbit elements, circular-orbit conventions, and plane-change impulse estimates.
 
 Limitation: the celestial catalogue does not yet store ascending-node longitude for each planet/moon, so plane-change values are minimum inclination-only estimates. They are not yet timed burn-node solutions. Actual in-game orbital testing is still required.
+
+
+## Dev.158 — ascending-node orientation in the celestial catalogue
+
+- Every celestial body's orbital profile now carries a longitude of ascending node, with compatible defaults for existing body entries.
+- The ephemeris rotates each inclined ellipse by its node longitude, so the 3D position matches its full orbital plane orientation.
+- Added global orbital-plane normal and 3D plane-angle helpers.
+- Plane-change estimates now compare actual 3D orbital normals, not inclination difference alone; sibling moon routes use their own local catalogued planes.
+- ORBIT PROFILE now includes the node longitude.
+- Added tests for plane normals, non-zero node orientation and 3D plane-change estimates.
+
+The plane-change output is still a minimum impulsive estimate. The next step is computing the line of nodes and choosing a feasible burn time; it is not yet a fully timed maneuver-node planner.

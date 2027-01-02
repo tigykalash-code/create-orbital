@@ -214,3 +214,13 @@
 - [x] Add unit tests for inclined eccentric orbits, circular orbits and plane-change impulses.
 - [ ] Add longitude of ascending node to the celestial catalogue and solve transfer nodes / burn timing.
 - [ ] Validate orbit telemetry and plane changes in a real multiplayer flight.
+
+
+### Dev.158 — orbital node geometry
+- [x] Add ascending-node longitude to celestial-body definitions.
+- [x] Apply node rotation to every body's orbital ephemeris.
+- [x] Calculate full 3D orbital-plane normals and plane separation.
+- [x] Upgrade plane-change estimates to use inclination and node longitude.
+- [x] Display node longitude in the orbital profile.
+- [x] Add regression tests for node rotation and 3D plane differences.
+- [ ] Compute transfer-node intersections and an actual timed plane-change maneuver.

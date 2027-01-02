@@ -67,13 +67,13 @@ class CelestialSystemTest {
     @Test
     void orbitProfileCalculatesPeriapsisApoapsisAndPeriodFromCatalog() {
         String[] terra = CelestialSystem.orbitProfileRows("terra");
-        assertEquals(8, terra.length);
+        assertEquals(9, terra.length);
         assertEquals("-- ORBIT PROFILE --", terra[0]);
         assertEquals("BODY ТЕРРА", terra[1]);
         assertEquals("PARENT СОЛНЦЕ", terra[2]);
         assertTrue(terra[3].contains("3540u"));
         assertTrue(terra[4].contains("3660u"));
-        assertTrue(terra[7].contains("5.0d"));
+        assertTrue(terra[8].contains("5.0d"));
     }
 
     @Test
@@ -82,6 +82,26 @@ class CelestialSystemTest {
         assertEquals("PARENT ТЕРРА", luna[2]);
         assertTrue(luna[3].contains("491u"));
         assertTrue(luna[4].contains("549u"));
+    }
+
+    @Test
+    void orbitalPlaneNormalsIncludeInclinationAndAscendingNode() {
+        var terraNormal = CelestialSystem.orbitalPlaneNormal("terra");
+        var mercuryNormal = CelestialSystem.orbitalPlaneNormal("mercury");
+        assertEquals(0.0D, terraNormal.x(), 1.0E-9D);
+        assertEquals(-Math.cos(CelestialSystem.findBody("mercury").orElseThrow().inclinationRadians()),
+                mercuryNormal.y(), 1.0E-9D);
+        assertTrue(CelestialSystem.orbitalPlaneAngleDegrees("terra", "mercury") > 0.0D);
+        assertEquals(0.0D, CelestialSystem.orbitalPlaneAngleDegrees("terra", "terra"), 1.0E-9D);
+    }
+
+    @Test
+    void ascendingNodeLongitudeRotatesTheOrbitalPositionInTheReferencePlane() {
+        CelestialSystem.Body mercury = CelestialSystem.findBody("mercury").orElseThrow();
+        CelestialSystem.Position position = CelestialSystem.positionAt("mercury", 0L);
+        assertNotEquals(0.0D, mercury.ascendingNodeLongitudeRadians());
+        assertTrue(position.isFinite());
+        assertTrue(CelestialSystem.orbitalPlaneNormal("mercury").isFinite());
     }
 
     @Test

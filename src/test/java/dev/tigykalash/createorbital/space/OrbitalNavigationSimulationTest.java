@@ -72,6 +72,26 @@ class OrbitalNavigationSimulationTest {
     }
 
     @Test
+    void planeChangeEstimateUsesFullThreeDimensionalPlaneNormals() {
+        double earthToMars = OrbitalNavigationSimulation.planeChangeDeltaV("terra", "mars", 0L);
+        double earthToMercury = OrbitalNavigationSimulation.planeChangeDeltaV("terra", "mercury", 0L);
+        assertTrue(Double.isFinite(earthToMars));
+        assertTrue(Double.isFinite(earthToMercury));
+        assertTrue(earthToMercury > earthToMars);
+        assertTrue(CelestialSystem.orbitalPlaneAngleDegrees("terra", "mercury")
+                > CelestialSystem.orbitalPlaneAngleDegrees("terra", "mars"));
+    }
+
+    @Test
+    void siblingMoonTransferUsesTheFullLocalOrbitalPlaneOrientation() {
+        double ioEuropa = OrbitalNavigationSimulation.planeChangeDeltaV("io", "europa", 0L);
+        double lunaTerra = OrbitalNavigationSimulation.planeChangeDeltaV("luna", "terra", 0L);
+        assertTrue(ioEuropa > 0.0D);
+        assertTrue(lunaTerra > 0.0D);
+        assertEquals(0.0D, OrbitalNavigationSimulation.planeChangeDeltaV("terra", "terra", 0L));
+    }
+
+    @Test
     void sameBodyOrStarTargetsAreRejected() {
         assertFalse(OrbitalNavigationSimulation.planTransfer("terra", "terra", 0L).valid());
         assertFalse(OrbitalNavigationSimulation.planTransfer("terra", "sol", 0L).valid());

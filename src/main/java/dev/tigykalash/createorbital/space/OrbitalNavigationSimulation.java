@@ -156,9 +156,9 @@ public final class OrbitalNavigationSimulation {
     /**
      * Minimum plane-change impulse estimate for the selected transfer.
      * Planet-to-planet routes compare heliocentric inclinations; moon routes
-     * compare the moon orbital planes around their common parent. The current
-     * catalogue does not store longitude of ascending node, so this is an
-     * inclination-only lower-bound estimate, not a complete burn solution.
+     * compare the moon orbital planes around their common parent. Orbital
+     * normals include inclination and longitude of ascending node, but the
+     * result remains a minimum impulsive estimate without node-timing logic.
      */
     public static double planeChangeDeltaV(String originId, String targetId, long gameTime) {
         Body origin = CelestialSystem.findBody(originId).orElse(null);
@@ -171,8 +171,7 @@ public final class OrbitalNavigationSimulation {
         if (origin.parentId() != null && origin.parentId().equals(target.parentId())) {
             Body parent = CelestialSystem.findBody(origin.parentId()).orElse(null);
             if (parent == null) return 0.0D;
-            inclinationDifference = Math.abs(Math.toDegrees(
-                    origin.inclinationRadians() - target.inclinationRadians()));
+            inclinationDifference = CelestialSystem.orbitalPlaneAngleDegrees(origin.id(), target.id());
             double radius = (origin.orbitalRadius() + target.orbitalRadius()) * 0.5D;
             referenceSpeed = localCircularSpeed(parent, radius);
         } else if (origin.parentId() != null && origin.parentId().equals(target.id())) {
@@ -186,8 +185,8 @@ public final class OrbitalNavigationSimulation {
             Body targetPrimary = CelestialSystem.findBody(primaryBodyId(target)).orElse(null);
             if (originPrimary == null || targetPrimary == null
                     || originPrimary.orbitalRadius() <= 0.0D) return 0.0D;
-            inclinationDifference = Math.abs(Math.toDegrees(
-                    originPrimary.inclinationRadians() - targetPrimary.inclinationRadians()));
+            inclinationDifference = CelestialSystem.orbitalPlaneAngleDegrees(
+                    originPrimary.id(), targetPrimary.id());
             double speedSquared = solarGravitationalParameter() / originPrimary.orbitalRadius();
             referenceSpeed = Math.sqrt(Math.max(0.0D, speedSquared));
         }

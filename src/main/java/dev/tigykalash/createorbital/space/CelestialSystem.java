@@ -42,8 +42,17 @@ public final class CelestialSystem {
             double eccentricity,
             double physicalRadius,
             double inclinationRadians,
-            double phaseRadians
+            double phaseRadians,
+            double ascendingNodeLongitudeRadians
     ) {
+        /** Backwards-compatible constructor for bodies with a zero node longitude. */
+        public Body(String id, String nameRu, String type, String parentId,
+                    double orbitalRadius, long orbitalPeriodTicks, double eccentricity,
+                    double physicalRadius, double inclinationRadians, double phaseRadians) {
+            this(id, nameRu, type, parentId, orbitalRadius, orbitalPeriodTicks,
+                    eccentricity, physicalRadius, inclinationRadians, phaseRadians, 0.0D);
+        }
+
         public boolean isStar() {
             return parentId == null;
         }
@@ -62,39 +71,39 @@ public final class CelestialSystem {
 
     public static final List<Body> BODIES = List.of(
             new Body("sol", "Солнце", "STAR", null, 0.0D, 0L, 0.0D, 420.0D, 0.0D, 0.0D),
-            new Body("mercury", "Меркурий", "ROCKY", "sol", 1600.0D, 48_000L, 0.2056D, 8.0D, 0.122D, 0.2D),
-            new Body("venus", "Венера", "ROCKY", "sol", 2500.0D, 78_000L, 0.0068D, 15.0D, 0.059D, 1.1D),
-            new Body("terra", "Терра", "HABITABLE", "sol", 3600.0D, 120_000L, 0.0167D, 16.0D, 0.041D, 2.0D),
-            new Body("luna", "Луна", "MOON", "terra", 520.0D, 24_000L, 0.0549D, 4.0D, 0.090D, 0.7D),
-            new Body("mars", "Марс", "DESERT", "sol", 5100.0D, 200_000L, 0.0934D, 12.0D, 0.032D, 2.7D),
+            new Body("mercury", "Меркурий", "ROCKY", "sol", 1600.0D, 48_000L, 0.2056D, 8.0D, 0.122D, 0.2D, Math.toRadians(48.331D)),
+            new Body("venus", "Венера", "ROCKY", "sol", 2500.0D, 78_000L, 0.0068D, 15.0D, 0.059D, 1.1D, Math.toRadians(76.680D)),
+            new Body("terra", "Терра", "HABITABLE", "sol", 3600.0D, 120_000L, 0.0167D, 16.0D, 0.041D, 2.0D, Math.toRadians(0.0D)),
+            new Body("luna", "Луна", "MOON", "terra", 520.0D, 24_000L, 0.0549D, 4.0D, 0.090D, 0.7D, Math.toRadians(125.08D)),
+            new Body("mars", "Марс", "DESERT", "sol", 5100.0D, 200_000L, 0.0934D, 12.0D, 0.032D, 2.7D, Math.toRadians(49.558D)),
             new Body("phobos", "Фобос", "MOON", "mars", 190.0D, 8_500L, 0.0151D, 2.0D, 0.010D, 0.4D),
             new Body("deimos", "Деймос", "MOON", "mars", 360.0D, 21_000L, 0.0003D, 1.5D, 0.018D, 2.1D),
-            new Body("ceres", "Церера", "DWARF", "sol", 6500.0D, 315_000L, 0.0758D, 4.0D, 0.184D, 1.4D),
-            new Body("vesta", "Веста", "ASTEROID", "sol", 6750.0D, 325_000L, 0.089D, 2.6D, 0.123D, 0.5D),
-            new Body("jupiter", "Юпитер", "GAS_GIANT", "sol", 7800.0D, 420_000L, 0.0489D, 82.0D, 0.023D, 0.9D),
+            new Body("ceres", "Церера", "DWARF", "sol", 6500.0D, 315_000L, 0.0758D, 4.0D, 0.184D, 1.4D, Math.toRadians(80.305D)),
+            new Body("vesta", "Веста", "ASTEROID", "sol", 6750.0D, 325_000L, 0.089D, 2.6D, 0.123D, 0.5D, Math.toRadians(103.8D)),
+            new Body("jupiter", "Юпитер", "GAS_GIANT", "sol", 7800.0D, 420_000L, 0.0489D, 82.0D, 0.023D, 0.9D, Math.toRadians(100.464D)),
             new Body("io", "Ио", "MOON", "jupiter", 430.0D, 42_000L, 0.0041D, 6.0D, 0.001D, 0.8D),
             new Body("europa", "Европа", "MOON", "jupiter", 620.0D, 55_000L, 0.009D, 6.0D, 0.031D, 1.8D),
             new Body("ganymede", "Ганимед", "MOON", "jupiter", 900.0D, 85_000L, 0.0013D, 8.0D, 0.003D, 2.3D),
             new Body("callisto", "Каллисто", "MOON", "jupiter", 1450.0D, 205_000L, 0.0074D, 7.0D, 0.005D, 1.1D),
-            new Body("saturn", "Сатурн", "RINGED_GIANT", "sol", 10_800.0D, 700_000L, 0.0565D, 72.0D, 0.043D, 1.6D),
+            new Body("saturn", "Сатурн", "RINGED_GIANT", "sol", 10_800.0D, 700_000L, 0.0565D, 72.0D, 0.043D, 1.6D, Math.toRadians(113.665D)),
             new Body("mimas", "Мимас", "MOON", "saturn", 250.0D, 30_000L, 0.0196D, 2.0D, 0.028D, 2.6D),
             new Body("enceladus", "Энцелад", "MOON", "saturn", 360.0D, 36_000L, 0.0047D, 2.5D, 0.009D, 0.3D),
             new Body("rhea", "Рея", "MOON", "saturn", 650.0D, 78_000L, 0.001D, 4.5D, 0.002D, 1.2D),
-            new Body("titan", "Титан", "MOON", "saturn", 900.0D, 90_000L, 0.0288D, 9.0D, 0.026D, 0.6D),
+            new Body("titan", "Титан", "MOON", "saturn", 900.0D, 90_000L, 0.0288D, 9.0D, 0.026D, 0.6D, Math.toRadians(168.0D)),
             new Body("iapetus", "Япет", "MOON", "saturn", 1550.0D, 300_000L, 0.0283D, 4.5D, 0.015D, 2.4D),
-            new Body("uranus", "Уран", "ICE_GIANT", "sol", 14_300.0D, 1_100_000L, 0.046D, 49.0D, 0.013D, 2.3D),
+            new Body("uranus", "Уран", "ICE_GIANT", "sol", 14_300.0D, 1_100_000L, 0.046D, 49.0D, 0.013D, 2.3D, Math.toRadians(74.006D)),
             new Body("miranda", "Миранда", "MOON", "uranus", 330.0D, 34_000L, 0.0013D, 2.4D, 0.074D, 0.7D),
             new Body("ariel", "Ариэль", "MOON", "uranus", 520.0D, 55_000L, 0.0012D, 4.0D, 0.001D, 1.8D),
             new Body("umbriel", "Умбриэль", "MOON", "uranus", 700.0D, 86_000L, 0.0039D, 3.9D, 0.001D, 2.5D),
             new Body("titania", "Титания", "MOON", "uranus", 900.0D, 160_000L, 0.0011D, 5.0D, 0.001D, 0.4D),
             new Body("oberon", "Оберон", "MOON", "uranus", 1200.0D, 230_000L, 0.0014D, 4.7D, 0.001D, 1.4D),
-            new Body("neptune", "Нептун", "ICE_GIANT", "sol", 18_000.0D, 1_600_000L, 0.009D, 46.0D, 0.030D, 0.3D),
+            new Body("neptune", "Нептун", "ICE_GIANT", "sol", 18_000.0D, 1_600_000L, 0.009D, 46.0D, 0.030D, 0.3D, Math.toRadians(131.784D)),
             new Body("triton", "Тритон", "MOON", "neptune", 750.0D, 140_000L, 0.000016D, 4.2D, 0.156D, 0.9D),
-            new Body("pluto", "Плутон", "DWARF", "sol", 21_000.0D, 2_300_000L, 0.2488D, 5.0D, 0.170D, 2.8D),
+            new Body("pluto", "Плутон", "DWARF", "sol", 21_000.0D, 2_300_000L, 0.2488D, 5.0D, 0.170D, 2.8D, Math.toRadians(110.299D)),
             new Body("charon", "Харон", "MOON", "pluto", 65.0D, 12_000L, 0.0002D, 2.5D, 0.0D, 0.2D),
-            new Body("eris", "Эрида", "DWARF", "sol", 23_400.0D, 2_600_000L, 0.44D, 4.0D, 0.440D, 1.0D),
-            new Body("haumea", "Хаумеа", "DWARF", "sol", 20_400.0D, 2_100_000L, 0.19D, 4.5D, 0.280D, 2.0D),
-            new Body("makemake", "Макемаке", "DWARF", "sol", 20_900.0D, 2_200_000L, 0.16D, 3.8D, 0.290D, 0.6D)
+            new Body("eris", "Эрида", "DWARF", "sol", 23_400.0D, 2_600_000L, 0.44D, 4.0D, 0.440D, 1.0D, Math.toRadians(35.95D)),
+            new Body("haumea", "Хаумеа", "DWARF", "sol", 20_400.0D, 2_100_000L, 0.19D, 4.5D, 0.280D, 2.0D, Math.toRadians(122.2D)),
+            new Body("makemake", "Макемаке", "DWARF", "sol", 20_900.0D, 2_200_000L, 0.16D, 3.8D, 0.290D, 0.6D, Math.toRadians(79.6D))
     );
 
     public static String[] orbitProfileRows(String bodyId) {
@@ -105,6 +114,7 @@ public final class CelestialSystem {
         double periapsis = body.orbitalRadius() * (1.0D - eccentricity);
         double apoapsis = body.orbitalRadius() * (1.0D + eccentricity);
         double inclinationDegrees = Math.toDegrees(body.inclinationRadians());
+        double nodeLongitudeDegrees = Math.toDegrees(body.ascendingNodeLongitudeRadians());
         double periodDays = body.orbitalPeriodTicks() / 24_000.0D;
         return new String[]{
                 "-- ORBIT PROFILE --",
@@ -114,6 +124,7 @@ public final class CelestialSystem {
                 String.format(Locale.ROOT, "APOAP  %.0fu", apoapsis),
                 String.format(Locale.ROOT, "ECCEN %.3f", eccentricity),
                 String.format(Locale.ROOT, "INCL %+5.1fdeg", inclinationDegrees),
+                String.format(Locale.ROOT, "NODE %5.1fdeg", nodeLongitudeDegrees),
                 String.format(Locale.ROOT, "PERIOD %.1fd", periodDays)
         };
     }
@@ -129,6 +140,29 @@ public final class CelestialSystem {
 
     public static Optional<Body> findBody(String id) {
         return Optional.ofNullable(BY_ID.get(id));
+    }
+
+    /** Global unit normal of a body's catalogued orbital plane. */
+    public static Position orbitalPlaneNormal(String bodyId) {
+        Body body = BY_ID.get(bodyId);
+        if (body == null || body.isStar()) return new Position(0.0D, -1.0D, 0.0D);
+        double sinInclination = Math.sin(body.inclinationRadians());
+        double cosInclination = Math.cos(body.inclinationRadians());
+        double sinNode = Math.sin(body.ascendingNodeLongitudeRadians());
+        double cosNode = Math.cos(body.ascendingNodeLongitudeRadians());
+        return new Position(
+                -sinInclination * sinNode,
+                -cosInclination,
+                sinInclination * cosNode);
+    }
+
+    /** Three-dimensional angle between two catalogued orbital-plane normals. */
+    public static double orbitalPlaneAngleDegrees(String firstBodyId, String secondBodyId) {
+        Position first = orbitalPlaneNormal(firstBodyId);
+        Position second = orbitalPlaneNormal(secondBodyId);
+        double dot = first.x() * second.x() + first.y() * second.y() + first.z() * second.z();
+        double safeDot = Math.max(-1.0D, Math.min(1.0D, dot));
+        return Math.toDegrees(Math.acos(safeDot));
     }
 
     public static String nextTargetId(String currentId) {
@@ -173,7 +207,16 @@ public final class CelestialSystem {
         double z = body.orbitalRadius() * Math.sqrt(1.0D - eccentricity * eccentricity)
                 * Math.sin(eccentricAnomaly);
         double inclination = body.inclinationRadians();
-        Position local = new Position(x, z * Math.sin(inclination), z * Math.cos(inclination));
+        double inclinedY = z * Math.sin(inclination);
+        double inclinedZ = z * Math.cos(inclination);
+        double nodeLongitude = body.ascendingNodeLongitudeRadians();
+        double nodeCos = Math.cos(nodeLongitude);
+        double nodeSin = Math.sin(nodeLongitude);
+        // Rotate the inclined orbital ellipse around the -Y reference normal.
+        Position local = new Position(
+                x * nodeCos - inclinedZ * nodeSin,
+                inclinedY,
+                x * nodeSin + inclinedZ * nodeCos);
 
         if (body.parentId() == null) return local;
         return positionAt(body.parentId(), gameTime, depth + 1).add(local);
