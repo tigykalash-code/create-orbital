@@ -422,3 +422,9 @@
 - Left-button drag pans in the camera plane; right-button drag rotates the view; mouse-wheel zoom remains anchored beneath the cursor.
 - Added A/D and W/S fine camera controls. HOME resets the solar-system view and F focuses the vessel.
 - Improved click/drag discrimination so small hand jitter does not prevent planet selection.
+
+
+## Dev.183 — corrected tilted-camera panning
+
+- Corrected the camera-plane pan vector so dragging moves the map with the cursor in both horizontal and vertical directions, including while the view is pitched and yawed.
+- Keeps zoom-under-cursor and planet selection consistent after rotating the 3D map.

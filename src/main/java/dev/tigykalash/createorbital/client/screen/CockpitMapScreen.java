@@ -680,9 +680,11 @@ public final class CockpitMapScreen extends Screen {
             double downX = -Math.sin(yaw) * Math.cos(pitch);
             double downY = Math.sin(pitch);
             double downZ = Math.cos(yaw) * Math.cos(pitch);
-            viewCenterX -= (rightX * dx + downX * dy) * worldPerPixel;
-            viewCenterY -= downY * dy * worldPerPixel;
-            viewCenterZ -= (rightZ * dx + downZ * dy) * worldPerPixel;
+            // Horizontal drag shifts the camera opposite screen-right;
+            // vertical drag follows screen-down in the tilted camera plane.
+            viewCenterX += (-rightX * dx + downX * dy) * worldPerPixel;
+            viewCenterY += downY * dy * worldPerPixel;
+            viewCenterZ += (-rightZ * dx + downZ * dy) * worldPerPixel;
         }
         lastMouseX = mouseX;
         lastMouseY = mouseY;
