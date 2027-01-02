@@ -8,9 +8,9 @@ class AtmosphericHeatingSimulationTest {
     @Test
     void vacuumDoesNotCreateAerodynamicHeating() {
         var initial = AtmosphericHeatingSimulation.State.initial();
-        var cooled = AtmosphericHeatingSimulation.tick(initial, 0.0D, -270.0D, 120.0D, 0.25D);
+        var cooled = AtmosphericHeatingSimulation.tick(initial, 0.0D, 20.0D, 120.0D, 0.25D);
 
-        assertTrue(cooled.hullTemperatureC() < initial.hullTemperatureC());
+        assertEquals(initial.hullTemperatureC(), cooled.hullTemperatureC(), 0.0D);
         assertEquals(0.0D, cooled.netHeatingRateCPerSecond(), 0.0D);
         assertEquals(initial.peakTemperatureC(), cooled.peakTemperatureC(), 0.0D);
     }

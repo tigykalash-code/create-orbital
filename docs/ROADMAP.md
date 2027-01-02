@@ -164,3 +164,7 @@
 - [x] ENVIRONMENT MFD thermal status and warning levels.
 - [x] Unit tests for atmospheric density, re-entry heating, cooling and invalid inputs.
 - [ ] Thermal protection block, ablation resource and structural heat damage (separate model approval required).
+
+
+### Dev.152 — thermal test correction
+- [x] Separate zero-density/no-heating assertion from the independent vacuum-cooling test.
