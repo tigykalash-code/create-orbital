@@ -68,7 +68,24 @@ public final class SolarSystemSkyRenderer {
         SkyState snapshot = state;
         boolean deepSpace = level.dimension().equals(OrbitalDimensions.DEEP_SPACE);
         if (!deepSpace && !snapshot.valid()) return;
-        float visibility = deepSpace ? 1.0F : atmosphereFade(snapshot, camera);
+
+        // The generated surface remains fixed at its saved epoch, but the sky
+        // follows the live ephemeris relative to the body the player stands on.
+        SkyState renderState = snapshot;
+        if (!deepSpace) {
+            long liveTime = level.getGameTime();
+            String frameBodyId = CelestialSystem.findBody(snapshot.currentBodyId()).isPresent()
+                    ? snapshot.currentBodyId() : "terra";
+            CelestialSystem.Position epochAnchor =
+                    CelestialSystem.positionAt(frameBodyId, snapshot.epochTime());
+            CelestialSystem.Position liveAnchor =
+                    CelestialSystem.positionAt(frameBodyId, liveTime);
+            renderState = new SkyState(true,
+                    snapshot.originX() + epochAnchor.x() - liveAnchor.x(),
+                    snapshot.originZ() + epochAnchor.z() - liveAnchor.z(),
+                    liveTime, frameBodyId, false);
+        }
+        float visibility = deepSpace ? 1.0F : atmosphereFade(renderState, camera);
         if (visibility < 0.005F) return;
 
         PoseStack stack = event.getPoseStack();
@@ -88,9 +105,9 @@ public final class SolarSystemSkyRenderer {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             if (deepSpace) drawDarkBackdrop(matrix, right, up, forward);
             drawStarfield(matrix, right, up, visibility);
-            if (snapshot.valid()) {
-                long time = deepSpace ? level.getGameTime() : snapshot.epochTime();
-                drawPlanets(matrix, right, up, forward, camera, snapshot, time, visibility);
+            if (renderState.valid()) {
+                drawPlanets(matrix, right, up, forward, camera, renderState,
+                        deepSpace ? level.getGameTime() : renderState.epochTime(), visibility);
             }
         } finally {
             RenderSystem.enableDepthTest();
@@ -175,9 +192,10 @@ public final class SolarSystemSkyRenderer {
             if (direction.dot(forward) < -0.08F) continue;
             double bodyRadius = OrbitalPhysicsSimulation.referenceRadius(body.id());
             if (body.id().equals(snapshot.currentBodyId()) && distance < bodyRadius * 1.12D) continue;
-            float apparent = (float) (bodyRadius / distance * SKY_RADIUS * 1.75D);
-            float min = body.isStar() ? 1.8F : 0.9F;
-            float max = body.isStar() ? 15.0F : 32.0F;
+            float apparent = (float) (bodyRadius / distance * SKY_RADIUS * 2.15D);
+            boolean giant = body.type().contains("GIANT");
+            float min = body.isStar() ? 2.2F : body.isMoon() ? 1.7F : giant ? 3.8F : 2.7F;
+            float max = body.isStar() ? 18.0F : body.isMoon() ? 22.0F : 42.0F;
             bodies.add(new BodyView(body, world, direction, distance,
                     Math.max(min, Math.min(max, apparent))));
         }

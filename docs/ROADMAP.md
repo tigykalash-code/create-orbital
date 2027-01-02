@@ -357,3 +357,15 @@
 - Added block models using vanilla metal/observer textures, recipes, translations and unit tests for rover impulse limits.
 - The rover controller drives the complete Sable assembly; dedicated wheel suspension, terrain-following and rover-specific wheels are still not implemented. Satellites are persistent deployed structures, but their continuous visual orbital motion and live in-world tracking are still a separate remaining task.
 - Live in-game verification of station docking, rover steering, map overlay behavior and multiplayer input still remains necessary.
+
+
+
+## Dev.176 — live celestial sky and calculated cockpit transfer overlay
+
+- Reworked the cockpit navigation display into a smaller translucent in-flight overlay; M still opens it from the pilot seat, without requiring a visible MFD.
+- Added mouse-wheel zoom over the solar map and retained planet selection, target tracking, local orbit inset, and server-authoritative maneuver editing.
+- Replaced the decorative quadratic interplanetary route with a sampled half-ellipse matching the game's game-scale Hohmann transfer plan. Local moon/parent rendezvous routes retain their own local arc.
+- Increased the minimum apparent size of remote planets and moons so distant bodies no longer collapse to sub-pixel discs.
+- The planetary sky now follows live ephemeris time in surface dimensions while counter-moving the sky origin to keep generated terrain fixed.
+- Added unit tests for interplanetary/local route endpoints, finite samples, and invalid routes.
+- Live client verification of the M-key interaction, Xaero keybinding coexistence, sky appearance, route rendering, and scheduled engine burns remains required.

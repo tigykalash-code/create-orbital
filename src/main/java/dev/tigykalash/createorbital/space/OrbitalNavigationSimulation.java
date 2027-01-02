@@ -2,6 +2,9 @@ package dev.tigykalash.createorbital.space;
 
 import dev.tigykalash.createorbital.space.CelestialSystem.Body;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Hohmann-style transfer-window planning over the mod's game-scaled Keplerian
  * ephemeris. Primary bodies are used for moon routes; local moon/parent routes
@@ -30,6 +33,20 @@ public final class OrbitalNavigationSimulation {
             return Double.isFinite(currentPhaseDegrees) && Double.isFinite(requiredPhaseDegrees)
                     && Double.isFinite(departureDeltaV) && Double.isFinite(arrivalDeltaV)
                     && Double.isFinite(totalDeltaV) && Double.isFinite(synodicPeriodTicks);
+        }
+    }
+
+    public record TransferPath(
+            boolean valid, boolean localRoute, long departureTick, long arrivalTick,
+            List<CelestialSystem.Position> points, String message
+    ) {
+        public TransferPath {
+            points = points == null ? List.of() : List.copyOf(points);
+            message = message == null ? "" : message;
+        }
+        public boolean isFinite() {
+            return valid && points.size() >= 2
+                    && points.stream().allMatch(CelestialSystem.Position::isFinite);
         }
     }
 
@@ -115,6 +132,99 @@ public final class OrbitalNavigationSimulation {
                 flightTicksRounded, Math.toDegrees(currentPhase), Math.toDegrees(requiredPhase),
                 maneuver.departureDeltaV(), maneuver.arrivalDeltaV(), maneuver.totalDeltaV(),
                 synodic, windowOpen ? "Окно перелёта открыто." : "Ожидание следующего окна Хомана.");
+    }
+
+    /**
+     * Samples the transfer planned by the game-scale Hohmann window solver.
+     * Interplanetary routes use a half-ellipse; moon/parent routes use a local
+     * rendezvous curve. This only draws a route and never teleports a vessel.
+     */
+    public static TransferPath transferPath(
+            String originId, String targetId, long gameTime,
+            CelestialSystem.Position craftPosition, int requestedSegments) {
+        TransferPlan plan = planTransfer(originId, targetId, gameTime);
+        if (!plan.valid()) return invalidPath(plan.message());
+        Body origin = CelestialSystem.findBody(originId).orElse(null);
+        Body target = CelestialSystem.findBody(targetId).orElse(null);
+        if (origin == null || target == null || origin.isStar() || target.isStar()) {
+            return invalidPath("Для этого маршрута нет геометрии перелёта.");
+        }
+
+        int segments = Math.max(8, Math.min(256, requestedSegments));
+        long departureTick = safeAddTicks(gameTime, plan.waitTicks());
+        long arrivalTick = safeAddTicks(departureTick, plan.flightTicks());
+        List<CelestialSystem.Position> points = new ArrayList<>(segments + 1);
+
+        if (plan.localRoute()) {
+            CelestialSystem.Position start = craftPosition != null && craftPosition.isFinite()
+                    ? craftPosition : CelestialSystem.positionAt(origin.id(), departureTick);
+            CelestialSystem.Position end = CelestialSystem.positionAt(target.id(), arrivalTick);
+            double dx = end.x() - start.x();
+            double dz = end.z() - start.z();
+            double distance = Math.max(1.0D, Math.hypot(dx, dz));
+            double bend = distance * 0.16D;
+            double controlX = (start.x() + end.x()) * 0.5D - dz / distance * bend;
+            double controlZ = (start.z() + end.z()) * 0.5D + dx / distance * bend;
+            for (int i = 0; i <= segments; i++) {
+                double t = i / (double) segments;
+                double u = 1.0D - t;
+                double x = u*u*start.x() + 2.0D*u*t*controlX + t*t*end.x();
+                double z = u*u*start.z() + 2.0D*u*t*controlZ + t*t*end.z();
+                double y = start.y() + (end.y() - start.y()) * t
+                        + Math.sin(Math.PI * t) * Math.min(48.0D, distance * 0.10D);
+                points.add(new CelestialSystem.Position(x, y, z));
+            }
+            points.set(0, start);
+            points.set(points.size() - 1, end);
+            return new TransferPath(true, true, departureTick, arrivalTick, points, plan.message());
+        }
+
+        Body originPrimary = CelestialSystem.findBody(primaryBodyId(origin)).orElse(null);
+        Body targetPrimary = CelestialSystem.findBody(primaryBodyId(target)).orElse(null);
+        if (originPrimary == null || targetPrimary == null) {
+            return invalidPath("Не найдены центральные тела маршрута.");
+        }
+        CelestialSystem.Position targetAtArrival =
+                CelestialSystem.positionAt(targetPrimary.id(), arrivalTick);
+        CelestialSystem.Position start = craftPosition != null && craftPosition.isFinite()
+                ? craftPosition : CelestialSystem.positionAt(originPrimary.id(), departureTick);
+        CelestialSystem.Position sunStart = CelestialSystem.positionAt("sol", departureTick);
+        CelestialSystem.Position sunEnd = CelestialSystem.positionAt("sol", arrivalTick);
+        double sx = start.x() - sunStart.x(), sz = start.z() - sunStart.z();
+        double tx = targetAtArrival.x() - sunEnd.x(), tz = targetAtArrival.z() - sunEnd.z();
+        double r1 = Math.hypot(sx, sz), r2 = Math.hypot(tx, tz);
+        if (!Double.isFinite(r1) || !Double.isFinite(r2) || r1 < 1.0D || r2 < 1.0D) {
+            return invalidPath("Не удалось определить радиусы орбит перелёта.");
+        }
+
+        double a = (r1 + r2) * 0.5D;
+        double e = Math.abs(r2 - r1) / (r1 + r2);
+        double p = a * (1.0D - e * e);
+        double theta0 = Math.atan2(sz, sx);
+        double startAnomaly = r2 >= r1 ? 0.0D : Math.PI;
+        for (int i = 0; i <= segments; i++) {
+            double t = i / (double) segments;
+            double anomaly = startAnomaly + Math.PI * t;
+            double radius = p / (1.0D + e * Math.cos(anomaly));
+            double theta = theta0 + Math.PI * t;
+            double x = sunStart.x() + (sunEnd.x() - sunStart.x()) * t + Math.cos(theta) * radius;
+            double z = sunStart.z() + (sunEnd.z() - sunStart.z()) * t + Math.sin(theta) * radius;
+            double y = start.y() + (targetAtArrival.y() - start.y()) * t;
+            points.add(new CelestialSystem.Position(x, y, z));
+        }
+        points.set(0, start);
+        points.set(points.size() - 1, targetAtArrival);
+        return new TransferPath(true, false, departureTick, arrivalTick, points, plan.message());
+    }
+
+    private static long safeAddTicks(long first, long second) {
+        if (second > 0L && first > Long.MAX_VALUE - second) return Long.MAX_VALUE;
+        if (second < 0L && first < Long.MIN_VALUE - second) return Long.MIN_VALUE;
+        return first + second;
+    }
+
+    private static TransferPath invalidPath(String message) {
+        return new TransferPath(false, false, 0L, 0L, List.of(), message);
     }
 
     /**

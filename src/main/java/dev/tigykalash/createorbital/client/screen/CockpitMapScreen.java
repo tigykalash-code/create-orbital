@@ -28,8 +28,8 @@ public final class CockpitMapScreen extends Screen {
 
     @Override
     protected void init() {
-        int frameLeft = width / 10;
-        int frameRight = width - width / 10;
+        int frameLeft = Math.max(18, width / 8);
+        int frameRight = width - frameLeft;
         int frameBottom = height - height / 12;
         int gap = 3;
         int buttonWidth = Math.min(72, Math.max(42, (frameRight - frameLeft - 24 - 6 * gap) / 7));
@@ -73,13 +73,13 @@ public final class CockpitMapScreen extends Screen {
             refreshTicks = 0;
             refreshData();
         }
-        int frameLeft = width / 10;
-        int frameTop = height / 12;
-        int frameRight = width - width / 10;
-        int frameBottom = height - height / 12;
-        graphics.fill(0, 0, width, height, 0x65040B12);
-        graphics.fill(frameLeft - 3, frameTop - 3, frameRight + 3, frameBottom + 3, 0xF0203543);
-        graphics.fill(frameLeft, frameTop, frameRight, frameBottom, 0xE90B1620);
+        int frameLeft = Math.max(18, width / 8);
+        int frameTop = Math.max(18, height / 8);
+        int frameRight = width - frameLeft;
+        int frameBottom = height - frameTop;
+        graphics.fill(0, 0, width, height, 0x28040B12);
+        graphics.fill(frameLeft - 3, frameTop - 3, frameRight + 3, frameBottom + 3, 0xD8203543);
+        graphics.fill(frameLeft, frameTop, frameRight, frameBottom, 0xC90B1620);
         graphics.drawString(font, "CREATE: ORBITAL  //  НАВИГАЦИЯ И ПЛАНИРОВАНИЕ ПОЛЁТА",
                 frameLeft + 10, frameTop + 10, 0xFF71E4DE, false);
         int mapLeft = frameLeft + 8;
@@ -87,8 +87,8 @@ public final class CockpitMapScreen extends Screen {
         int sideLeft = frameRight - 238;
         int mapRight = sideLeft - 10;
         int mapBottom = frameBottom - 65;
-        graphics.fill(mapLeft, mapTop, mapRight, mapBottom, 0xC90B1620);
-        graphics.fill(sideLeft, mapTop, frameRight - 8, mapBottom, 0xD2162935);
+        graphics.fill(mapLeft, mapTop, mapRight, mapBottom, 0xA90B1620);
+        graphics.fill(sideLeft, mapTop, frameRight - 8, mapBottom, 0xB2162935);
         graphics.drawString(font, "СОЛНЕЧНАЯ СИСТЕМА // ОРБИТАЛЬНАЯ СХЕМА",
                 mapLeft + 8, mapTop + 7, 0xFF9ED0D6, false);
         graphics.drawString(font, "МАНЁВРЫ И ТЕЛЕМЕТРИЯ",
@@ -101,7 +101,7 @@ public final class CockpitMapScreen extends Screen {
         drawSidePanel(graphics, sideLeft + 9, mapTop + 24,
                 frameRight - sideLeft - 25, mapBottom - mapTop - 30);
 
-        graphics.drawString(font, "M / ESC — закрыть карту • Клик по планете — выбрать цель • Изменения узла отправляются серверу",
+        graphics.drawString(font, "M / ESC — закрыть • Колесо — масштаб • Клик — цель • Манёвры применяются на сервере",
                 frameLeft + 7, frameBottom - 14, 0xFF7795A5, false);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
@@ -198,31 +198,25 @@ public final class CockpitMapScreen extends Screen {
                                   String currentId, String targetId, long gameTime,
                                   CelestialSystem.Position shipPosition) {
         if (currentId.equals(targetId)) return;
-        CelestialSystem.Position start = shipPosition != null && shipPosition.isFinite()
-                ? shipPosition : CelestialSystem.positionAt(currentId, gameTime);
-        OrbitalNavigationSimulation.TransferPlan plan =
-                OrbitalNavigationSimulation.planTransfer(currentId, targetId, gameTime);
-        long flightTicks = plan.valid() ? Math.max(1L, plan.flightTicks()) : 2_400L;
-        CelestialSystem.Position end = CelestialSystem.positionAt(targetId, gameTime + flightTicks);
-        double dx = end.x() - start.x();
-        double dz = end.z() - start.z();
-        double distance = Math.max(1.0D, Math.hypot(dx, dz));
-        double bend = distance * (plan.localRoute() ? 0.22D : 0.12D);
-        double controlX = (start.x() + end.x()) * 0.5D - dz / distance * bend;
-        double controlZ = (start.z() + end.z()) * 0.5D + dx / distance * bend;
-        float[] previous = null;
-        for (int i = 0; i <= 64; i++) {
-            double t = i / 64.0D;
-            double u = 1.0D - t;
-            CelestialSystem.Position point = new CelestialSystem.Position(
-                    u * u * start.x() + 2.0D * u * t * controlX + t * t * end.x(),
-                    0.0D,
-                    u * u * start.z() + 2.0D * u * t * controlZ + t * t * end.z());
+        OrbitalNavigationSimulation.TransferPath path =
+                OrbitalNavigationSimulation.transferPath(currentId, targetId, gameTime, shipPosition, 72);
+        if (!path.isFinite()) return;
+        float[] previous = null, first = null, last = null;
+        int index = 0;
+        for (CelestialSystem.Position point : path.points()) {
             float[] next = project(point, focus, viewRadius, cx, cy, mapWidth, mapHeight);
-            if (previous != null) drawClippedLine(graphics, previous, next,
-                    clipLeft, clipTop, clipRight, clipBottom, 0xFFFFB45C, 2);
+            if (first == null) first = next;
+            if (previous != null) {
+                int color = index % 6 < 4 ? 0xFFFFB45C : 0xCCF4D29A;
+                drawClippedLine(graphics, previous, next,
+                        clipLeft, clipTop, clipRight, clipBottom, color, 2);
+            }
             previous = next;
+            last = next;
+            index++;
         }
+        if (first != null) drawCircle(graphics, first[0], first[1], 4.0F, 0xFF64E6D8, 16, 2);
+        if (last != null) drawCircle(graphics, last[0], last[1], 4.0F, 0xFFFFC36B, 16, 2);
     }
 
     private void drawSidePanel(GuiGraphics graphics, int x, int y, int panelWidth, int panelHeight) {
@@ -243,6 +237,16 @@ public final class CockpitMapScreen extends Screen {
         lineY = panelLine(graphics, x, lineY,
                 data.shipPosition() == null ? "КОРАБЛЬ: НЕТ ТЕЛЕМЕТРИИ" : "КОРАБЛЬ: ОТСЛЕЖИВАЕТСЯ",
                 data.shipPosition() == null ? 0xFFFFB45C : 0xFF8CE9D4);
+
+        OrbitalNavigationSimulation.TransferPlan transfer =
+                OrbitalNavigationSimulation.planTransfer(data.currentBodyId(), data.targetBodyId(), data.gameTime());
+        if (transfer.valid() && !data.currentBodyId().equals(data.targetBodyId())) {
+            lineY = panelLine(graphics, x, lineY,
+                    "ОКНО: " + (transfer.windowOpen() ? "ОТКРЫТО" : "ЧЕРЕЗ " + formatTicks(transfer.waitTicks())),
+                    transfer.windowOpen() ? 0xFF8CE9D4 : 0xFFFFC36B);
+            lineY = panelLine(graphics, x, lineY,
+                    String.format(Locale.ROOT, "ТРАНСФЕР ΔV %.1f", transfer.totalDeltaV()), 0xFFB7D2DC);
+        }
 
         OrbitalMechanicsSimulation.OrbitElements orbit = data.orbitElements();
         if (orbit != null && orbit.isFinite() && orbit.bound()) {
@@ -417,10 +421,10 @@ public final class CockpitMapScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
         if (button != 0 || data == null || minecraft.level == null) return false;
 
-        int frameLeft = width / 10;
-        int frameTop = height / 12;
-        int frameRight = width - width / 10;
-        int frameBottom = height - height / 12;
+        int frameLeft = Math.max(18, width / 8);
+        int frameTop = Math.max(18, height / 8);
+        int frameRight = width - frameLeft;
+        int frameBottom = height - frameTop;
         int mapLeft = frameLeft + 8;
         int mapTop = frameTop + 34;
         int sideLeft = frameRight - 238;
@@ -469,6 +473,27 @@ public final class CockpitMapScreen extends Screen {
             return true;
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (data == null || scrollY == 0.0D) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        int frameLeft = Math.max(18, width / 8);
+        int frameTop = Math.max(18, height / 8);
+        int frameRight = width - frameLeft;
+        int frameBottom = height - frameTop;
+        int mapLeft = frameLeft + 8;
+        int mapTop = frameTop + 34;
+        int sideLeft = frameRight - 238;
+        int mapRight = sideLeft - 10;
+        int mapBottom = frameBottom - 65;
+        int left = mapLeft + 4, top = mapTop + 22;
+        int mapWidth = mapRight - mapLeft - 8, mapHeight = mapBottom - mapTop - 26;
+        if (mouseX < left || mouseX > left + mapWidth || mouseY < top || mouseY > top + mapHeight) {
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        }
+        CockpitMapPayload.sendAction(scrollY > 0.0D ? 3 : 2, scrollY > 0.0D ? 1 : -1);
+        return true;
     }
 
     @Override

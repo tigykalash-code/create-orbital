@@ -156,4 +156,35 @@ class OrbitalNavigationSimulationTest {
         assertFalse(plan.localRoute());
         assertTrue(plan.synodicPeriodTicks() > 0.0D);
     }
+
+    @Test
+    void interplanetaryTransferPathFollowsPlannedHohmannArcAndConnectsEndpoints() {
+        var path = OrbitalNavigationSimulation.transferPath("terra", "mars", 0L, null, 48);
+        assertTrue(path.isFinite());
+        assertFalse(path.localRoute());
+        assertEquals(49, path.points().size());
+        var departure = CelestialSystem.positionAt("terra", path.departureTick());
+        var arrival = CelestialSystem.positionAt("mars", path.arrivalTick());
+        assertEquals(departure.x(), path.points().get(0).x(), 1.0E-7D);
+        assertEquals(departure.z(), path.points().get(0).z(), 1.0E-7D);
+        assertEquals(arrival.x(), path.points().get(path.points().size() - 1).x(), 1.0E-7D);
+        assertEquals(arrival.z(), path.points().get(path.points().size() - 1).z(), 1.0E-7D);
+        assertTrue(path.arrivalTick() > path.departureTick());
+    }
+
+    @Test
+    void localMoonTransferPathReturnsFiniteRendezvousCurve() {
+        var path = OrbitalNavigationSimulation.transferPath("luna", "terra", 2_000L, null, 24);
+        assertTrue(path.isFinite());
+        assertTrue(path.localRoute());
+        assertEquals(25, path.points().size());
+        assertTrue(path.arrivalTick() > path.departureTick());
+    }
+
+    @Test
+    void invalidTransferPathDoesNotInventAFlightArc() {
+        var path = OrbitalNavigationSimulation.transferPath("terra", "sol", 0L, null, 32);
+        assertFalse(path.valid());
+        assertTrue(path.points().isEmpty());
+    }
 }
