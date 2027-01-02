@@ -328,3 +328,15 @@
 - Improved pilot-seat lookup: the server validates the persistent seat marker and exact block position, while the client resolves the nearby seat block from the synchronized passenger anchor.
 - The user's uploaded startup log showed the mod file was present but rejected because Create: Orbital requested the wrong mod ID. With this correction, the existing NeoForge Dimensional Sable 1.1.0 jar should satisfy the required dependency.
 - Live client launch, M-key map operation, planet selection, and actual maneuver burns still need testing in the full profile.
+
+
+## Dev.173 — surface biomes and dynamic planetary weather
+
+- Added deterministic spherical biome regions for Terra, Mars, Luna, Venus, Io, Titan, Mercury and the major icy moons.
+- New planetary surface generation uses distinct region palettes: polar caps, red dunes, iron ridges, basalt plains, lunar maria, volcanic plateaus, sulfur basins, methane plains, organic dunes and fractured ice.
+- Added deterministic 24,000-tick weather cycles with dust storms on Mars, acid storms and heat gales on Venus, methane haze/rain on Titan, plus cloud/rain/snow states for Terra profiles.
+- Planetary EVA status now reports the local biome, weather, wind and effective temperature; dust/acid storms and methane haze produce visible ambient particles.
+- The independent cockpit map now uses the solar-system epoch shared with the generated surface and starts its transfer preview from the measured ship position when telemetry is available.
+- Added unit tests for biome classification, weather determinism, vacuum regions and weather-cycle variation.
+- Existing planets already generated in older saves retain their previous block palette until regenerated; biome/weather classification and EVA reports work on existing generated bodies.
+- In-game visual verification of the new surface palettes, weather particles, and map controls remains required.

@@ -320,7 +320,12 @@ public final class PlanetSurfaceGenerator {
             if (dy > -radius / 3) return Blocks.SMOOTH_SANDSTONE.defaultBlockState();
             return Blocks.ORANGE_TERRACOTTA.defaultBlockState();
         }
-        int variant = PlanetarySurfaceFeatureSimulation.surfaceVariant(id, dx, dy, dz);
+        PlanetaryBiomeSimulation.Biome biome = PlanetaryBiomeSimulation.at(
+                id, dx, dy, dz, radius);
+        int geologyVariant = PlanetarySurfaceFeatureSimulation.surfaceVariant(id, dx, dy, dz);
+        int variant = Math.floorMod(geologyVariant + biome.materialVariant(), 4);
+        BlockState regional = regionalBiomeSurfaceBlock(biome, variant);
+        if (regional != null) return regional;
         return switch (id) {
             case "mercury" -> switch (variant) {
                 case 0 -> Blocks.TUFF.defaultBlockState();
@@ -381,6 +386,115 @@ public final class PlanetSurfaceGenerator {
                 default -> Blocks.SNOW_BLOCK.defaultBlockState();
             };
             default -> Blocks.STONE.defaultBlockState();
+        };
+    }
+
+    /** Visible material palettes for the generated planetary biome regions. */
+    private static BlockState regionalBiomeSurfaceBlock(
+            PlanetaryBiomeSimulation.Biome biome, int variant) {
+        return switch (biome.kind()) {
+            case TERRA_GRASSLAND -> switch (variant) {
+                case 0 -> Blocks.GRASS_BLOCK.defaultBlockState();
+                case 1 -> Blocks.COARSE_DIRT.defaultBlockState();
+                case 2 -> Blocks.MOSS_BLOCK.defaultBlockState();
+                default -> Blocks.STONE.defaultBlockState();
+            };
+            case TERRA_HIGHLANDS -> switch (variant) {
+                case 0 -> Blocks.STONE.defaultBlockState();
+                case 1 -> Blocks.ANDESITE.defaultBlockState();
+                case 2 -> Blocks.TUFF.defaultBlockState();
+                default -> Blocks.GRAVEL.defaultBlockState();
+            };
+            case TERRA_WETLANDS -> switch (variant) {
+                case 0 -> Blocks.MUD.defaultBlockState();
+                case 1 -> Blocks.CLAY.defaultBlockState();
+                case 2 -> Blocks.MOSS_BLOCK.defaultBlockState();
+                default -> Blocks.COARSE_DIRT.defaultBlockState();
+            };
+            case TERRA_POLAR, MARS_POLAR, TITAN_POLAR -> switch (variant) {
+                case 0 -> Blocks.SNOW_BLOCK.defaultBlockState();
+                case 1 -> Blocks.PACKED_ICE.defaultBlockState();
+                case 2 -> Blocks.BLUE_ICE.defaultBlockState();
+                default -> Blocks.CALCITE.defaultBlockState();
+            };
+            case MARS_DUNES -> switch (variant) {
+                case 0, 1 -> Blocks.RED_SAND.defaultBlockState();
+                case 2 -> Blocks.RED_SANDSTONE.defaultBlockState();
+                default -> Blocks.TERRACOTTA.defaultBlockState();
+            };
+            case MARS_IRON_RIDGES -> switch (variant) {
+                case 0 -> Blocks.RED_TERRACOTTA.defaultBlockState();
+                case 1 -> Blocks.TERRACOTTA.defaultBlockState();
+                case 2 -> Blocks.TUFF.defaultBlockState();
+                default -> Blocks.ANDESITE.defaultBlockState();
+            };
+            case MARS_BASALT_PLAINS -> switch (variant) {
+                case 0 -> Blocks.BASALT.defaultBlockState();
+                case 1 -> Blocks.BLACKSTONE.defaultBlockState();
+                case 2 -> Blocks.TUFF.defaultBlockState();
+                default -> Blocks.RED_SANDSTONE.defaultBlockState();
+            };
+            case LUNAR_MARIA -> switch (variant) {
+                case 0 -> Blocks.DEEPSLATE.defaultBlockState();
+                case 1 -> Blocks.POLISHED_BASALT.defaultBlockState();
+                case 2 -> Blocks.BLACKSTONE.defaultBlockState();
+                default -> Blocks.TUFF.defaultBlockState();
+            };
+            case LUNAR_HIGHLANDS -> switch (variant) {
+                case 0 -> Blocks.CALCITE.defaultBlockState();
+                case 1 -> Blocks.TUFF.defaultBlockState();
+                case 2 -> Blocks.ANDESITE.defaultBlockState();
+                default -> Blocks.DIORITE.defaultBlockState();
+            };
+            case VENUS_VOLCANIC_PLATEAU, IO_LAVA_FIELDS -> switch (variant) {
+                case 0 -> Blocks.MAGMA_BLOCK.defaultBlockState();
+                case 1 -> Blocks.BASALT.defaultBlockState();
+                case 2 -> Blocks.BLACKSTONE.defaultBlockState();
+                default -> Blocks.NETHERRACK.defaultBlockState();
+            };
+            case VENUS_SULFUR_BASIN, IO_SULFUR_FIELDS -> switch (variant) {
+                case 0 -> Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+                case 1 -> Blocks.YELLOW_CONCRETE.defaultBlockState();
+                case 2 -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+                default -> Blocks.MAGMA_BLOCK.defaultBlockState();
+            };
+            case TITAN_ORGANIC_DUNES -> switch (variant) {
+                case 0 -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+                case 1 -> Blocks.BROWN_TERRACOTTA.defaultBlockState();
+                case 2 -> Blocks.COARSE_DIRT.defaultBlockState();
+                default -> Blocks.BLACKSTONE.defaultBlockState();
+            };
+            case TITAN_METHANE_PLAINS -> switch (variant) {
+                case 0 -> Blocks.BLACKSTONE.defaultBlockState();
+                case 1 -> Blocks.PACKED_ICE.defaultBlockState();
+                case 2 -> Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+                default -> Blocks.YELLOW_TERRACOTTA.defaultBlockState();
+            };
+            case ICE_FRACTURES -> switch (variant) {
+                case 0 -> Blocks.BLUE_ICE.defaultBlockState();
+                case 1 -> Blocks.PACKED_ICE.defaultBlockState();
+                case 2 -> Blocks.CALCITE.defaultBlockState();
+                default -> Blocks.SNOW_BLOCK.defaultBlockState();
+            };
+            case ICE_PLAINS -> switch (variant) {
+                case 0 -> Blocks.PACKED_ICE.defaultBlockState();
+                case 1 -> Blocks.SNOW_BLOCK.defaultBlockState();
+                case 2 -> Blocks.BLUE_ICE.defaultBlockState();
+                default -> Blocks.CALCITE.defaultBlockState();
+            };
+            case MERCURY_SCORCHED_PLAINS -> switch (variant) {
+                case 0 -> Blocks.STONE.defaultBlockState();
+                case 1 -> Blocks.TUFF.defaultBlockState();
+                case 2 -> Blocks.ANDESITE.defaultBlockState();
+                default -> Blocks.DEEPSLATE.defaultBlockState();
+            };
+            case MERCURY_CRATER_FIELDS -> switch (variant) {
+                case 0 -> Blocks.TUFF.defaultBlockState();
+                case 1 -> Blocks.DIORITE.defaultBlockState();
+                case 2 -> Blocks.DEEPSLATE.defaultBlockState();
+                default -> Blocks.STONE.defaultBlockState();
+            };
+            default -> null;
         };
     }
 

@@ -99,7 +99,8 @@ public final class CockpitMapScreen extends Screen {
     }
 
     private void drawSolarMap(GuiGraphics graphics, int left, int top, int mapWidth, int mapHeight) {
-        long gameTime = minecraft.level == null ? 0L : minecraft.level.getGameTime();
+        long gameTime = data != null ? data.gameTime()
+                : minecraft.level == null ? 0L : minecraft.level.getGameTime();
         String currentId = data == null ? "terra" : data.currentBodyId();
         String selectedId = data == null ? currentId : data.selectedBodyId();
         int zoom = data == null ? 0 : CelestialSystem.clampSolarMapZoom(data.zoomLevel());
@@ -139,7 +140,8 @@ public final class CockpitMapScreen extends Screen {
         }
 
         drawTransferPath(graphics, focus, viewRadius, centreX, centreY, mapWidth, mapHeight,
-                left, top, left + mapWidth, top + mapHeight, currentId, selectedId, gameTime);
+                left, top, left + mapWidth, top + mapHeight, currentId, selectedId, gameTime,
+                data == null ? null : data.shipPosition());
 
         for (CelestialSystem.Body body : CelestialSystem.BODIES) {
             boolean show;
@@ -185,9 +187,11 @@ public final class CockpitMapScreen extends Screen {
     private void drawTransferPath(GuiGraphics graphics, CelestialSystem.Position focus, double viewRadius,
                                   float cx, float cy, int mapWidth, int mapHeight,
                                   int clipLeft, int clipTop, int clipRight, int clipBottom,
-                                  String currentId, String targetId, long gameTime) {
+                                  String currentId, String targetId, long gameTime,
+                                  CelestialSystem.Position shipPosition) {
         if (currentId.equals(targetId)) return;
-        CelestialSystem.Position start = CelestialSystem.positionAt(currentId, gameTime);
+        CelestialSystem.Position start = shipPosition != null && shipPosition.isFinite()
+                ? shipPosition : CelestialSystem.positionAt(currentId, gameTime);
         OrbitalNavigationSimulation.TransferPlan plan =
                 OrbitalNavigationSimulation.planTransfer(currentId, targetId, gameTime);
         long flightTicks = plan.valid() ? Math.max(1L, plan.flightTicks()) : 2_400L;

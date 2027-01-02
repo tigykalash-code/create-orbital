@@ -10,6 +10,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.particles.ParticleTypes;
+
+import java.util.Locale;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
@@ -48,40 +51,61 @@ public final class PlanetaryEnvironmentHandler {
         // passing through a mathematically predicted orbit is not on a surface.
         if (!level.getBlockState(marker).is(Blocks.LODESTONE)) return;
 
+        CelestialSystem.Body body = CelestialSystem.findBody(location.bodyId()).orElse(null);
+        if (body == null) return;
+        int radius = PlanetSurfaceGenerator.visualRadius(body);
+        double localX = player.getX() - location.centerX();
+        double localY = player.getY() - PlanetSurfaceGenerator.PLANET_CENTER_Y;
+        double localZ = player.getZ() - location.centerZ();
+        PlanetaryBiomeSimulation.Biome biome = PlanetaryBiomeSimulation.at(
+                location.bodyId(), localX, localY, localZ, radius);
+        PlanetaryWeatherSimulation.State weather = PlanetaryWeatherSimulation.at(
+                location.bodyId(), biome, localX, localZ, gameTime);
+
         CelestialEnvironmentSimulation.Conditions conditions =
                 CelestialEnvironmentSimulation.conditionsAt(location.bodyId(), location.altitude());
+        double effectiveTemperature = conditions.temperatureC()
+                + biome.temperatureOffsetC() + weather.temperatureOffsetC();
         boolean hazardous = !conditions.breathable()
-                || conditions.temperatureC() < MIN_SAFE_TEMPERATURE
-                || conditions.temperatureC() > MAX_SAFE_TEMPERATURE;
-        if (!hazardous) return;
+                || effectiveTemperature < MIN_SAFE_TEMPERATURE
+                || effectiveTemperature > MAX_SAFE_TEMPERATURE;
 
-        if (!hasFullSuit(player)) {
-            if (player.tickCount % MESSAGE_INTERVAL_TICKS == 0) {
-                player.displayClientMessage(Component.literal(
-                        "EVA: " + location.bodyId().toUpperCase()
-                                + " — нужен полный скафандр. "
-                                + conditions.classification()), true);
+        // Surface weather is a real gameplay state: show the local region and
+        // weather cycle, and spawn light atmospheric particles during severe events.
+        if (player.tickCount % MESSAGE_INTERVAL_TICKS == 0) {
+            String report = String.format(Locale.ROOT,
+                    "%s | %s | ветер %.0f | %.0f°C",
+                    biome.nameRu(), weather.nameRu(), weather.windSpeed(), effectiveTemperature);
+            if (hazardous && !hasFullSuit(player)) {
+                report += " | нужен полный скафандр";
+            } else if (hazardous) {
+                ItemStack helmet = player.getItemBySlot(EquipmentSlot.HEAD);
+                report += SpaceSuitHelmetItem.hasOxygen(helmet)
+                        ? " | EVA: защита активна" : " | нет кислорода";
             }
-            return;
+            player.displayClientMessage(Component.literal(report), true);
         }
+
+        if (weather.type() == PlanetaryWeatherSimulation.Type.DUST_STORM
+                || weather.type() == PlanetaryWeatherSimulation.Type.ACID_STORM) {
+            level.sendParticles(ParticleTypes.ASH, player.getX(), player.getY() + 1.0D, player.getZ(),
+                    10, 2.8D, 1.0D, 2.8D, 0.015D);
+        } else if (weather.type() == PlanetaryWeatherSimulation.Type.METHANE_HAZE
+                || weather.type() == PlanetaryWeatherSimulation.Type.METHANE_RAIN) {
+            level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 1.2D, player.getZ(),
+                    5, 2.0D, 0.8D, 2.0D, 0.005D);
+        }
+
+        if (!hazardous) return;
+        if (!hasFullSuit(player)) return;
 
         ItemStack helmet = player.getItemBySlot(EquipmentSlot.HEAD);
-        if (!SpaceSuitHelmetItem.hasOxygen(helmet)) {
-            if (player.tickCount % MESSAGE_INTERVAL_TICKS == 0) {
-                player.displayClientMessage(Component.literal(
-                        "EVA: кислород исчерпан. Используй кислородный картридж."), true);
-            }
-            return;
-        }
+        if (!SpaceSuitHelmetItem.hasOxygen(helmet)) return;
 
         // The helmet's durability is the reserve gauge. One point is spent
         // each second while the player is exposed on a hostile surface.
         int nextDamage = Math.min(helmet.getMaxDamage() - 1, helmet.getDamageValue() + 1);
         helmet.setDamageValue(nextDamage);
-        if (player.tickCount % MESSAGE_INTERVAL_TICKS == 0) {
-            player.displayClientMessage(Component.literal(
-                    "EVA O2: " + SpaceSuitHelmetItem.getOxygenPercent(helmet) + "%"), true);
-        }
     }
 
     private static boolean hasFullSuit(Player player) {
