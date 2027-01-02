@@ -25,7 +25,8 @@ public final class PlanetSkyRenderer {
     private static final ResourceLocation TERRA_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(CreateOrbital.MOD_ID, "textures/environment/terra.png");
 
-    private static final double TERRA_RADIUS_METERS = 6_371_000.0D;
+    // Artistic gameplay scale, deliberately separate from Terra's physical radius.
+    private static final double TERRA_VISUAL_RADIUS_METERS = 120_000.0D;
     private static final double VANILLA_CLOUD_Y = 192.0D;
     private static final double REVEAL_DISTANCE_METERS = 320.0D;
     private static final double CAMERA_RENDER_DISTANCE = 320.0D;
@@ -58,7 +59,7 @@ public final class PlanetSkyRenderer {
         if (alpha <= 0.001D) return;
 
         double apparentRadius = PlanetVisualMath.renderedRadius(
-                CAMERA_RENDER_DISTANCE, TERRA_RADIUS_METERS, altitudeAboveSurface);
+                CAMERA_RENDER_DISTANCE, TERRA_VISUAL_RADIUS_METERS, altitudeAboveSurface);
         if (!Double.isFinite(apparentRadius) || apparentRadius <= 0.0D) return;
 
         renderPlanet(minecraft, poseStack, camera, apparentRadius, alpha, minecraft.level.getDayTime());

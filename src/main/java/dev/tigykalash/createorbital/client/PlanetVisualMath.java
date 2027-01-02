@@ -6,12 +6,12 @@ public final class PlanetVisualMath {
     }
 
     /** Returns the apparent angular radius in radians, in [0, PI/2]. */
-    public static double apparentAngularRadius(double physicalRadiusMeters, double altitudeMeters) {
-        if (!Double.isFinite(physicalRadiusMeters) || physicalRadiusMeters <= 0.0D
+    public static double apparentAngularRadius(double visualRadiusMeters, double altitudeMeters) {
+        if (!Double.isFinite(visualRadiusMeters) || visualRadiusMeters <= 0.0D
                 || !Double.isFinite(altitudeMeters) || altitudeMeters < 0.0D) {
             return 0.0D;
         }
-        double ratio = physicalRadiusMeters / (physicalRadiusMeters + altitudeMeters);
+        double ratio = visualRadiusMeters / (visualRadiusMeters + altitudeMeters);
         return Math.asin(Math.max(0.0D, Math.min(1.0D, ratio)));
     }
 
@@ -28,11 +28,11 @@ public final class PlanetVisualMath {
     }
 
     /** Converts angular size to a radius at a chosen camera-space render distance. */
-    public static double renderedRadius(double renderDistance, double physicalRadiusMeters,
+    public static double renderedRadius(double renderDistance, double visualRadiusMeters,
                                         double altitudeMeters) {
         if (!Double.isFinite(renderDistance) || renderDistance <= 0.0D) {
             return 0.0D;
         }
-        return renderDistance * Math.sin(apparentAngularRadius(physicalRadiusMeters, altitudeMeters));
+        return renderDistance * Math.sin(apparentAngularRadius(visualRadiusMeters, altitudeMeters));
     }
 }
