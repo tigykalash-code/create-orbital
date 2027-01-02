@@ -736,3 +736,8 @@ Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build
 - Node times use eccentric anomaly and mean anomaly, so non-circular bound orbits are handled rather than assuming uniform angular motion.
 - The transfer-plan MFD includes time-to-AN and time-to-DN plus the ideal impulse to remove current inclination at each node.
 - Node guidance is unavailable on open trajectories or when the vessel is already coplanar with the reference plane; it does not invent a fake node.
+## Dev.168 — local orbit inset and visible AN/DN markers
+
+- The graphical Solar Map now includes a local view of the vessel's measured bound orbit.
+- The inset plots the orbital ellipse, current vessel position, ascending and descending nodes, and time-to-node countdowns.
+- It reuses the existing AN/DN predictions and measured orbit elements rather than introducing a duplicate orbital model.

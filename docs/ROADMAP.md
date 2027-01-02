@@ -302,3 +302,8 @@
 - [x] Display node ETA and ideal delta-v in the transfer-plan MFD.
 - [x] Add tests for inclined circular/elliptical, coplanar and open trajectories.
 - [ ] Extend node targeting to selectable body planes and draw AN/DN markers on the graphical map.
+### Dev.168 — local orbit inset
+- [x] Draw a local orbit ellipse from the vessel's actual orbital elements.
+- [x] Mark the vessel, ascending node and descending node.
+- [x] Display the next AN/DN countdowns on the graphical Solar Map.
+- [ ] Add selectable reference planes and guided ignition at the chosen node.

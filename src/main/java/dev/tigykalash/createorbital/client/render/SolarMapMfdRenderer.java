@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.tigykalash.createorbital.block.entity.AvionicsModuleBlockEntity;
 import dev.tigykalash.createorbital.space.CelestialSystem;
 import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
+import dev.tigykalash.createorbital.space.OrbitalMechanicsSimulation;
 import dev.tigykalash.createorbital.space.OrbitalNavigationSimulation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -43,6 +44,7 @@ public final class SolarMapMfdRenderer {
             drawTransfer(data,focus,radius,stack,buffers);
             drawBodies(data,selected,focus,radius,stack,buffers);
             drawShip(data,focus,radius,stack,buffers);
+            drawLocalOrbitInset(data,stack,buffers);
             drawText(stack,buffers,"DEST "+selected.nameRu().toUpperCase(Locale.ROOT),0,59,0xFFFFC36B);
             drawText(stack,buffers,data.phase()==OrbitalFlightSimulation.Phase.TRANSFER?"TRANSFER ACTIVE":
                     data.shipPosition()==null?"NO SHIP TELEMETRY":"SHIP TRACKED",0,68,
@@ -171,6 +173,72 @@ public final class SolarMapMfdRenderer {
         if(visible(arr))circle(stack,buffers,arr.x(),arr.y(),3.2F,16,0xFFFFB45C);
     }
 
+    private static void drawLocalOrbitInset(AvionicsModuleBlockEntity.SolarMapRenderData data,
+                                             PoseStack stack, MultiBufferSource buffers) {
+        OrbitalMechanicsSimulation.OrbitElements orbit = data.orbitElements();
+        OrbitalNavigationSimulation.ManeuverNodes nodes = data.maneuverNodes();
+        if (orbit == null || !orbit.bound() || !orbit.isFinite()) return;
+        float left=72.0F, top=10.0F, width=33.0F, height=38.0F;
+        int frame=0xFF62E6E0;
+        drawLine(stack,buffers,left,top,left+width,top,0.012F,frame);
+        drawLine(stack,buffers,left+width,top,left+width,top+height,0.012F,frame);
+        drawLine(stack,buffers,left+width,top+height,left,top+height,0.012F,frame);
+        drawLine(stack,buffers,left,top+height,left,top,0.012F,frame);
+        drawText(stack,buffers,"CRAFT ORBIT",left+2.0F,top+2.0F,0xFFB6D1DB);
+        float cx=left+width*0.5F,cy=top+21.0F;
+        double a=orbit.semiMajorAxis(),e=orbit.eccentricity();
+        double max=Math.max(1.0D,a*(1.0D+e)),scale=11.5D/max;
+        double arg=Math.toRadians(orbit.argumentOfPeriapsisDegrees());
+        Point previous=null;
+        for(int i=0;i<=64;i++){
+            double nu=Math.PI*2.0D*i/64.0D;
+            double radius=a*(1.0D-e*e)/(1.0D+e*Math.cos(nu));
+            double u=arg+nu;
+            Point point=new Point(cx+(float)(Math.cos(u)*radius*scale),
+                    cy-(float)(Math.sin(u)*radius*scale));
+            if(previous!=null)drawLine(stack,buffers,previous.x(),previous.y(),
+                    point.x(),point.y(),0.016F,0xFF6D9FB5);
+            previous=point;
+        }
+        circle(stack,buffers,cx,cy,1.0F,12,0xFFFFD56A);
+        drawLine(stack,buffers,cx-13.0F,cy,cx+13.0F,cy,0.006F,0xAA5C8190);
+        if(nodes!=null&&nodes.valid()){
+            drawNodeMarker(stack,buffers,cx,cy,scale,a,e,arg,
+                    Math.toRadians(nodes.ascending().trueAnomalyDegrees()),"AN",0xFFFFB45C);
+            drawNodeMarker(stack,buffers,cx,cy,scale,a,e,arg,
+                    Math.toRadians(nodes.descending().trueAnomalyDegrees()),"DN",0xFF8BC8FF);
+            drawText(stack,buffers,"AN "+duration(nodes.ascending().timeToNodeTicks()),
+                    left+2.0F,top+31.0F,0xFFFFB45C);
+            drawText(stack,buffers,"DN "+duration(nodes.descending().timeToNodeTicks()),
+                    left+17.0F,top+31.0F,0xFF8BC8FF);
+        } else drawText(stack,buffers,"AN / DN --",left+2.0F,top+31.0F,0xFF9CB4C4);
+        double nu=Math.toRadians(orbit.trueAnomalyDegrees());
+        double radius=a*(1.0D-e*e)/(1.0D+e*Math.cos(nu));
+        double u=arg+nu;
+        float sx=cx+(float)(Math.cos(u)*radius*scale);
+        float sy=cy-(float)(Math.sin(u)*radius*scale);
+        circle(stack,buffers,sx,sy,1.8F,12,0xFF62E6E0);
+        drawText(stack,buffers,String.format(Locale.ROOT,"INC %.0f",orbit.inclinationDegrees()),
+                left+2.0F,top+24.0F,0xFFE4F7F4);
+    }
+
+    private static void drawNodeMarker(PoseStack stack,MultiBufferSource buffers,
+            float cx,float cy,double scale,double a,double e,double arg,double nu,String label,int color){
+        double radius=a*(1.0D-e*e)/(1.0D+e*Math.cos(nu));
+        double u=arg+nu;
+        float x=cx+(float)(Math.cos(u)*radius*scale);
+        float y=cy-(float)(Math.sin(u)*radius*scale);
+        circle(stack,buffers,x,y,2.1F,10,color);
+        drawText(stack,buffers,label,x-2.0F,y-4.0F,color);
+    }
+
+    private static String duration(long ticks){
+        long seconds=Math.max(0L,(ticks+19L)/20L);
+        if(seconds<60L)return seconds+"s";
+        long minutes=(seconds+59L)/60L;
+        if(minutes<60L)return minutes+"m";
+        return minutes/60L+"h"+(minutes%60L>0?minutes%60L+"m":"");
+    }
     private static Point project(CelestialSystem.Position p,CelestialSystem.Position focus,double radius) {
         float cx=LEFT+WIDTH*0.5F,cy=TOP+HEIGHT*0.5F;
         return new Point(cx+(float)((p.x()-focus.x())/radius)*(WIDTH*0.5F-2),

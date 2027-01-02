@@ -74,18 +74,13 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     /** Client snapshot used by the vector solar-system navigation display. */
     /** Shared client snapshot for the Solar Map and celestial sky renderer. */
     public record SolarMapRenderData(
-            String selectedBodyId,
-            String currentBodyId,
-            String targetBodyId,
-            long gameTime,
-            int zoomLevel,
-            CelestialSystem.Position shipPosition,
+            String selectedBodyId, String currentBodyId, String targetBodyId,
+            long gameTime, int zoomLevel, CelestialSystem.Position shipPosition,
             OrbitalFlightSimulation.Phase phase,
-            double systemOriginX,
-            double systemOriginZ,
-            boolean anchorValid,
-            boolean inertialFrame,
-            boolean showMapPage
+            OrbitalMechanicsSimulation.OrbitElements orbitElements,
+            OrbitalNavigationSimulation.ManeuverNodes maneuverNodes,
+            double systemOriginX, double systemOriginZ,
+            boolean anchorValid, boolean inertialFrame, boolean showMapPage
     ) { }
 
 
@@ -2384,21 +2379,23 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         return days + "d" + (hours % 24L) + "h";
     }
 
-    private OrbitalNavigationSimulation.ManeuverNodes getCurrentManeuverNodes() {
+    private OrbitalMechanicsSimulation.OrbitElements getCurrentOrbitElements() {
         if (!craftOrbitTelemetryValid || !craftOrbitBound || craftOrbitPeriapsis <= 0.0D
-                || craftOrbitApoapsis <= 0.0D || craftOrbitPeriodSeconds <= 0.0D) {
-            return OrbitalNavigationSimulation.predictManeuverNodes(null, 0.0D);
-        }
-        String bodyId = flightState.currentBodyId();
-        double mu = OrbitalPhysicsSimulation.gravitationalParameter(bodyId);
+                || craftOrbitApoapsis <= 0.0D || craftOrbitPeriodSeconds <= 0.0D) return null;
+        double mu = OrbitalPhysicsSimulation.gravitationalParameter(flightState.currentBodyId());
         double semiMajorAxis = (craftOrbitPeriapsis + craftOrbitApoapsis) * 0.5D;
-        double energy = -mu / (2.0D * semiMajorAxis);
-        OrbitalMechanicsSimulation.OrbitElements orbit = new OrbitalMechanicsSimulation.OrbitElements(
-                true, semiMajorAxis, craftOrbitEccentricity, craftOrbitPeriapsis, craftOrbitApoapsis,
-                craftOrbitPeriodSeconds, energy, craftOrbitRadialVelocity, craftOrbitInclinationDegrees,
+        if (!Double.isFinite(mu) || mu <= 0.0D || semiMajorAxis <= 0.0D) return null;
+        return new OrbitalMechanicsSimulation.OrbitElements(true, semiMajorAxis,
+                craftOrbitEccentricity, craftOrbitPeriapsis, craftOrbitApoapsis,
+                craftOrbitPeriodSeconds, -mu / (2.0D * semiMajorAxis),
+                craftOrbitRadialVelocity, craftOrbitInclinationDegrees,
                 craftOrbitAscendingNodeLongitudeDegrees, craftOrbitArgumentOfPeriapsisDegrees,
                 craftOrbitTrueAnomalyDegrees);
-        return OrbitalNavigationSimulation.predictManeuverNodes(orbit, mu);
+    }
+
+    private OrbitalNavigationSimulation.ManeuverNodes getCurrentManeuverNodes() {
+        double mu = OrbitalPhysicsSimulation.gravitationalParameter(flightState.currentBodyId());
+        return OrbitalNavigationSimulation.predictManeuverNodes(getCurrentOrbitElements(), mu);
     }
 
     public String[] getTransferPlanRows(long gameTime) {
@@ -2561,8 +2558,9 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         CelestialSystem.Position ship = computer.telemetryLinked
                 ? computer.getFlightMapPosition(mapTime) : null;
         return new SolarMapRenderData(selected, computer.flightState.currentBodyId(),
-                computer.flightState.targetBodyId(), mapTime, solarMapZoomLevel,
-                ship, computer.flightState.phase(), computer.solarSystemOffsetX,
+                computer.flightState.targetBodyId(), mapTime, solarMapZoomLevel, ship,
+                computer.flightState.phase(), computer.getCurrentOrbitElements(),
+                computer.getCurrentManeuverNodes(), computer.solarSystemOffsetX,
                 computer.solarSystemOffsetZ, computer.solarSystemEpochValid,
                 inertialFrame, displayPage == 5);
     }
