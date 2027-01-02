@@ -105,10 +105,11 @@ public final class CelestialEnvironmentSimulation {
     public static double densityRatioAt(String bodyId, double altitude) {
         double pressure = pressureKpaAt(bodyId, altitude);
         if (pressure <= 0.0D) return 0.0D;
-        double surfaceTemperatureK = Math.max(60.0D, profile(bodyId).surfaceTemperatureC() + 273.15D);
+        // Compare every body with Terra sea-level density, not with its own surface baseline.
+        double referenceTemperatureK = 288.15D;
         double localTemperatureK = Math.max(60.0D, temperatureCAt(bodyId, altitude) + 273.15D);
         double pressureRatio = pressure / 101.3D;
-        double temperatureCorrection = surfaceTemperatureK / localTemperatureK;
+        double temperatureCorrection = referenceTemperatureK / localTemperatureK;
         return finiteClamp(pressureRatio * temperatureCorrection, 0.0D, 1_000.0D, 0.0D);
     }
 
