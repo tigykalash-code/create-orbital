@@ -265,3 +265,10 @@
 - [x] Add a regression test for parent + satellite inertial velocity composition.
 - [ ] In-game validation with Dimensional Sable 1.1.x, including passengers, joined modules and multiplayer.
 - [ ] Add visible moving planet/satellite billboards in the deep-space sky.
+
+
+### Dev.163 — frame-aware map ephemeris
+- [x] Pin surface maps to the epoch used by generated voxel terrain.
+- [x] Use live ephemeris time for solar navigation/maps in the inertial deep-space dimension.
+- [x] Keep the displayed ship marker tied to current physical telemetry.
+- [x] Add map-time selection regression tests for both coordinate frames.

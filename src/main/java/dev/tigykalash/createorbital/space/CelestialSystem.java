@@ -267,6 +267,15 @@ public final class CelestialSystem {
         return "x" + (1 << clampSolarMapZoom(zoomLevel));
     }
 
+    /**
+     * Surface maps are pinned to the epoch used to generate voxel terrain.
+     * Deep-space maps follow the live moving ephemeris.
+     */
+    public static long mapTime(boolean epochValid, long epochGameTime,
+                               long currentGameTime, boolean inertialFrame) {
+        return inertialFrame || !epochValid ? currentGameTime : epochGameTime;
+    }
+
     public static String[] orbitalMapRows(String selectedBodyId, long gameTime) {
         return orbitalMapRows(selectedBodyId, gameTime, null, 0);
     }

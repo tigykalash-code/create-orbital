@@ -2507,8 +2507,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             return new String[]{"ORBITAL MFD", "COMPUTER OFF", "CHECK POWER", "", "", "", "", "R-CLICK: PAGE"};
         Level level = getLevel();
         long gameTime = level == null ? 0L : level.getGameTime();
-        long mapTime = computer.solarSystemEpochValid
-                ? computer.solarSystemEpochGameTime : gameTime;
+        boolean inertialFrame = level != null
+                && level.dimension().equals(OrbitalDimensions.DEEP_SPACE);
+        long mapTime = CelestialSystem.mapTime(
+                computer.solarSystemEpochValid, computer.solarSystemEpochGameTime,
+                gameTime, inertialFrame);
         if (displayPage == 4) {
             return CelestialSystem.navigationRows(
                     computer.flightState.targetBodyId(), mapTime, computer.getFlightMapPosition(mapTime));

@@ -147,6 +147,15 @@ class CelestialSystemTest {
     }
 
     @Test
+    void surfaceMapUsesSavedTerrainEpochButDeepSpaceMapUsesLiveEphemeris() {
+        long epoch = 12_000L;
+        long now = 98_000L;
+        assertEquals(epoch, CelestialSystem.mapTime(true, epoch, now, false));
+        assertEquals(now, CelestialSystem.mapTime(true, epoch, now, true));
+        assertEquals(now, CelestialSystem.mapTime(false, epoch, now, false));
+    }
+
+    @Test
     void solarMapShowsTheSelectedTarget() {
         String[] rows = CelestialSystem.orbitalMapRows("terra", 321_000L);
         assertEquals(8, rows.length);

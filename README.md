@@ -701,3 +701,11 @@ This milestone establishes the coordinate math and destination world. The live a
 - The ENVIRONMENT MFD reports INERTIAL/SURFACE mode and cross-dimension link status.
 
 Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build and unit tests validate the math and compile-time integration; full ascent, passenger restoration, dynamic gravity and landing still need an in-game session with the complete pinned mod profile.
+
+
+## Dev.163 — live ephemeris on the deep-space MFD map
+
+- Surface and landing maps remain pinned to the saved solar-system epoch so markers continue to line up with static block-built terrain.
+- In the inertial deep-space dimension, the same MFD solar map now uses current game time and follows moving planetary/moon ephemerides.
+- The ship marker continues to use the live physical craft position relative to the solar-system origin.
+- Added tests for surface-epoch and deep-space-live map-time selection.
