@@ -134,6 +134,11 @@ public final class DimensionalSableBridge {
         }
     }
 
+    private static boolean finite(Vector3d vector) {
+        return vector != null && Double.isFinite(vector.x)
+                && Double.isFinite(vector.y) && Double.isFinite(vector.z);
+    }
+
     private static void logFailure(Throwable cause) {
         if (failureLogged) return;
         failureLogged = true;
