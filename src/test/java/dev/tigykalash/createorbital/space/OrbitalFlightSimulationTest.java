@@ -37,28 +37,30 @@ class OrbitalFlightSimulationTest {
         var ascent = new OrbitalFlightSimulation.State(
                 OrbitalFlightSimulation.Phase.ASCENT, "terra", "mars",
                 64.0D, 0, 0, 0, 0, "Ascent");
-        double mu = OrbitalMechanicsSimulation.gravitationalParameter(1.0D, 64.0D);
-        double radius = 224.0D;
+        double mu = OrbitalPhysicsSimulation.gravitationalParameter("terra");
+        double surfaceRadius = OrbitalPhysicsSimulation.referenceRadius("terra");
+        double orbitAltitude = OrbitalFlightSimulation.launchRequirements("terra").altitudeGain();
+        double radius = surfaceRadius + orbitAltitude;
         double circularSpeed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
         var circularOrbit = OrbitalMechanicsSimulation.calculateOrbit(
                 new OrbitalMechanicsSimulation.Vector3(radius, 0, 0),
                 new OrbitalMechanicsSimulation.Vector3(0, 0, circularSpeed), mu);
 
         var entered = OrbitalFlightSimulation.tick(ascent, 224.0D, circularSpeed,
-                circularOrbit, 64.0D);
+                circularOrbit, surfaceRadius);
         assertEquals(OrbitalFlightSimulation.Phase.LOW_ORBIT, entered.phase());
 
         var impact = OrbitalMechanicsSimulation.calculateOrbit(
-                new OrbitalMechanicsSimulation.Vector3(80, 0, 0),
-                new OrbitalMechanicsSimulation.Vector3(0, 0, 5), mu);
-        var notYet = OrbitalFlightSimulation.tick(ascent, 80.0D, 5.0D, impact, 64.0D);
+                new OrbitalMechanicsSimulation.Vector3(surfaceRadius + 10_000.0D, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(0, 0, circularSpeed * 0.7D), mu);
+        var notYet = OrbitalFlightSimulation.tick(ascent, 10_000.0D, 5.0D, impact, surfaceRadius);
         assertEquals(OrbitalFlightSimulation.Phase.ASCENT, notYet.phase());
 
         var escape = OrbitalMechanicsSimulation.calculateOrbit(
-                new OrbitalMechanicsSimulation.Vector3(224, 0, 0),
+                new OrbitalMechanicsSimulation.Vector3(radius, 0, 0),
                 new OrbitalMechanicsSimulation.Vector3(0, 0, circularSpeed * 2.0D), mu);
-        var notBound = OrbitalFlightSimulation.tick(ascent, 224.0D, circularSpeed * 2.0D,
-                escape, 64.0D);
+        var notBound = OrbitalFlightSimulation.tick(ascent, orbitAltitude, circularSpeed * 2.0D,
+                escape, surfaceRadius);
         assertEquals(OrbitalFlightSimulation.Phase.ASCENT, notBound.phase());
     }
 
@@ -67,32 +69,32 @@ class OrbitalFlightSimulationTest {
         var launched = OrbitalFlightSimulation.beginLaunch(
                 OrbitalFlightSimulation.State.initial(), true, true, true, 0.75F, 1, 70.0D).state();
 
-        var tooLow = OrbitalFlightSimulation.tick(launched, 200.0D, 40.0D);
+        var tooLow = OrbitalFlightSimulation.tick(launched, 100_000.0D, 8_000.0D);
         assertEquals(OrbitalFlightSimulation.Phase.ASCENT, tooLow.phase());
 
-        var tooSlow = OrbitalFlightSimulation.tick(launched, 240.0D, 10.0D);
+        var tooSlow = OrbitalFlightSimulation.tick(launched, 180_000.0D, 1_000.0D);
         assertEquals(OrbitalFlightSimulation.Phase.ASCENT, tooSlow.phase());
 
-        var orbit = OrbitalFlightSimulation.tick(launched, 240.0D, 30.0D);
+        var orbit = OrbitalFlightSimulation.tick(launched, 180_000.0D, 8_000.0D);
         assertEquals(OrbitalFlightSimulation.Phase.LOW_ORBIT, orbit.phase());
     }
 
     @Test
     void atmosphereEdgeIsSharedWithTheOrbitQualificationModel() {
         double terraEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("terra");
-        assertTrue(terraEdge > 140.0D && terraEdge < 155.0D);
+        assertTrue(terraEdge > 75_000.0D && terraEdge < 80_000.0D);
         assertEquals(0.01D, CelestialEnvironmentSimulation.pressureKpaAt("terra", terraEdge), 1.0E-8D);
         assertEquals(0.0D, CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("luna"));
         assertTrue(CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("venus")
-                > terraEdge + 700.0D);
+                > terraEdge + 100_000.0D);
     }
 
     @Test
     void atmosphereControlsRequiredLaunchHeight() {
-        assertEquals(160.0D, OrbitalFlightSimulation.launchRequirements("terra").altitudeGain(), 1.0E-9D);
-        assertTrue(OrbitalFlightSimulation.launchRequirements("venus").altitudeGain() > 1_000.0D);
-        assertTrue(OrbitalFlightSimulation.launchRequirements("titan").altitudeGain() > 900.0D);
-        assertTrue(OrbitalFlightSimulation.launchRequirements("mars").altitudeGain() < 160.0D);
+        assertEquals(160_000.0D, OrbitalFlightSimulation.launchRequirements("terra").altitudeGain(), 1.0E-9D);
+        assertTrue(OrbitalFlightSimulation.launchRequirements("venus").altitudeGain() >= 250_000.0D);
+        assertTrue(OrbitalFlightSimulation.launchRequirements("titan").altitudeGain() >= 250_000.0D);
+        assertTrue(OrbitalFlightSimulation.launchRequirements("mars").altitudeGain() < 160_000.0D);
     }
 
     @Test
@@ -103,24 +105,24 @@ class OrbitalFlightSimulationTest {
         var phobos = OrbitalFlightSimulation.launchRequirements("phobos");
 
         assertEquals(OrbitalFlightSimulation.ORBIT_ALTITUDE, terra.altitudeGain(), 1.0E-9D);
-        assertEquals(OrbitalFlightSimulation.ORBITAL_SPEED, terra.horizontalSpeed(), 1.0E-9D);
+        assertTrue(terra.horizontalSpeed() > 7_700.0D && terra.horizontalSpeed() < 7_900.0D);
         assertTrue(luna.altitudeGain() < terra.altitudeGain());
         assertTrue(luna.horizontalSpeed() < terra.horizontalSpeed());
         assertTrue(mars.altitudeGain() < terra.altitudeGain());
         assertTrue(mars.horizontalSpeed() < terra.horizontalSpeed());
-        assertTrue(phobos.altitudeGain() >= 32.0D);
-        assertTrue(phobos.horizontalSpeed() >= 4.0D);
+        assertEquals(5_000.0D, phobos.altitudeGain(), 1.0E-9D);
+        assertTrue(phobos.horizontalSpeed() > 0.1D);
     }
 
     @Test
     void cockpitLaunchRequirementLabelReflectsTheCurrentBodyGravity() {
         String terra = OrbitalFlightSimulation.launchRequirementsLabel("terra");
         String luna = OrbitalFlightSimulation.launchRequirementsLabel("luna");
-        assertTrue(terra.startsWith("REQ H160"));
+        assertTrue(terra.startsWith("REQ H160000"));
         assertTrue(luna.startsWith("REQ H"));
         assertNotEquals(terra, luna);
-        assertTrue(terra.length() <= 22);
-        assertTrue(luna.length() <= 22);
+        assertTrue(terra.length() <= 32);
+        assertTrue(luna.length() <= 32);
     }
 
     @Test
@@ -180,12 +182,12 @@ class OrbitalFlightSimulationTest {
                 OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT, "terra", "jupiter",
                 0.0D, 0, 0, 0, 0, "");
         double altitude = OrbitalFlightSimulation.altitudeAboveBody(state, 0.0D);
-        assertEquals(OrbitalFlightSimulation.ORBIT_ALTITUDE, altitude);
+        assertEquals(OrbitalFlightSimulation.launchRequirements("jupiter").altitudeGain(), altitude);
         var map = OrbitalFlightSimulation.mapPosition(state, 123_456L, 0.0D);
         var body = CelestialSystem.positionAt("jupiter", 123_456L);
-        assertEquals(PlanetVisualScale.radiusFor("jupiter",
-                CelestialSystem.findBody("jupiter").orElseThrow().physicalRadius())
-                + OrbitalFlightSimulation.ORBIT_ALTITUDE, map.y() - body.y(), 1.0E-6D);
+        assertEquals(OrbitalPhysicsSimulation.visualSurfaceRadius("jupiter")
+                + OrbitalFlightSimulation.launchRequirements("jupiter").altitudeGain(),
+                map.y() - body.y(), 1.0E-6D);
     }
 
     @Test

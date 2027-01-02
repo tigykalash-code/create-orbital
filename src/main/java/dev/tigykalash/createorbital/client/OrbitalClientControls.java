@@ -27,7 +27,7 @@ public final class OrbitalClientControls {
 
         if (OrbitalKeyMappings.OPEN_COCKPIT_MAP != null) {
             while (OrbitalKeyMappings.OPEN_COCKPIT_MAP.consumeClick()) {
-                if (minecraft.screen == null && CockpitSeatAccess.isSeatedInPilotSeat(minecraft.player)) {
+                if (minecraft.screen == null && CockpitSeatAccess.hasMapAccess(minecraft.player)) {
                     minecraft.setScreen(new CockpitMapScreen());
                 }
             }
@@ -44,7 +44,7 @@ public final class OrbitalClientControls {
 
         if (++roverInputTicks >= 4) {
             roverInputTicks = 0;
-            if (minecraft.screen == null && CockpitSeatAccess.isSeatedInPilotSeat(minecraft.player)
+            if (minecraft.screen == null && CockpitSeatAccess.hasMapAccess(minecraft.player)
                     && CockpitSeatAccess.findRoverController(minecraft.player) != null) {
                 int throttle = (minecraft.options.keyUp.isDown() ? 1 : 0)
                         - (minecraft.options.keyDown.isDown() ? 1 : 0);

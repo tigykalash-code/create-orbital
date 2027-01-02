@@ -24,7 +24,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 @EventBusSubscriber(modid=CreateOrbital.MOD_ID)
 public final class OrbitalSpaceTransitionHandler {
     private static final int MAX_PER_TICK=2;
-    private static final double RETURN_ALTITUDE=OrbitalFlightSimulation.ORBIT_ALTITUDE+64.0D;
     private record Request(UUID id,ResourceKey<Level> source,String body,boolean toDeep) { }
     private static final ConcurrentLinkedQueue<Request> QUEUE=new ConcurrentLinkedQueue<>();
     private static final Set<UUID> PENDING=ConcurrentHashMap.newKeySet();
@@ -42,13 +41,12 @@ public final class OrbitalSpaceTransitionHandler {
         if(!deep){
             boolean orbit=phase==OrbitalFlightSimulation.Phase.LOW_ORBIT
                 ||phase==OrbitalFlightSimulation.Phase.TRANSFER
-                ||phase==OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT
-                ||(phase==OrbitalFlightSimulation.Phase.ASCENT
-                   &&computer.getAltitude()>=OrbitalFlightSimulation.ORBIT_ALTITUDE-8.0D);
+                ||phase==OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT;
             if(!orbit)return;
             body=computer.getFlightCurrentBodyId(); toDeep=true;
         }else{
-            if(phase!=OrbitalFlightSimulation.Phase.DESCENT||computer.getAltitude()>RETURN_ALTITUDE)return;
+            if(phase!=OrbitalFlightSimulation.Phase.DESCENT
+                    ||computer.getAltitude()>OrbitalFlightSimulation.launchRequirements(computer.getFlightTargetBodyId()).altitudeGain()+64.0D)return;
             body=computer.getFlightTargetBodyId(); toDeep=false;
         }
         if(!OrbitalCoordinateFrame.supportsSurfaceFrame(body)){status="NO SURFACE FRAME: "+body;return;}
@@ -130,8 +128,7 @@ public final class OrbitalSpaceTransitionHandler {
         OrbitalFlightSimulation.Phase p=c.getFlightPhase();
         if(r.toDeep())return p==OrbitalFlightSimulation.Phase.LOW_ORBIT
             ||p==OrbitalFlightSimulation.Phase.TRANSFER
-            ||p==OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT
-            ||p==OrbitalFlightSimulation.Phase.ASCENT;
+            ||p==OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT;
         return p==OrbitalFlightSimulation.Phase.DESCENT&&r.body().equals(c.getFlightTargetBodyId());
     }
     private static boolean finite(Vector3d v){

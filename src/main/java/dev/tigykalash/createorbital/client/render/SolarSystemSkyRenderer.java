@@ -35,7 +35,7 @@ public final class SolarSystemSkyRenderer {
     private static final float SKY_RADIUS = 480.0F;
     private static final float STAR_RADIUS = 720.0F;
     private static final int STAR_COUNT = 520;
-    private static final int PLANET_SEGMENTS = 28;
+    private static final int PLANET_SEGMENTS = 64;
     private static final int PLANET_RINGS = 6;
     private static volatile SkyState state = new SkyState(false, 0.0D, 0.0D, 0.0D, 0L, "terra", false);
     private static final List<Star> STARS = createStars();
@@ -128,7 +128,7 @@ public final class SolarSystemSkyRenderer {
         double dy = snapshot.originY() + centreY + centre.y() - camera.getPosition().y;
         double dz = snapshot.originZ() + centre.z() - camera.getPosition().z;
         double altitude = Math.max(0.0D, Math.sqrt(dx * dx + dy * dy + dz * dz)
-                - OrbitalPhysicsSimulation.referenceRadius(bodyId));
+                - OrbitalPhysicsSimulation.visualSurfaceRadius(bodyId));
         CelestialEnvironmentSimulation.Profile profile = CelestialEnvironmentSimulation.profile(bodyId);
         double surfacePressure = profile.surfacePressureKpa();
         if (surfacePressure <= 0.0D) return 1.0F;
@@ -192,9 +192,17 @@ public final class SolarSystemSkyRenderer {
             if (distance < 1.0D) continue;
             Vector3f direction = new Vector3f(relative).div((float) distance);
             if (direction.dot(forward) < -0.08F) continue;
-            double bodyRadius = OrbitalPhysicsSimulation.referenceRadius(body.id());
-            if (body.id().equals(snapshot.currentBodyId()) && distance < bodyRadius * 1.12D) continue;
-            float apparent = (float) (bodyRadius / distance * SKY_RADIUS * 2.15D);
+            boolean currentBody = body.id().equals(snapshot.currentBodyId());
+            double visualRadius = OrbitalPhysicsSimulation.visualSurfaceRadius(body.id());
+            if (currentBody && distance < visualRadius * 1.12D) continue;
+            double altitude = Math.max(0.0D, distance - visualRadius);
+            double physicalDistance = body.isStar() ? distance
+                    : OrbitalPhysicsSimulation.referenceRadius(body.id()) + altitude;
+            double angularRadius = body.isStar() ? visualRadius / Math.max(1.0D, distance)
+                    : OrbitalPhysicsSimulation.referenceRadius(body.id()) / Math.max(1.0D, physicalDistance);
+            float apparent = currentBody && !body.isStar()
+                    ? (float) (Math.asin(Math.min(0.999D, angularRadius)) * SKY_RADIUS * 1.2D)
+                    : (float) (visualRadius / distance * SKY_RADIUS * 2.15D);
             boolean giant = body.type().contains("GIANT");
             float min = body.isStar() ? 2.2F : body.isMoon() ? 1.7F : giant ? 3.8F : 2.7F;
             float max = body.isStar() ? 18.0F : body.isMoon() ? 22.0F : 42.0F;
@@ -221,6 +229,8 @@ public final class SolarSystemSkyRenderer {
             }
             drawSphereDisc(matrix, centre, right, up, cameraDirection, light, body.radius(),
                     bodyColor(body.body()), visibility, body.body().type().contains("GIANT"));
+            drawPlanetSurfaceFeatures(matrix, centre, right, up, cameraDirection, light,
+                    body.radius(), body.body(), visibility);
             if (body.body().isStar())
                 drawSphereDisc(matrix, centre, right, up, cameraDirection, cameraDirection,
                         body.radius() * 1.55F, 0xFFFFD56A, visibility * 0.20F, false);
@@ -300,15 +310,70 @@ public final class SolarSystemSkyRenderer {
 
     private static int bodyColor(CelestialSystem.Body body) {
         if (body.isStar()) return 0xFFFFD46A;
-        return switch (body.type()) {
-            case "HABITABLE" -> 0xFF327DC7;
-            case "DESERT" -> 0xFFD47C51;
-            case "GAS_GIANT" -> 0xFFC89B68;
-            case "RINGED_GIANT" -> 0xFFD2B28A;
-            case "ICE_GIANT" -> 0xFF63B4D8;
-            case "MOON", "ASTEROID" -> 0xFFA4A6A8;
-            default -> 0xFF95A8B7;
+        return switch (body.id()) {
+            case "mercury" -> 0xFF9C8A79;
+            case "venus" -> 0xFFD9AE79;
+            case "terra" -> 0xFF2867B7;
+            case "luna" -> 0xFFA9A9A4;
+            case "mars" -> 0xFFB85E48;
+            case "jupiter" -> 0xFFC9A47C;
+            case "saturn" -> 0xFFD9C39C;
+            case "uranus" -> 0xFF77BFD0;
+            case "neptune" -> 0xFF356BC2;
+            case "titan" -> 0xFFD08B42;
+            case "pluto", "charon" -> 0xFFB4A69A;
+            default -> switch (body.type()) {
+                case "HABITABLE" -> 0xFF327DC7;
+                case "DESERT" -> 0xFFD47C51;
+                case "GAS_GIANT" -> 0xFFC89B68;
+                case "RINGED_GIANT" -> 0xFFD2B28A;
+                case "ICE_GIANT" -> 0xFF63B4D8;
+                case "MOON", "ASTEROID" -> 0xFFA4A6A8;
+                default -> 0xFF95A8B7;
+            };
         };
+    }
+
+    /** Coloured surface patches give close-up planets recognizable texture at launch altitude. */
+    private static void drawPlanetSurfaceFeatures(
+            Matrix4f matrix, Vector3f centre, Vector3f right, Vector3f up,
+            Vector3f cameraDirection, Vector3f light, float radius,
+            CelestialSystem.Body body, float visibility) {
+        int[] colours;
+        float[][] patches;
+        switch (body.id()) {
+            case "terra" -> {
+                colours = new int[]{0xFF5D985B, 0xFF6EAC69, 0xFF498A57, 0xFFB5A36E};
+                patches = new float[][]{{-0.34F,-0.12F,0.23F},{0.10F,0.28F,0.27F},
+                        {0.38F,-0.22F,0.19F},{-0.02F,-0.42F,0.14F},{0.48F,0.25F,0.12F}};
+            }
+            case "mars" -> {
+                colours = new int[]{0xFF8B4739,0xFFCE8060,0xFF77483E};
+                patches = new float[][]{{-0.28F,0.18F,0.21F},{0.22F,-0.18F,0.28F},{0.02F,0.42F,0.13F}};
+            }
+            case "venus" -> {
+                colours = new int[]{0xFFE9C58B,0xFFB88451,0xFFF1D6A0};
+                patches = new float[][]{{-0.30F,0.22F,0.25F},{0.24F,0.02F,0.32F},{0.03F,-0.36F,0.20F}};
+            }
+            case "titan" -> {
+                colours = new int[]{0xFF9F642F,0xFFE2A14C,0xFFB87936};
+                patches = new float[][]{{-0.26F,0.12F,0.23F},{0.24F,-0.20F,0.22F}};
+            }
+            case "jupiter", "saturn", "uranus", "neptune" -> {
+                colours = new int[0];
+                patches = new float[0][];
+            }
+            default -> {
+                return;
+            }
+        }
+        for (int i = 0; i < patches.length; i++) {
+            float[] patch = patches[i];
+            Vector3f patchCentre = new Vector3f(centre)
+                    .fma(patch[0] * radius, right).fma(patch[1] * radius, up);
+            drawSphereDisc(matrix, patchCentre, right, up, cameraDirection, light,
+                    radius * patch[2], colours[i % colours.length], visibility * 0.86F, false);
+        }
     }
 
     private static List<Star> createStars() {

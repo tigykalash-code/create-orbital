@@ -803,22 +803,38 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 new OrbitalMechanicsSimulation.Vector3(ship.x, ship.y, ship.z);
         OrbitalMechanicsSimulation.Vector3 craftVelocity =
                 new OrbitalMechanicsSimulation.Vector3(velocity.x, velocity.y, velocity.z);
-        OrbitalMechanicsSimulation.Vector3 gravity =
-                OrbitalPhysicsSimulation.gravityAt(craftPosition, system, now, inertialFrame);
         String atmosphericBodyId = switch (flightState.phase()) {
             case TRANSFER, DESCENT -> flightState.targetBodyId();
             default -> flightState.currentBodyId();
         };
-        double atmosphericAltitude = OrbitalPhysicsSimulation.altitudeAboveSurface(
-                atmosphericBodyId, craftPosition, system, now, inertialFrame);
-        CelestialEnvironmentSimulation.Conditions atmosphericConditions =
-                CelestialEnvironmentSimulation.conditionsAt(atmosphericBodyId, atmosphericAltitude);
-        double densityRatio = CelestialEnvironmentSimulation.densityRatioAt(
-                atmosphericBodyId, atmosphericAltitude);
+        String gravityBodyId = atmosphericBodyId;
+        if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
+            CelestialSystem.Position targetCentre = OrbitalPhysicsSimulation.centre(
+                    flightState.targetBodyId(), system, now, inertialFrame);
+            double targetDistance = craftPosition.subtract(new OrbitalMechanicsSimulation.Vector3(
+                    targetCentre.x(), targetCentre.y(), targetCentre.z())).length();
+            double targetSoi = OrbitalPhysicsSimulation.sphereOfInfluenceRadius(
+                    flightState.targetBodyId(), system, now, inertialFrame);
+            gravityBodyId = targetSoi > 0.0D && targetDistance <= targetSoi
+                    ? flightState.targetBodyId() : "sol";
+        }
+        OrbitalMechanicsSimulation.Vector3 gravity = OrbitalPhysicsSimulation.gravityAt(
+                gravityBodyId, craftPosition, system, now, inertialFrame);
+        boolean deepSpaceTransit = flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER
+                && "sol".equals(gravityBodyId);
+        double atmosphericAltitude = deepSpaceTransit ? 0.0D
+                : OrbitalPhysicsSimulation.altitudeAboveSurface(
+                        atmosphericBodyId, craftPosition, system, now, inertialFrame);
+        CelestialEnvironmentSimulation.Conditions atmosphericConditions = deepSpaceTransit
+                ? CelestialEnvironmentSimulation.deepSpace()
+                : CelestialEnvironmentSimulation.conditionsAt(atmosphericBodyId, atmosphericAltitude);
+        double densityRatio = deepSpaceTransit ? 0.0D
+                : CelestialEnvironmentSimulation.densityRatioAt(atmosphericBodyId, atmosphericAltitude);
         currentAtmosphericDensityRatio = densityRatio;
         currentAtmosphericAltitude = atmosphericAltitude;
-        OrbitalMechanicsSimulation.Vector3 localAirVelocity = craftVelocity.subtract(
-                OrbitalPhysicsSimulation.orbitalVelocity(atmosphericBodyId, now, inertialFrame));
+        OrbitalMechanicsSimulation.Vector3 localAirVelocity = deepSpaceTransit
+                ? craftVelocity : craftVelocity.subtract(
+                        OrbitalPhysicsSimulation.orbitalVelocity(atmosphericBodyId, now, inertialFrame));
         Vector3d airVelocity = new Vector3d(
                 localAirVelocity.x(), localAirVelocity.y(), localAirVelocity.z());
         AtmosphericHeatingSimulation.State previousThermalState = atmosphericHeatingState;
@@ -834,8 +850,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
             lastAtmosphericHeatSyncTick = now;
             syncClient();
         }
-        gravity = gravity.add(OrbitalPhysicsSimulation.atmosphericDrag(
-                atmosphericBodyId, craftPosition, craftVelocity, system, now, inertialFrame));
+        if (!deepSpaceTransit) {
+            gravity = gravity.add(OrbitalPhysicsSimulation.atmosphericDrag(
+                    atmosphericBodyId, craftPosition, craftVelocity, system, now, inertialFrame));
+        }
 
         Vector3d worldGravity = new Vector3d(DimensionPhysicsData.getGravity(level));
         if (!finite(worldGravity)) worldGravity.set(0.0D, -OrbitalMechanicsSimulation.STANDARD_GRAVITY, 0.0D);
@@ -1365,7 +1383,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         Vector3d relativePosition = new Vector3d(
                 position.x - center.x(), position.y - center.y(), position.z - center.z());
         double distance = relativePosition.length();
-        double altitude = distance - OrbitalPhysicsSimulation.referenceRadius(bodyId);
+        double altitude = distance - OrbitalPhysicsSimulation.visualSurfaceRadius(bodyId);
         double radialSpeed = distance > 1.0E-6D
                 ? relativePosition.dot(velocity) / distance : velocity.y;
         double speed = velocity.length();
@@ -1398,8 +1416,24 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
     private CelestialSystem.Position getFlightMapPosition(long gameTime) {
         if (telemetryLinked && solarSystemAnchored
                 && Double.isFinite(worldX) && Double.isFinite(worldZ)) {
-            return new CelestialSystem.Position(
-                    worldX - solarSystemOffsetX, 0.0D, worldZ - solarSystemOffsetZ);
+            if (flightState.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
+                return new CelestialSystem.Position(
+                        worldX - solarSystemOffsetX, altitude, worldZ - solarSystemOffsetZ);
+            }
+            String bodyId = flightState.phase() == OrbitalFlightSimulation.Phase.DESCENT
+                    ? flightState.targetBodyId() : flightState.currentBodyId();
+            CelestialSystem.Position bodyPosition = CelestialSystem.positionAt(bodyId, gameTime);
+            double localX = worldX - solarSystemOffsetX - bodyPosition.x();
+            double localZ = worldZ - solarSystemOffsetZ - bodyPosition.z();
+            double localRadius = OrbitalPhysicsSimulation.visualSurfaceRadius(bodyId);
+            double physicalRadius = OrbitalPhysicsSimulation.referenceRadius(bodyId);
+            double safeAltitude = Math.max(0.0D, altitude);
+            Vector3d local = new Vector3d(localX, localRadius + safeAltitude, localZ);
+            double localLength = local.length();
+            if (Double.isFinite(localLength) && localLength > 1.0E-6D) {
+                local.mul((physicalRadius + safeAltitude) / localLength);
+                return bodyPosition.add(new CelestialSystem.Position(local.x, local.y, local.z));
+            }
         }
         return OrbitalFlightSimulation.mapPosition(flightState, gameTime, altitude);
     }
@@ -1467,7 +1501,7 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
                 Vector3d relativeVelocity = new Vector3d(linear).sub(
                         bodyVelocity.x(), bodyVelocity.y(), bodyVelocity.z());
                 double radius = relativePosition.length();
-                altitude = Math.max(0.0D, radius - OrbitalPhysicsSimulation.referenceRadius(telemetryBody));
+                altitude = Math.max(0.0D, radius - OrbitalPhysicsSimulation.visualSurfaceRadius(telemetryBody));
                 verticalSpeed = radius > 1.0E-6D
                         ? relativeVelocity.dot(relativePosition) / radius : relativeVelocity.y;
                 horizontalSpeed = Math.sqrt(relativeVelocity.x * relativeVelocity.x
@@ -1775,8 +1809,11 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         boolean inertialFrame = serverLevel.dimension().equals(OrbitalDimensions.DEEP_SPACE);
         CelestialSystem.Position targetCentre = OrbitalPhysicsSimulation.centre(
                 target.id(), system, gameTime, inertialFrame);
-        OrbitalMechanicsSimulation.Vector3 relativePosition = new OrbitalMechanicsSimulation.Vector3(
+        OrbitalMechanicsSimulation.Vector3 localTargetOffset = new OrbitalMechanicsSimulation.Vector3(
                 position.x - targetCentre.x(), position.y - targetCentre.y(), position.z - targetCentre.z());
+        double distanceToTarget = localTargetOffset.length();
+        OrbitalMechanicsSimulation.Vector3 relativePosition =
+                OrbitalPhysicsSimulation.physicalOrbitalPosition(target.id(), localTargetOffset);
         OrbitalMechanicsSimulation.Vector3 relativeVelocity = new OrbitalMechanicsSimulation.Vector3(
                 velocity.x, velocity.y, velocity.z).subtract(
                     OrbitalPhysicsSimulation.orbitalVelocity(target.id(), gameTime, inertialFrame));
@@ -1784,9 +1821,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         OrbitalMechanicsSimulation.OrbitElements targetOrbit =
                 OrbitalMechanicsSimulation.calculateOrbit(relativePosition, relativeVelocity, targetMu);
         double targetRadius = OrbitalPhysicsSimulation.referenceRadius(target.id());
+        double targetOrbitAltitude = OrbitalFlightSimulation.launchRequirements(target.id()).altitudeGain();
         if (OrbitalMechanicsSimulation.isSafeOrbit(
-                targetOrbit, targetRadius + 24.0D,
-                targetRadius + OrbitalFlightSimulation.ORBIT_ALTITUDE * 3.0D, 0.45D)) {
+                targetOrbit, targetRadius + targetOrbitAltitude,
+                targetRadius + targetOrbitAltitude * 2.5D, 0.45D)) {
             // A destination is reached only when the live ship trajectory is captured.
             flightState = new OrbitalFlightSimulation.State(
                     OrbitalFlightSimulation.Phase.ARRIVAL_ORBIT,
@@ -1808,7 +1846,6 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         // Enter the target's patched-conic sphere of influence before requesting
         // a real retrograde/prograde circularization burn. The pilot must align,
         // arm and apply the physical engine thrust; ETA never teleports the ship.
-        double distanceToTarget = relativePosition.length();
         double sphereOfInfluence = OrbitalPhysicsSimulation.sphereOfInfluenceRadius(
                 target.id(), system, gameTime, inertialFrame);
         if (!transferBurnActive && !transferCaptureBurnPlanned
@@ -2180,8 +2217,10 @@ public final class AvionicsModuleBlockEntity extends BlockEntity implements Bloc
         boolean inertialFrame = serverLevel.dimension().equals(OrbitalDimensions.DEEP_SPACE);
         CelestialSystem.Position center = OrbitalPhysicsSimulation.centre(
                 bodyId, system, serverLevel.getGameTime(), inertialFrame);
-        OrbitalMechanicsSimulation.Vector3 relativePosition = new OrbitalMechanicsSimulation.Vector3(
+        OrbitalMechanicsSimulation.Vector3 localOffset = new OrbitalMechanicsSimulation.Vector3(
                 position.x - center.x(), position.y - center.y(), position.z - center.z());
+        OrbitalMechanicsSimulation.Vector3 relativePosition =
+                OrbitalPhysicsSimulation.physicalOrbitalPosition(bodyId, localOffset);
         OrbitalMechanicsSimulation.Vector3 relativeVelocity = new OrbitalMechanicsSimulation.Vector3(
                 velocity.x, velocity.y, velocity.z).subtract(
                     OrbitalPhysicsSimulation.orbitalVelocity(bodyId, serverLevel.getGameTime(), inertialFrame));

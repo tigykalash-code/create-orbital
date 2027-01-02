@@ -5,26 +5,29 @@ import dev.tigykalash.createorbital.space.CelestialSystem.Body;
 import java.util.Locale;
 
 /**
- * Server-authoritative arcade flight state machine for the modular rocket.
- * Distances and durations are compressed gameplay values, not real flight data.
+ * Server-authoritative flight state machine for the modular rocket.
+ * Local altitude, speed, and orbital elements use metres and metres per second.
+ * Interplanetary ephemerides remain game-scaled for Minecraft world coordinates.
  */
 public final class OrbitalFlightSimulation {
-    public static final double ORBIT_ALTITUDE = 160.0D;
-    public static final double ORBITAL_SPEED = 24.0D;
+    public static final double ORBIT_ALTITUDE = 160_000.0D;
+    public static final double ORBITAL_SPEED = 7_800.0D;
     public static final int LANDING_DURATION_TICKS = 240;
 
     public static LaunchRequirements launchRequirements(String bodyId) {
         Body body = CelestialSystem.findBody(bodyId).orElse(null);
-        if (body == null || !body.isLandable()) {
+        if (body == null || body.isStar()) {
             return new LaunchRequirements(ORBIT_ALTITUDE, ORBITAL_SPEED);
         }
-        double gravity = CelestialEnvironmentSimulation.profile(bodyId).surfaceGravityG();
-        double gravityScale = Math.sqrt(Math.max(0.0001D, Math.min(4.0D, gravity)));
-        double atmosphereClearance = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude(bodyId) + 10.0D;
-        double altitudeGain = clamp(Math.max(ORBIT_ALTITUDE * gravityScale, atmosphereClearance),
-                32.0D, 4_000.0D);
-        double horizontalSpeed = clamp(ORBITAL_SPEED * gravityScale, 4.0D, 32.0D);
-        return new LaunchRequirements(altitudeGain, horizontalSpeed);
+        double atmosphereClearance =
+                CelestialEnvironmentSimulation.fullSpaceTransitionAltitude(bodyId) + 20_000.0D;
+        double altitudeGain = Math.max(
+                OrbitalPhysicsSimulation.minimumOrbitAltitude(bodyId), atmosphereClearance);
+        double orbitalRadius = OrbitalPhysicsSimulation.referenceRadius(bodyId) + altitudeGain;
+        double horizontalSpeed = OrbitalMechanicsSimulation.circularOrbitSpeed(
+                OrbitalPhysicsSimulation.gravitationalParameter(bodyId), orbitalRadius);
+        return new LaunchRequirements(altitudeGain,
+                Double.isFinite(horizontalSpeed) ? horizontalSpeed : ORBITAL_SPEED);
     }
 
     public static String launchRequirementsLabel(String bodyId) {
@@ -306,9 +309,11 @@ public final class OrbitalFlightSimulation {
         }
         if (orbit == null || !Double.isFinite(surfaceRadius) || surfaceRadius <= 0.0D) return state;
         double atmosphereEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude(state.currentBodyId());
-        double minimumOrbitAltitude = Math.max(24.0D, atmosphereEdge + 10.0D);
-        double maximumOrbitAltitude = Math.max(ORBIT_ALTITUDE * 3.0D,
-                minimumOrbitAltitude + ORBIT_ALTITUDE * 2.0D);
+        double minimumOrbitAltitude = Math.max(
+                OrbitalPhysicsSimulation.minimumOrbitAltitude(state.currentBodyId()),
+                atmosphereEdge + 20_000.0D);
+        double maximumOrbitAltitude = minimumOrbitAltitude
+                + Math.max(50_000.0D, minimumOrbitAltitude * 0.5D);
         boolean stable = OrbitalMechanicsSimulation.isSafeOrbit(
                 orbit, surfaceRadius + minimumOrbitAltitude,
                 surfaceRadius + maximumOrbitAltitude, 0.45D);
@@ -332,14 +337,14 @@ public final class OrbitalFlightSimulation {
             case LOW_ORBIT -> launchRequirements(state.currentBodyId()).altitudeGain();
             case ARRIVAL_ORBIT -> launchRequirements(state.targetBodyId()).altitudeGain();
             case TRANSFER -> 100_000.0D;
-            case DESCENT -> ORBIT_ALTITUDE * (1.0D - state.progress());
+            case DESCENT -> launchRequirements(state.targetBodyId()).altitudeGain() * (1.0D - state.progress());
         };
     }
 
     public static CelestialSystem.Position mapPosition(State state, long gameTime, double ascentAltitude) {
         Body current = CelestialSystem.findBody(state.currentBodyId()).orElseThrow();
         CelestialSystem.Position currentPosition = CelestialSystem.positionAt(current.id(), gameTime);
-        double currentOffset = PlanetVisualScale.radiusFor(current.id(), current.physicalRadius()) + 4.0D;
+        double currentOffset = OrbitalPhysicsSimulation.visualSurfaceRadius(current.id()) + 4.0D;
 
         if (state.phase() == Phase.TRANSFER) {
             Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
@@ -355,17 +360,17 @@ public final class OrbitalFlightSimulation {
         if (state.phase() == Phase.ARRIVAL_ORBIT || state.phase() == Phase.DESCENT) {
             Body target = CelestialSystem.findBody(state.targetBodyId()).orElseThrow();
             CelestialSystem.Position targetPosition = CelestialSystem.positionAt(target.id(), gameTime);
-            double targetRadius = PlanetVisualScale.radiusFor(target.id(), target.physicalRadius());
+            double targetRadius = OrbitalPhysicsSimulation.visualSurfaceRadius(target.id());
             double height = targetRadius + launchRequirements(target.id()).altitudeGain();
             if (state.phase() == Phase.DESCENT) {
-                height = targetRadius + ORBIT_ALTITUDE * (1.0D - state.progress());
+                height = targetRadius + launchRequirements(target.id()).altitudeGain() * (1.0D - state.progress());
             }
             return targetPosition.add(new CelestialSystem.Position(0.0D, height, 0.0D));
         }
 
         double height = currentOffset;
         if (state.phase() == Phase.ASCENT) {
-            height += Math.max(0.0D, Math.min(ORBIT_ALTITUDE, ascentAltitude - state.ascentStartAltitude()));
+            height += Math.max(0.0D, Math.min(launchRequirements(current.id()).altitudeGain(), ascentAltitude - state.ascentStartAltitude()));
         } else if (state.phase() == Phase.LOW_ORBIT) {
             height += launchRequirements(current.id()).altitudeGain();
         }

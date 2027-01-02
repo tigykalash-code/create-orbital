@@ -3,6 +3,7 @@ package dev.tigykalash.createorbital.space;
 import dev.tigykalash.createorbital.block.entity.AvionicsModuleBlockEntity;
 import dev.tigykalash.createorbital.registry.OrbitalBlocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -77,9 +78,24 @@ public final class CockpitSeatAccess {
         return best;
     }
 
+    /**
+     * Map anchor supports any passenger seat (including Create seats) and a player
+     * standing beside the physical vessel. Actual map access still requires a nearby
+     * avionics computer, so this does not expose unrelated ships across the world.
+     */
+    public static BlockPos findMapAnchor(Player player) {
+        if (player == null) return null;
+        Entity vehicle = player.getVehicle();
+        return BlockPos.containing(vehicle == null ? player.position() : vehicle.position()).immutable();
+    }
+
+    public static boolean hasMapAccess(Player player) {
+        return player != null && findComputer(player) != null;
+    }
+
     public static AvionicsModuleBlockEntity findComputer(Player player) {
-        BlockPos seat = findPilotSeat(player);
-        return seat == null ? null : findComputer(player.level(), seat);
+        BlockPos anchor = findMapAnchor(player);
+        return anchor == null ? null : findComputer(player.level(), anchor);
     }
 
     public static AvionicsModuleBlockEntity findComputer(Level level, BlockPos seat) {

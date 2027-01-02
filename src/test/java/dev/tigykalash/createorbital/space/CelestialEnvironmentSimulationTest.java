@@ -26,7 +26,7 @@ class CelestialEnvironmentSimulationTest {
     @Test
     void airPressureAndGravityDecreaseWithAltitude() {
         var surface = CelestialEnvironmentSimulation.conditionsAt("terra", 0.0D);
-        var high = CelestialEnvironmentSimulation.conditionsAt("terra", 1_200.0D);
+        var high = CelestialEnvironmentSimulation.conditionsAt("terra", 120_000.0D);
         assertTrue(high.pressureKpa() < surface.pressureKpa());
         assertTrue(high.gravityG() < surface.gravityG());
         assertEquals("VACUUM", high.classification());
@@ -87,6 +87,21 @@ class CelestialEnvironmentSimulationTest {
         double density = CelestialEnvironmentSimulation.densityRatioAt("venus", 0.0D);
         assertEquals(9_200.0D, pressure, 0.01D);
         assertTrue(density < pressure / 101.3D);
+    }
+
+    @Test
+    void planetsHaveDifferentAtmosphericThicknessAndPressureCurvesInMetres() {
+        double terraEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("terra");
+        double venusEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("venus");
+        double marsEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("mars");
+        double titanEdge = CelestialEnvironmentSimulation.fullSpaceTransitionAltitude("titan");
+        assertTrue(terraEdge > 75_000.0D && terraEdge < 80_000.0D);
+        assertTrue(venusEdge > 200_000.0D);
+        assertTrue(marsEdge > 40_000.0D && marsEdge < 60_000.0D);
+        assertTrue(titanEdge > 180_000.0D);
+        assertTrue(CelestialEnvironmentSimulation.pressureKpaAt("venus", 100_000.0D)
+                > CelestialEnvironmentSimulation.pressureKpaAt("terra", 100_000.0D));
+        assertEquals(0.0D, CelestialEnvironmentSimulation.pressureKpaAt("mercury", 1_000.0D));
     }
 
     @Test

@@ -75,9 +75,9 @@ public final class CockpitMapPayload {
 
     private static void handle(ActionRequest request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) return;
-        if (!CockpitSeatAccess.isSeatedInPilotSeat(player)) {
+        if (!CockpitSeatAccess.hasMapAccess(player)) {
             player.displayClientMessage(
-                    net.minecraft.network.chat.Component.literal("Карта доступна только с места пилота."), true);
+                    net.minecraft.network.chat.Component.literal("Рядом не найден бортовой компьютер корабля."), true);
             return;
         }
         AvionicsModuleBlockEntity computer = CockpitSeatAccess.findComputer(player);

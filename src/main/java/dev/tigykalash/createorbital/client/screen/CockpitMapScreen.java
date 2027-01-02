@@ -9,6 +9,7 @@ import dev.tigykalash.createorbital.space.OrbitalFlightSimulation;
 import dev.tigykalash.createorbital.space.OrbitalMechanicsSimulation;
 import dev.tigykalash.createorbital.space.OrbitalNavigationSimulation;
 import dev.tigykalash.createorbital.space.OrbitalPhysicsSimulation;
+import dev.tigykalash.createorbital.space.CelestialEnvironmentSimulation;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -485,6 +486,29 @@ public final class CockpitMapScreen extends Screen {
         lineY = panelLine(graphics, x, lineY,
                 data.shipPosition() == null ? "ТЕЛЕМЕТРИЯ: НЕТ" : "ТЕЛЕМЕТРИЯ: ONLINE",
                 data.shipPosition() == null ? 0xFFFFB45C : 0xFF8CE9D4);
+        if (data.shipPosition() != null && data.shipPosition().isFinite()) {
+            if (data.phase() == OrbitalFlightSimulation.Phase.TRANSFER) {
+                lineY = panelLine(graphics, x, lineY, "АТМОСФЕРА: VACUUM", 0xFF8CE9D4);
+                lineY = panelLine(graphics, x, lineY, "ДАВЛЕНИЕ 0.000 kPa", 0xFF8CE9D4);
+            } else {
+                String environmentBody = data.phase() == OrbitalFlightSimulation.Phase.DESCENT
+                        ? data.targetBodyId() : data.currentBodyId();
+                CelestialSystem.Position bodyCentre =
+                        CelestialSystem.positionAt(environmentBody, data.gameTime());
+                double altitude = Math.max(0.0D,
+                        data.shipPosition().distance(bodyCentre)
+                                - OrbitalPhysicsSimulation.referenceRadius(environmentBody));
+                CelestialEnvironmentSimulation.Conditions environment =
+                        CelestialEnvironmentSimulation.conditionsAt(environmentBody, altitude);
+                lineY = panelLine(graphics, x, lineY,
+                        String.format(Locale.ROOT, "ВЫСОТА %.0f м", altitude), 0xFFB7D2DC);
+                lineY = panelLine(graphics, x, lineY,
+                        "АТМОСФЕРА: " + environment.atmosphere(), 0xFFB7D2DC);
+                lineY = panelLine(graphics, x, lineY,
+                        String.format(Locale.ROOT, "ДАВЛЕНИЕ %.3f kPa", environment.pressureKpa()),
+                        environment.pressureKpa() < 0.01D ? 0xFF8CE9D4 : 0xFFFFC36B);
+            }
+        }
 
         OrbitalNavigationSimulation.TransferPlan transfer =
                 OrbitalNavigationSimulation.planTransfer(data.currentBodyId(), data.targetBodyId(), data.gameTime());
