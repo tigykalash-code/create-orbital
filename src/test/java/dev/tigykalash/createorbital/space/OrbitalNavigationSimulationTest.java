@@ -279,4 +279,21 @@ class OrbitalNavigationSimulationTest {
         assertTrue(OrbitalNavigationSimulation.previewOrbitAfterImpulse(
                 null, 10_000.0D, Double.NaN, 0.0D, 0.0D, 64).predictedOrbit().isEmpty());
     }
+
+    @Test
+    void hyperbolicConicsAreAcceptedByTheMapRenderer() {
+        double mu = 10_000.0D;
+        double radius = 200.0D;
+        double speed = OrbitalMechanicsSimulation.circularOrbitSpeed(mu, radius);
+        double period = 2.0D * Math.PI * radius / speed;
+        var circular = new OrbitalMechanicsSimulation.OrbitElements(true, radius, 0.0D,
+                radius, radius, period, -mu / (2.0D * radius), 0.0D,
+                0.0D, 0.0D, 0.0D, 0.0D);
+        var preview = OrbitalNavigationSimulation.previewOrbitAfterImpulse(
+                circular, mu, 4.0D, 0.0D, 0.0D, 64);
+        assertTrue(preview.isFinite());
+        assertTrue(OrbitalNavigationSimulation.canRenderOrbit(preview.predictedElements()));
+        assertTrue(OrbitalNavigationSimulation.canRenderOrbit(preview.currentElements()));
+    }
+
 }

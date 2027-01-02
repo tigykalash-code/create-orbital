@@ -35,6 +35,8 @@ public final class CockpitMapScreen extends Screen {
     private double viewCenterZ = Double.NaN;
     private double viewZoom = 1.0D;
     private boolean dragging;
+    private boolean dragMoved;
+    private int dragButton = -1;
     private double lastMouseX;
     private double lastMouseY;
 
@@ -223,7 +225,7 @@ public final class CockpitMapScreen extends Screen {
         graphics.fill(frameLeft, frameTop, frameRight, frameBottom, 0xE90A141D);
         graphics.drawString(font, "CREATE: ORBITAL  /  НАВИГАЦИЯ", frameLeft + 182,
                 frameTop + 25, 0xFF80E4D8, false);
-        graphics.drawString(font, "ПАНОРАМА: ЗАЖМИ ЛКМ И ДВИГАЙ • МАСШТАБ: КОЛЕСО МЫШИ",
+        graphics.drawString(font, "ПАНОРАМА: ЗАЖМИ ЛКМ / ПКМ И ДВИГАЙ • ВЫБОР: КОРОТКИЙ ЛКМ • МАСШТАБ: КОЛЕСО",
                 frameLeft + 12, frameTop + 30, 0xFF7F9DAA, false);
 
         graphics.fill(map.left() - 2, map.top() - 2, map.right() + 2, map.bottom() + 2, 0xC6294654);
@@ -374,7 +376,7 @@ public final class CockpitMapScreen extends Screen {
     }
 
     private void drawCraftOrbitPreview(GuiGraphics graphics, MapViewport map, long gameTime) {
-        if (data == null || data.orbitElements() == null || !data.orbitElements().isFinite()) return;
+        if (data == null || !OrbitalNavigationSimulation.canRenderOrbit(data.orbitElements())) return;
         String orbitBodyId = data.phase() == OrbitalFlightSimulation.Phase.TRANSFER
                 ? "sol" : data.currentBodyId();
         double mu = OrbitalPhysicsSimulation.gravitationalParameter(orbitBodyId);
@@ -591,49 +593,50 @@ public final class CockpitMapScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        MapViewport map = viewport();
-        if (!map.contains(mouseX, mouseY)) return false;
-        if (button == 1) {
-            beginDrag(mouseX, mouseY);
-            return true;
-        }
-        if (button != 0) return false;
-        if (data != null) {
-            CelestialSystem.Body nearest = null;
-            double bestDistance = 15.0D * 15.0D;
-            for (CelestialSystem.Body body : CelestialSystem.BODIES) {
-                CelestialSystem.Position position = CelestialSystem.positionAt(body.id(), data.gameTime());
-                float[] point = project(position, map);
-                double dx = point[0] - mouseX, dy = point[1] - mouseY;
-                double distance = dx * dx + dy * dy;
-                if (distance < bestDistance) {
-                    bestDistance = distance;
-                    nearest = body;
-                }
-            }
-            if (nearest != null) {
-                CockpitMapPayload.sendAction(13, CelestialSystem.BODIES.indexOf(nearest));
-                return true;
-            }
-        }
-        beginDrag(mouseX, mouseY);
+        if ((button != 0 && button != 1) || !viewport().contains(mouseX, mouseY)) return false;
+        // Both mouse buttons pan the map. A short left click selects a celestial
+        // body on release; moving the pointer turns that click into a drag.
+        dragging = true;
+        dragMoved = false;
+        dragButton = button;
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
         return true;
     }
 
-    private void beginDrag(double mouseX, double mouseY) {
-        dragging = true;
-        lastMouseX = mouseX;
-        lastMouseY = mouseY;
+    private void selectBodyAt(double mouseX, double mouseY) {
+        if (data == null || minecraft == null || minecraft.level == null) return;
+        MapViewport map = viewport();
+        CelestialSystem.Body nearest = null;
+        double bestDistance = 15.0D * 15.0D;
+        for (CelestialSystem.Body body : CelestialSystem.BODIES) {
+            CelestialSystem.Position position = CelestialSystem.positionAt(body.id(), data.gameTime());
+            float[] point = project(position, map);
+            double dx = point[0] - mouseX, dy = point[1] - mouseY;
+            double distance = dx * dx + dy * dy;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                nearest = body;
+            }
+        }
+        if (nearest != null) {
+            CockpitMapPayload.sendAction(13, CelestialSystem.BODIES.indexOf(nearest));
+        }
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button,
                                 double dragX, double dragY) {
-        if (!dragging || (button != 0 && button != 1)) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        if (!dragging || button != dragButton) {
+            return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        }
+        double dx = mouseX - lastMouseX;
+        double dy = mouseY - lastMouseY;
+        if (Math.abs(dx) + Math.abs(dy) > 0.0D) dragMoved = true;
         MapViewport map = viewport();
         double worldPerPixel = worldPerPixel(map);
-        viewCenterX -= (mouseX - lastMouseX) * worldPerPixel;
-        viewCenterZ += (mouseY - lastMouseY) * worldPerPixel;
+        viewCenterX -= dx * worldPerPixel;
+        viewCenterZ += dy * worldPerPixel;
         lastMouseX = mouseX;
         lastMouseY = mouseY;
         return true;
@@ -641,8 +644,14 @@ public final class CockpitMapScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0 || button == 1) dragging = false;
-        return super.mouseReleased(mouseX, mouseY, button);
+        if (!dragging || button != dragButton) {
+            return super.mouseReleased(mouseX, mouseY, button);
+        }
+        boolean select = button == 0 && !dragMoved;
+        dragging = false;
+        dragButton = -1;
+        if (select && viewport().contains(mouseX, mouseY)) selectBodyAt(mouseX, mouseY);
+        return true;
     }
 
     @Override

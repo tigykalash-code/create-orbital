@@ -407,3 +407,10 @@
 - Corrected the predicted-conic validator to accept finite hyperbolic orbital elements even though their apoapsis and period are mathematically unbounded.
 - The visual orbit preview now accepts either bound ellipses or open hyperbolic escape paths using the same conic validity test used by the sampler.
 - The Dev.179 CI run compiled the mod but one regression test exposed this validator mismatch; this patch resolves that specific failure.
+
+
+## Dev.181 — direct mouse map controls
+
+- Planet selection is deferred until mouse release. A short left click selects a planet; dragging with either mouse button pans the map, including when the drag begins on a planet marker.
+- The current ship track now accepts finite elliptic and hyperbolic conics. Escaping ships therefore retain a plotted open trajectory instead of losing the trace because apoapsis and period are infinite.
+- Added a regression test that verifies elliptic and hyperbolic conics are both accepted by the map renderer.

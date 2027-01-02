@@ -295,6 +295,11 @@ public final class OrbitalNavigationSimulation {
         return points;
     }
 
+    /** True for finite elliptic or hyperbolic conics that can be plotted on the map. */
+    public static boolean canRenderOrbit(OrbitalMechanicsSimulation.OrbitElements orbit) {
+        return isRenderableOrbit(orbit);
+    }
+
     private static boolean isRenderableOrbit(OrbitalMechanicsSimulation.OrbitElements orbit) {
         if (orbit == null) return false;
         boolean finiteCore = Double.isFinite(orbit.semiMajorAxis())
