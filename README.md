@@ -749,3 +749,10 @@ Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build
 - Startup diagnostics include Dimensional Sable in the full physical-rocket and space-transfer stack.
 - The existing reflection bridge is now documented and treated as required. It calls the public connected-sublevel warper so linked rocket sections can transfer together, with the existing flight-transition code preserving the inertial velocity correction.
 - Automated build checks do not replace the live test: ascent, surface-to-deep-space transfer, landing return, passenger/vehicle restoration, connected mechanisms, and world save/reload still need verification in a running client and dedicated server.
+
+
+## Dev.170 — fix deep-space dimension type codec
+
+- Corrected `monster_spawn_light_level` in `data/create_orbital/dimension_type/deep_space.json` to the Minecraft 1.21.1 `minecraft:uniform` IntProvider format: `type`, `min_inclusive`, and `max_inclusive` are sibling properties; the invalid nested `value` object is removed.
+- Added regression tests that parse both Deep Space JSON resources, verify the dimension points at `create_orbital:deep_space`, and validate the uniform range codec.
+- The dimension ID and void flat generator are unchanged. Dimensional Sable remains a required dependency.

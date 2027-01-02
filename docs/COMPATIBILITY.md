@@ -132,3 +132,8 @@ Source references:
 - The connected-sublevel ship-transfer bridge remains reflection-based, but its dependency is no longer optional. The bridge targets the public `SubLevelWarper.getSubLevelGroup` and `warpConnectedSubLevels` methods.
 - The startup status includes Dimensional Sable in the complete physics/space-transfer stack.
 - A full live client and dedicated-server flight test is still required; compilation and unit tests alone cannot prove passenger restoration, connected-sublevel integrity, or momentum behavior in-game.
+
+
+## Dev.170 — Deep Space resource validation
+
+The `deep_space.json` dimension type used an invalid nested `value` object for its `minecraft:uniform` monster-spawn light provider. Minecraft 1.21.1 expects `min_inclusive` and `max_inclusive` beside `type`. The resource now matches the 1.21.1 vanilla Overworld codec shape. A JUnit regression test parses both Deep Space JSON files and checks the referenced dimension type and range values.
