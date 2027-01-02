@@ -69,6 +69,29 @@ class OrbitalCoordinateFrameTest {
     }
 
     @Test
+    void nestedEphemerisVelocityContainsTheParentPlanetMotion() {
+        long gameTime = 93_000L;
+        var moonBefore = CelestialSystem.positionAt("luna", gameTime - 4L);
+        var moonAfter = CelestialSystem.positionAt("luna", gameTime + 4L);
+        var terraBefore = CelestialSystem.positionAt("terra", gameTime - 4L);
+        var terraAfter = CelestialSystem.positionAt("terra", gameTime + 4L);
+
+        var moonVelocity = OrbitalFrameSimulation.finiteDifferenceVelocity(
+                v(moonBefore.x(), moonBefore.y(), moonBefore.z()),
+                v(moonAfter.x(), moonAfter.y(), moonAfter.z()), 8.0D);
+        var terraVelocity = OrbitalFrameSimulation.finiteDifferenceVelocity(
+                v(terraBefore.x(), terraBefore.y(), terraBefore.z()),
+                v(terraAfter.x(), terraAfter.y(), terraAfter.z()), 8.0D);
+
+        assertTrue(moonVelocity.isFinite());
+        assertTrue(terraVelocity.isFinite());
+        assertTrue(terraVelocity.length() > 0.0D);
+        // Luna's global velocity contains both Terra's heliocentric motion and
+        // its own local orbital motion around Terra.
+        assertTrue(moonVelocity.subtract(terraVelocity).length() > 0.0D);
+    }
+
+    @Test
     void conversionsRejectNonFiniteCoordinates() {
         assertThrows(IllegalArgumentException.class, () -> OrbitalFrameSimulation.surfaceToInertial(
                 v(Double.NaN,0,0), v(0,0,0), v(0,0,0), v(0,0,0), v(0,0,0)));

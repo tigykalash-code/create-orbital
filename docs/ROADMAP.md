@@ -253,3 +253,15 @@
 - [ ] Wire automatic ascent/descent transitions through the dimensional warp API.
 - [ ] Apply dynamic ephemeris gravity and atmospheric forces in deep space.
 - [ ] Render moving planetary bodies in the deep-space sky.
+
+
+### Dev.162 — inertial deep-space physics and connected ship transfers
+- [x] Apply current nested celestial ephemerides to deep-space gravity sources.
+- [x] Calculate orbital elements, altitude, atmosphere and drag using the moving planet frame.
+- [x] Queue dimension warps for the end of the server tick, outside Sable actor iteration.
+- [x] Use Dimensional Sable's public connected-group warper and preserve all Sable sublevel UUIDs.
+- [x] Add/subtract the selected planet's inertial orbital velocity for outbound/return transitions.
+- [x] Defer landing-site generation until a returned ship is in the surface dimension.
+- [x] Add a regression test for parent + satellite inertial velocity composition.
+- [ ] In-game validation with Dimensional Sable 1.1.x, including passengers, joined modules and multiplayer.
+- [ ] Add visible moving planet/satellite billboards in the deep-space sky.

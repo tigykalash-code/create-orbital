@@ -10,23 +10,25 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
-/**
- * Optional, reflection-only bridge to Dimensional Sable 1.1.x.
- *
- * Keeping this integration reflective means Create: Orbital still loads on a
- * profile without Dimensional Sable; only cross-dimension ship warping is
- * unavailable in that profile.
- */
+/** Optional reflection-only bridge to the Dimensional Sable 1.1.x ship warper. */
 public final class DimensionalSableBridge {
     private static final Logger LOGGER = LoggerFactory.getLogger("Create: Orbital / Dimensional Sable");
     private static final String MOD_ID = "dimensionalsable";
     private static final String WARPER_CLASS = "dev.egg.dimensionalsable.SubLevelWarper";
     private static volatile Method warpMethod;
+    private static volatile Method groupMethod;
     private static volatile boolean lookupAttempted;
     private static volatile boolean failureLogged;
 
-    public record WarpResult(boolean available, int movedSubLevels, String message) {
+    public record WarpResult(boolean available, int movedSubLevels, String message, List<UUID> subLevelIds) {
+        public WarpResult {
+            subLevelIds = subLevelIds == null ? List.of() : List.copyOf(subLevelIds);
+        }
+
         public boolean succeeded() {
             return available && movedSubLevels > 0;
         }
@@ -35,56 +37,74 @@ public final class DimensionalSableBridge {
     private DimensionalSableBridge() { }
 
     public static boolean isAvailable() {
-        return ModList.get().isLoaded(MOD_ID) && resolveWarpMethod() != null;
+        if (!ModList.get().isLoaded(MOD_ID)) return false;
+        resolveMethods();
+        return warpMethod != null && groupMethod != null;
     }
 
+    /**
+     * Warps the full connected Sable group. UUIDs are captured before the
+     * source sublevels are removed so the caller can adjust their inertial
+     * velocities in the destination physics world.
+     */
     public static WarpResult warpConnectedShip(
             ServerSubLevel source, ServerLevel destination, Vector3d destinationPosition) {
         if (source == null || destination == null || destinationPosition == null
                 || !Double.isFinite(destinationPosition.x) || !Double.isFinite(destinationPosition.y)
                 || !Double.isFinite(destinationPosition.z)) {
-            return new WarpResult(false, 0, "INVALID TRANSITION DATA");
+            return new WarpResult(false, 0, "INVALID TRANSITION DATA", List.of());
         }
         if (!ModList.get().isLoaded(MOD_ID)) {
-            return new WarpResult(false, 0, "DIMENSIONAL SABLE NOT INSTALLED");
+            return new WarpResult(false, 0, "DIMENSIONAL SABLE NOT INSTALLED", List.of());
         }
-        Method method = resolveWarpMethod();
-        if (method == null) return new WarpResult(false, 0, "DIMENSIONAL SABLE API NOT FOUND");
+
+        resolveMethods();
+        if (warpMethod == null || groupMethod == null) {
+            return new WarpResult(false, 0, "DIMENSIONAL SABLE API NOT FOUND", List.of());
+        }
 
         try {
-            Object result = method.invoke(null, source, destination,
+            Object rawGroup = groupMethod.invoke(null, source);
+            if (!(rawGroup instanceof List<?> group) || group.isEmpty()) {
+                return new WarpResult(true, 0, "NO CONNECTED SUBLEVELS FOUND", List.of());
+            }
+            List<UUID> ids = new ArrayList<>(group.size());
+            for (Object entry : group) {
+                if (entry instanceof ServerSubLevel subLevel) ids.add(subLevel.getUniqueId());
+            }
+            Object rawMoved = warpMethod.invoke(null, source, group, destination,
                     new Vector3d(destinationPosition), new Quaterniond());
-            int moved = result instanceof Number number ? number.intValue() : 0;
+            int moved = rawMoved instanceof Number number ? number.intValue() : 0;
             return new WarpResult(true, Math.max(0, moved),
-                    moved > 0 ? "SHIP TRANSITION COMPLETE" : "NO CONNECTED SUBLEVELS MOVED");
+                    moved > 0 ? "SHIP TRANSITION COMPLETE" : "NO CONNECTED SUBLEVELS MOVED", ids);
         } catch (IllegalAccessException | InvocationTargetException | RuntimeException exception) {
             Throwable cause = exception instanceof InvocationTargetException invocation
                     && invocation.getCause() != null ? invocation.getCause() : exception;
-            if (!failureLogged) {
-                failureLogged = true;
-                LOGGER.error("Dimensional Sable could not transfer a spacecraft; transition cancelled.", cause);
-            }
-            return new WarpResult(true, 0, "TRANSITION FAILED - CHECK LOG");
+            logFailure(cause);
+            return new WarpResult(true, 0, "TRANSITION FAILED - CHECK LOG", List.of());
         }
     }
 
-    private static Method resolveWarpMethod() {
-        Method cached = warpMethod;
-        if (cached != null) return cached;
-        if (lookupAttempted) return null;
+    private static void resolveMethods() {
+        if (lookupAttempted) return;
         synchronized (DimensionalSableBridge.class) {
-            if (warpMethod != null) return warpMethod;
-            if (lookupAttempted) return null;
+            if (lookupAttempted) return;
             lookupAttempted = true;
             try {
                 Class<?> owner = Class.forName(WARPER_CLASS, false,
                         DimensionalSableBridge.class.getClassLoader());
+                groupMethod = owner.getMethod("getSubLevelGroup", ServerSubLevel.class);
                 warpMethod = owner.getMethod("warpConnectedSubLevels",
-                        ServerSubLevel.class, ServerLevel.class, Vector3d.class, Quaterniond.class);
+                        ServerSubLevel.class, List.class, ServerLevel.class, Vector3d.class, Quaterniond.class);
             } catch (ClassNotFoundException | NoSuchMethodException | LinkageError exception) {
-                LOGGER.warn("Dimensional Sable is present but its 1.1.x warp API could not be resolved.", exception);
+                logFailure(exception);
             }
-            return warpMethod;
         }
+    }
+
+    private static void logFailure(Throwable cause) {
+        if (failureLogged) return;
+        failureLogged = true;
+        LOGGER.error("Dimensional Sable 1.1.x warp API could not be used; cross-dimension transfer is disabled.", cause);
     }
 }

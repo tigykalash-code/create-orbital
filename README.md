@@ -688,3 +688,16 @@ The shield wear and canopy stress thresholds are gameplay tuning parameters; fin
 - Added the frame state to the ENVIRONMENT MFD and automated tests for Terra, Luna and nested orbital velocity.
 
 This milestone establishes the coordinate math and destination world. The live auto-warp trigger and dynamic gravity in the deep-space frame are the next integration step; merely creating the dimension does not yet move a spacecraft into it.
+
+
+## Dev.162 — inertial deep-space physics and connected ship transitions
+
+- Deep-space gravitational sources now follow the live nested celestial ephemeris instead of their saved static voxel anchors.
+- Orbital telemetry and transfer-capture calculations use body-relative position and inertial velocity; interplanetary transfer telemetry is heliocentric.
+- Atmospheric altitude, density, heating and drag use the local atmosphere's velocity relative to the moving planet.
+- A safe server-tick queue requests a dimension transfer only after Sable finishes iterating sublevel actors.
+- The optional Dimensional Sable 1.1.x bridge transfers the full connected Sable group. The bridge captures all sublevel UUIDs before the source is removed, and the destination bodies receive the selected planet's inertial velocity.
+- The inverse velocity adjustment is applied when the ship returns to the fixed voxel surface frame. Landing-site generation and touchdown checks run only after the return.
+- The ENVIRONMENT MFD reports INERTIAL/SURFACE mode and cross-dimension link status.
+
+Dimensional Sable 1.1.x is required for the actual physical ship transfer. Build and unit tests validate the math and compile-time integration; full ascent, passenger restoration, dynamic gravity and landing still need an in-game session with the complete pinned mod profile.
